@@ -13,12 +13,13 @@ interface ConversationRow {
   assigned_id: string | null;
   assigned_name: string | null;
   status: 'aberta' | 'encerrada';
+  pinned_at: Date | null;
 }
 
 const CONVERSATION_SELECT = `
   SELECT cv.id, cv.phone, cv.contact_name, c.id AS client_id, c.name AS client_name,
          cv.last_message_at, cv.last_message_preview, cv.unread_count,
-         u.id AS assigned_id, u.name AS assigned_name, cv.status
+         u.id AS assigned_id, u.name AS assigned_name, cv.status, cv.pinned_at
     FROM conversations cv
     LEFT JOIN clients c ON c.phone = cv.phone AND c.anonymized_at IS NULL
     LEFT JOIN users u ON u.id = cv.assigned_user_id`;
@@ -33,6 +34,7 @@ const toConversation = (r: ConversationRow): Conversation => ({
   unreadCount: r.unread_count,
   assignedTo: r.assigned_id ? { id: r.assigned_id, name: r.assigned_name ?? '' } : null,
   status: r.status,
+  pinned: r.pinned_at !== null,
 });
 
 export async function upsertConversation(db: Db, phone: string, contactName: string | null): Promise<string> {
@@ -75,7 +77,7 @@ export async function listConversations(
   }
   const { rows } = await db.query<ConversationRow>(
     `${CONVERSATION_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY cv.last_message_at DESC NULLS LAST, cv.created_at DESC LIMIT 100`,
+      ORDER BY cv.pinned_at DESC NULLS LAST, cv.last_message_at DESC NULLS LAST, cv.created_at DESC LIMIT 100`,
     params,
   );
   return rows.map(toConversation);
@@ -96,26 +98,42 @@ interface MessageRow {
   media_key: string | null;
   media_mime: string | null;
   media_name: string | null;
+  reaction_in: string | null;
+  reaction_out: string | null;
+  deleted_at: Date | null;
+  q_id: string | null;
+  q_direction: 'in' | 'out' | null;
+  q_type: MessageType | null;
+  q_body: string | null;
+  q_deleted_at: Date | null;
 }
 
 const MESSAGE_SELECT = `
   SELECT m.id, m.conversation_id, m.direction, m.type, m.body, m.status,
          u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at,
-         m.media_key, m.media_mime, m.media_name
-    FROM messages m LEFT JOIN users u ON u.id = m.sent_by`;
+         m.media_key, m.media_mime, m.media_name, m.reaction_in, m.reaction_out, m.deleted_at,
+         q.id AS q_id, q.direction AS q_direction, q.type AS q_type, q.body AS q_body, q.deleted_at AS q_deleted_at
+    FROM messages m
+    LEFT JOIN users u ON u.id = m.sent_by
+    LEFT JOIN messages q ON q.id = m.reply_to_id`;
 
 const toMessage = (r: MessageRow): ChatMessage => ({
   id: r.id,
   conversationId: r.conversation_id,
   direction: r.direction,
   type: r.type,
-  body: r.body,
+  body: r.deleted_at ? '' : r.body,
   status: r.status,
   sentBy: r.sent_by_id ? { id: r.sent_by_id, name: r.sent_by_name ?? '' } : null,
   viaPhone: r.via_phone,
   createdAt: new Date(r.created_at).toISOString(),
   deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : null,
-  media: r.media_key ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
+  replyTo: r.q_id
+    ? { id: r.q_id, direction: r.q_direction!, type: r.q_type!, body: r.q_deleted_at ? '' : (r.q_body ?? ''), deleted: r.q_deleted_at !== null }
+    : null,
+  reactions: { in: r.reaction_in, out: r.reaction_out },
+  deleted: r.deleted_at !== null,
+  media: r.media_key && !r.deleted_at ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
 });
 
 export async function listMessages(db: Db, conversationId: string, before: string | null): Promise<ChatMessage[]> {
@@ -147,12 +165,14 @@ export async function insertMessage(
     viaPhone: boolean;
     at?: Date;
     media?: { key: string; mime: string; name: string | null };
+    replyToId?: string | null;
+    chat?: string | null;
   },
 ): Promise<string | null> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO messages (conversation_id, direction, type, body, status, provider_message_id, sent_by, via_phone, created_at,
-                           media_key, media_mime, media_name)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12)
+                           media_key, media_mime, media_name, reply_to_id, provider_chat)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12, $13, $14)
      ON CONFLICT (provider_message_id) DO NOTHING RETURNING id`,
     [
       data.conversationId,
@@ -167,6 +187,8 @@ export async function insertMessage(
       data.media?.key ?? null,
       data.media?.mime ?? null,
       data.media?.name ?? null,
+      data.replyToId ?? null,
+      data.chat ?? null,
     ],
   );
   return rows[0]?.id ?? null;
@@ -184,12 +206,18 @@ export async function touchConversation(db: Db, id: string, preview: string, inc
   );
 }
 
-export async function setMessageSent(db: Db, id: string, providerMessageId: string | null, status: MessageStatus) {
-  await db.query('UPDATE messages SET provider_message_id = COALESCE($2, provider_message_id), status = $3 WHERE id = $1', [
-    id,
-    providerMessageId,
-    status,
-  ]);
+export async function setMessageSent(
+  db: Db,
+  id: string,
+  providerMessageId: string | null,
+  status: MessageStatus,
+  chat: string | null = null,
+) {
+  await db.query(
+    `UPDATE messages SET provider_message_id = COALESCE($2, provider_message_id), status = $3,
+        provider_chat = COALESCE($4, provider_chat) WHERE id = $1`,
+    [id, providerMessageId, status, chat],
+  );
 }
 
 /** Avança o status (nunca volta: um "entregue" atrasado não desfaz o "lida"). Devolve a conversa. */
@@ -236,4 +264,69 @@ export async function findMessageMedia(db: Db, id: string) {
     [id],
   );
   return rows[0] ?? null;
+}
+/** Dados de uma mensagem para citar, reagir ou apagar no provedor. */
+export interface MessageRefRow {
+  id: string;
+  conversation_id: string;
+  direction: 'in' | 'out';
+  type: MessageType;
+  body: string;
+  provider_message_id: string | null;
+  provider_chat: string | null;
+  created_at: Date;
+  deleted_at: Date | null;
+  media_key: string | null;
+}
+
+export async function findMessageRef(db: Db, id: string): Promise<MessageRefRow | null> {
+  const { rows } = await db.query<MessageRefRow>(
+    `SELECT id, conversation_id, direction, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
+       FROM messages WHERE id = $1`,
+    [id],
+  );
+  return rows[0] ?? null;
+}
+
+export async function findMessageByProviderId(db: Db, providerMessageId: string): Promise<MessageRefRow | null> {
+  const { rows } = await db.query<MessageRefRow>(
+    `SELECT id, conversation_id, direction, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
+       FROM messages WHERE provider_message_id = $1`,
+    [providerMessageId],
+  );
+  return rows[0] ?? null;
+}
+
+export async function setReaction(db: Db, id: string, side: 'in' | 'out', emoji: string | null) {
+  await db.query(`UPDATE messages SET ${side === 'in' ? 'reaction_in' : 'reaction_out'} = $2 WHERE id = $1`, [id, emoji || null]);
+}
+
+/** Apagada para todos: some o texto e o arquivo (como no WhatsApp). */
+export async function markDeleted(db: Db, id: string) {
+  await db.query(
+    `UPDATE messages SET deleted_at = COALESCE(deleted_at, now()), body = '', media_key = NULL, media_mime = NULL, media_name = NULL
+      WHERE id = $1`,
+    [id],
+  );
+}
+
+export async function findConversationIdByPhone(db: Db, phone: string): Promise<string | null> {
+  const { rows } = await db.query<{ id: string }>('SELECT id FROM conversations WHERE phone = $1', [phone]);
+  return rows[0]?.id ?? null;
+}
+
+export async function setPinned(db: Db, id: string, pinned: boolean) {
+  await db.query('UPDATE conversations SET pinned_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = $1', [id, pinned]);
+}
+
+export async function findAvatar(db: Db, id: string) {
+  const { rows } = await db.query<{ phone: string; avatar_key: string | null; avatar_checked_at: Date | null }>(
+    'SELECT phone, avatar_key, avatar_checked_at FROM conversations WHERE id = $1',
+    [id],
+  );
+  return rows[0] ?? null;
+}
+
+export async function setAvatar(db: Db, id: string, key: string | null) {
+  await db.query('UPDATE conversations SET avatar_key = $2, avatar_checked_at = now() WHERE id = $1', [id, key]);
 }

@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   assignSchema,
+  reactSchema,
   sendMessageSchema,
   simulateIncomingSchema,
   startConversationSchema,
@@ -12,6 +13,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { AppError } from '../../http/errors';
+import { detectImageType } from '../../storage/storage';
 import { writeAudit } from '../audit/audit.repo';
 import { requireAdmin, requireScreen } from '../auth/guards';
 import { sendStoredFile } from './media';
@@ -21,7 +23,11 @@ import {
   assign,
   getConversation,
   ingest,
+  conversationAvatar,
+  deleteForEveryone,
   markRead,
+  pinConversation,
+  reactToMessage,
   readMessageMedia,
   sendMessage,
   sendUploadedMedia,
@@ -119,7 +125,16 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/whatsapp/status', async (req): Promise<WhatsAppStatus> => {
     requireScreen(req, 'whatsapp');
-    return { provider: whatsapp.name, ...(await whatsapp.status()) };
+    return {
+      provider: whatsapp.name,
+      ...(await whatsapp.status()),
+      features: {
+        react: Boolean(whatsapp.react),
+        deleteForEveryone: Boolean(whatsapp.deleteForEveryone),
+        avatar: Boolean(whatsapp.profilePicture),
+        presence: Boolean(whatsapp.watchPresence),
+      },
+    };
   });
 
   // Tempo real: Server-Sent Events. Ao desligar o servidor, as conexões abertas são encerradas.
@@ -192,8 +207,8 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/whatsapp/conversations/:id/messages', async (req, reply) => {
     const user = requireScreen(req, 'whatsapp');
     const { id } = idParams.parse(req.params);
-    const { text } = sendMessageSchema.parse(req.body);
-    return reply.status(201).send(await sendMessage(ctx, user.id, id, text));
+    const { text, replyToId } = sendMessageSchema.parse(req.body);
+    return reply.status(201).send(await sendMessage(ctx, user.id, id, text, replyToId));
   });
 
   // Arquivo anexado no campo de digitar (foto, vídeo, áudio, documento) com legenda opcional.
@@ -202,13 +217,55 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { id } = idParams.parse(req.params);
     const upload = await readUpload(req);
     const caption = z.string().trim().max(1000).parse(fieldValue(upload.fields, 'caption') ?? '');
-    return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption }));
+    const replyToId = z.uuid().optional().parse(fieldValue(upload.fields, 'replyToId'));
+    return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption, replyToId }));
   });
 
   app.get('/api/whatsapp/messages/:id/media', async (req, reply) => {
     requireScreen(req, 'whatsapp');
     const { data, mime, name } = await readMessageMedia(db, storage, idParams.parse(req.params).id);
     return sendStoredFile(reply, data, mime, name);
+  });
+
+  // Reagir e apagar para todos, como no WhatsApp.
+  app.post('/api/whatsapp/messages/:id/reaction', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const { emoji } = reactSchema.parse(req.body);
+    return reactToMessage(ctx, idParams.parse(req.params).id, emoji);
+  });
+  app.post('/api/whatsapp/messages/:id/delete', async (req) => {
+    const user = requireScreen(req, 'whatsapp');
+    return deleteForEveryone(ctx, user.id, idParams.parse(req.params).id);
+  });
+
+  // Foto de perfil (404 quando a cliente não tem ou esconde: a tela mostra as iniciais).
+  app.get('/api/whatsapp/conversations/:id/avatar', async (req, reply) => {
+    requireScreen(req, 'whatsapp');
+    const data = await conversationAvatar(ctx, idParams.parse(req.params).id);
+    const type = data && detectImageType(data);
+    if (!data || !type) return reply.status(404).send({ code: 'not_found', message: 'Sem foto.' });
+    return reply.header('Content-Type', type).header('Cache-Control', 'private, max-age=3600').header('X-Content-Type-Options', 'nosniff').send(data);
+  });
+
+  app.post('/api/whatsapp/conversations/:id/pin', async (req) => {
+    requireScreen(req, 'whatsapp');
+    return pinConversation(db, events, idParams.parse(req.params).id, z.object({ pinned: z.boolean() }).parse(req.body).pinned);
+  });
+
+  // Conversa aberta na tela: passa a receber o "digitando…" da cliente.
+  app.post('/api/whatsapp/conversations/:id/watch', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const conversation = await getConversation(db, idParams.parse(req.params).id);
+    await whatsapp.watchPresence?.(conversation.phone).catch(() => {});
+    return { ok: true };
+  });
+  // A equipe está digitando: a cliente vê "digitando…".
+  app.post('/api/whatsapp/conversations/:id/typing', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const conversation = await getConversation(db, idParams.parse(req.params).id);
+    const { typing } = z.object({ typing: z.boolean() }).parse(req.body);
+    await whatsapp.setTyping?.(conversation.phone, typing).catch(() => {});
+    return { ok: true };
   });
 
   app.post('/api/whatsapp/conversations/:id/read', async (req) => {

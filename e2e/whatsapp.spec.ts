@@ -30,11 +30,34 @@ test('mensagem chega em tempo real, a equipe responde e assume a conversa', asyn
   await expect(page.getByText('Oi! Tem horário amanhã?').last()).toBeVisible();
   await expect(row.getByLabel('1 não lidas')).toBeHidden();
 
-  await page.getByLabel('Mensagem').fill('Tenho às 15h, pode ser?');
-  await page.getByLabel('Mensagem').press('Enter');
+  await page.getByLabel('Mensagem', { exact: true }).fill('Tenho às 15h, pode ser?');
+  await page.getByLabel('Mensagem', { exact: true }).press('Enter');
   await expect(page.getByLabel('Enviada').last()).toBeVisible();
   await expect(page.getByText(/com Loren/)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Encerrar' }).click();
-  await expect(page.getByRole('button', { name: 'Reabrir' })).toBeVisible();
+  // Dados do contato: encerrar e reabrir o atendimento.
+  await page.getByRole('button', { name: 'Dados do contato' }).click();
+  const panel = page.getByRole('complementary', { name: 'Dados do contato' });
+  await panel.getByRole('button', { name: 'Encerrar atendimento' }).click();
+  await expect(panel.getByRole('button', { name: 'Reabrir atendimento' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Fechar dados do contato' }).click();
+
+  // Responder citando, reagir e apagar para todos (simulador).
+  await page.getByText('Oi! Tem horário amanhã?').last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Responder' }).click();
+  await expect(page.getByLabel('Respondendo a mensagem')).toContainText('Oi! Tem horário amanhã?');
+  await page.getByLabel('Mensagem', { exact: true }).fill('Às 10h também tenho');
+  await page.getByLabel('Mensagem', { exact: true }).press('Enter');
+  const reply = page.locator('[id^="msg-"]').filter({ hasText: 'Às 10h também tenho' });
+  await expect(reply.getByRole('button', { name: /Oi! Tem horário amanhã?/ })).toBeVisible();
+
+  const original = page.locator('[id^="msg-"]').filter({ hasText: 'Oi! Tem horário amanhã?' }).first();
+  await original.getByText('Oi! Tem horário amanhã?').click({ button: 'right' });
+  await page.getByRole('button', { name: 'Reagir com ❤️' }).click();
+  await expect(page.getByLabel('Reações: ❤️')).toBeVisible();
+
+  page.once('dialog', (d) => void d.accept());
+  await reply.getByText('Às 10h também tenho').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Apagar para todos' }).click();
+  await expect(page.getByText('Você apagou esta mensagem')).toBeVisible();
 });

@@ -241,6 +241,26 @@ describe('formato das mensagens do Baileys', () => {
     expect(String(await (e as { media: { load(): Promise<Buffer> } }).media.load())).toBe('jpg');
   });
 
+  it('reação, mensagem apagada e citação', async () => {
+    const chat = '5532991181088@s.whatsapp.net';
+    const events = await toInboundMessages(
+      [
+        { key: { remoteJid: chat, id: 'R1', fromMe: false }, message: { reactionMessage: { key: { id: 'ALVO' }, text: '❤' } } },
+        { key: { remoteJid: chat, id: 'R2', fromMe: false }, message: { protocolMessage: { type: 0, key: { id: 'ALVO2' } } } },
+        {
+          key: { remoteJid: chat, id: 'Q1', fromMe: false },
+          message: { extendedTextMessage: { text: 'fechado', contextInfo: { stanzaId: 'ORIGINAL' } } },
+        },
+      ],
+      async () => null,
+    );
+    expect(events).toEqual([
+      { kind: 'reaction', targetId: 'ALVO', emoji: '❤', fromMe: false },
+      { kind: 'revoke', targetId: 'ALVO2' },
+      expect.objectContaining({ kind: 'message', text: 'fechado', quotedId: 'ORIGINAL', chat }),
+    ]);
+  });
+
   it('status numérico do WhatsApp', () => {
     expect(
       toStatusEvents([

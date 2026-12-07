@@ -40,6 +40,28 @@ export function readMessage(raw: unknown): { type: MessageType; text: string } |
   return { type: 'outro', text: '' };
 }
 
+/** Id da mensagem citada (quando a cliente responde uma mensagem específica). */
+export function quotedIdOf(raw: unknown): string | null {
+  const message = unwrap(obj(raw));
+  for (const part of Object.values(message)) {
+    const id = obj(obj(part).contextInfo).stanzaId;
+    if (typeof id === 'string' && id) return id;
+  }
+  return null;
+}
+
+/** Reação ou "apagar para todos": não viram mensagem nova, mexem numa que já existe. */
+export function specialOf(raw: unknown): { kind: 'reaction'; targetId: string; emoji: string } | { kind: 'revoke'; targetId: string } | null {
+  const message = unwrap(obj(raw));
+  const reaction = obj(message.reactionMessage);
+  const reactionId = obj(reaction.key).id;
+  if (typeof reactionId === 'string') return { kind: 'reaction', targetId: reactionId, emoji: String(reaction.text ?? '') };
+  const protocol = obj(message.protocolMessage);
+  const revokeId = obj(protocol.key).id;
+  if ((protocol.type === 0 || protocol.type === 'REVOKE') && typeof revokeId === 'string') return { kind: 'revoke', targetId: revokeId };
+  return null;
+}
+
 /** Tipo do arquivo e nome (quando houver) de uma mensagem com mídia. */
 export function mediaInfo(raw: unknown): { mime: string; fileName: string | null } | null {
   const message = unwrap(obj(raw));

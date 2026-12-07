@@ -170,3 +170,96 @@ describe('permissões', () => {
     expect((await conversations()).json()).toHaveLength(1);
   });
 });
+
+describe('recursos da conversa', () => {
+  async function setup() {
+    await incoming('5532991181088', 'Oi! Quanto custa?', 'IN1');
+    const id = (await conversations()).json()[0].id as string;
+    const msgs = async () => (await call(app, 'GET', `/api/whatsapp/conversations/${id}/messages`, julya)).json();
+    return { id, msgs };
+  }
+
+  it('responder citando: a citação vai para o WhatsApp e aparece na conversa', async () => {
+    const { id, msgs } = await setup();
+    const [original] = await msgs();
+    const res = await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'R$ 60', replyToId: original.id });
+    expect(res.json().replyTo).toMatchObject({ id: original.id, direction: 'in', body: 'Oi! Quanto custa?' });
+    expect(sim.sent.at(-1)).toMatchObject({ text: 'R$ 60', quoted: 'IN1' });
+
+    // A cliente responde citando a mensagem do studio.
+    const { rows } = await db.query<{ provider_message_id: string }>(`SELECT provider_message_id FROM messages WHERE body = 'R$ 60'`);
+    await incoming('5532991181088', 'Fechado!', 'IN2', { quotedId: rows[0]!.provider_message_id });
+    expect((await msgs()).at(-1).replyTo).toMatchObject({ direction: 'out', body: 'R$ 60' });
+
+    const other = await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, {
+      text: 'x',
+      replyToId: '00000000-0000-4000-8000-000000000000',
+    });
+    expect(other.statusCode).toBe(400);
+  });
+
+  it('reações da cliente e do studio', async () => {
+    const { msgs } = await setup();
+    const [original] = await msgs();
+    const res = await call(app, 'POST', `/api/whatsapp/messages/${original.id}/reaction`, julya, { emoji: '❤️' });
+    expect(res.json().reactions).toEqual({ in: null, out: '❤️' });
+    expect(sim.reactions).toEqual([{ to: '+5532991181088', target: 'IN1', emoji: '❤️' }]);
+
+    await webhook([{ kind: 'reaction', targetId: 'IN1', emoji: '😂', fromMe: false }]);
+    expect((await msgs())[0].reactions).toEqual({ in: '😂', out: '❤️' });
+    await webhook([{ kind: 'reaction', targetId: 'IN1', emoji: '', fromMe: false }]);
+    expect((await msgs())[0].reactions.in).toBeNull();
+  });
+
+  it('apagar para todos: só do studio, e a mensagem some como no WhatsApp', async () => {
+    const { id, msgs } = await setup();
+    const sent = (await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'erro de digitação' })).json();
+    const res = await call(app, 'POST', `/api/whatsapp/messages/${sent.id}/delete`, julya, {});
+    expect(res.json()).toMatchObject({ deleted: true, body: '' });
+    expect(sim.deleted).toHaveLength(1);
+
+    const [fromClient] = await msgs();
+    expect((await call(app, 'POST', `/api/whatsapp/messages/${fromClient.id}/delete`, julya, {})).statusCode).toBe(400);
+
+    // A cliente apagou a mensagem dela.
+    await webhook([{ kind: 'revoke', targetId: 'IN1' }]);
+    expect((await msgs())[0]).toMatchObject({ deleted: true, body: '' });
+  });
+
+  it('não apaga depois de 48 horas', async () => {
+    const { id } = await setup();
+    const sent = (await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'antiga' })).json();
+    await db.query(`UPDATE messages SET created_at = now() - interval '49 hours' WHERE id = $1`, [sent.id]);
+    const res = await call(app, 'POST', `/api/whatsapp/messages/${sent.id}/delete`, julya, {});
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toContain('48 horas');
+  });
+
+  it('"digitando…" da cliente chega pelo tempo real', async () => {
+    const { id } = await setup();
+    const seen: WhatsAppEvent[] = [];
+    hub.subscribe((e) => seen.push(e));
+    await webhook([{ kind: 'presence', phone: '5532991181088', typing: true }]);
+    expect(seen).toEqual([{ type: 'presence', conversationId: id, typing: true }]);
+    await call(app, 'POST', `/api/whatsapp/conversations/${id}/typing`, julya, { typing: true });
+    expect(sim.typing).toEqual(['+5532991181088']);
+  });
+
+  it('fixar conversa coloca no topo da lista', async () => {
+    await setup();
+    await incoming('5532988887777', 'Olá', 'IN9', { contactName: 'Bia' });
+    const list = (await conversations()).json();
+    expect(list[0].contactName).toBe('Bia');
+    const ana = list[1];
+    await call(app, 'POST', `/api/whatsapp/conversations/${ana.id}/pin`, julya, { pinned: true });
+    const after = (await conversations()).json();
+    expect(after[0]).toMatchObject({ id: ana.id, pinned: true });
+  });
+
+  it('informa o que a conexão permite e responde 404 sem foto de perfil', async () => {
+    const { id } = await setup();
+    const status = (await call(app, 'GET', '/api/whatsapp/status', julya)).json();
+    expect(status.features).toEqual({ react: true, deleteForEveryone: true, avatar: false, presence: false });
+    expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/avatar`, julya)).statusCode).toBe(404);
+  });
+});

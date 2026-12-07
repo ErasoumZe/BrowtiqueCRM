@@ -6,11 +6,12 @@ import {
   type QuickReply,
   type QuickReplyStep,
 } from '@browtique/shared';
-import { FileText, Paperclip, SendHorizontal, X, Zap } from 'lucide-react';
+import { Camera, FileText, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage, upload } from '../../api';
 import { Alert, Button } from '../ui';
+import { EmojiPicker } from './EmojiPicker';
 import { MediaThumb, QR_COLOR_STYLE } from './quickReplyUi';
 
 type Rendered = QuickReply & { editable: boolean };
@@ -35,7 +36,28 @@ function StepLine({ step }: { step: QuickReplyStep }) {
  * Campo de digitar da conversa: texto, anexo e respostas rápidas com "/".
  * Resposta só de texto vai para o campo para editar; as demais mostram uma prévia e saem todas juntas.
  */
-export function Composer({ conversationId, onSent }: { conversationId: string; onSent: (m?: ChatMessage) => void }) {
+/** Tipos aceitos por opção do menu de anexos (como no WhatsApp). */
+const ATTACH = {
+  midia: { accept: 'image/jpeg,image/png,image/webp,video/mp4,video/3gpp', capture: null },
+  camera: { accept: 'image/*', capture: 'environment' },
+  documento: { accept: '', capture: null },
+  audio: { accept: 'audio/*', capture: null },
+} as const;
+
+export function Composer({
+  conversationId,
+  onSent,
+  replyTo,
+  onCancelReply,
+  contactName,
+}: {
+  conversationId: string;
+  onSent: (m?: ChatMessage) => void;
+  /** Mensagem sendo respondida (citação). */
+  replyTo: ChatMessage | null;
+  onCancelReply: () => void;
+  contactName: string;
+}) {
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,8 +67,71 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
   const [highlight, setHighlight] = useState(0);
   const [preview, setPreview] = useState<Rendered | null>(null);
   const [editedReplyId, setEditedReplyId] = useState<string | null>(null);
+  const [attachMenu, setAttachMenu] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const typingState = useRef<{ sentAt: number; stop: ReturnType<typeof setTimeout> | null }>({ sentAt: 0, stop: null });
+
+  // A cliente vê "digitando…" enquanto a equipe escreve (avisa no máximo a cada 8 s; para após 4 s parado).
+  function notifyTyping() {
+    const st = typingState.current;
+    const now = Date.now();
+    if (now - st.sentAt > 8000) {
+      st.sentAt = now;
+      void api(`/whatsapp/conversations/${conversationId}/typing`, { method: 'POST', body: { typing: true } }).catch(() => {});
+    }
+    if (st.stop) clearTimeout(st.stop);
+    st.stop = setTimeout(() => {
+      st.sentAt = 0;
+      void api(`/whatsapp/conversations/${conversationId}/typing`, { method: 'POST', body: { typing: false } }).catch(() => {});
+    }, 4000);
+  }
+  useEffect(() => () => void (typingState.current.stop && clearTimeout(typingState.current.stop)), []);
+
+  function openAttach(kind: keyof typeof ATTACH) {
+    setAttachMenu(false);
+    const el = fileInput.current;
+    if (!el) return;
+    el.accept = ATTACH[kind].accept;
+    if (ATTACH[kind].capture) el.setAttribute('capture', ATTACH[kind].capture);
+    else el.removeAttribute('capture');
+    el.click();
+  }
+
+  function insertEmoji(emoji: string) {
+    const el = input.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  }
+
+  useEffect(() => {
+    if (replyTo) requestAnimationFrame(() => input.current?.focus());
+  }, [replyTo]);
+
+  // Menu de anexos fecha ao clicar fora ou apertar Esc.
+  const attachBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!attachMenu) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!attachBox.current?.contains(target) && !target.closest('[data-attach-toggle]')) setAttachMenu(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setAttachMenu(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [attachMenu]);
 
   useEffect(() => {
     setText('');
@@ -113,15 +198,20 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
       if (file) {
         const form = new FormData();
         form.append('caption', body); // os campos vão antes do arquivo
+        if (replyTo) form.append('replyToId', replyTo.id);
         form.append('file', file);
         sent = await upload<ChatMessage>(`/whatsapp/conversations/${conversationId}/media`, form);
       } else {
-        sent = await api<ChatMessage>(`/whatsapp/conversations/${conversationId}/messages`, { method: 'POST', body: { text: body } });
+        sent = await api<ChatMessage>(`/whatsapp/conversations/${conversationId}/messages`, {
+          method: 'POST',
+          body: { text: body, replyToId: replyTo?.id ?? null },
+        });
       }
       if (editedReplyId) void api(`/whatsapp/quick-replies/${editedReplyId}/used`, { method: 'POST' }).catch(() => {});
       setText('');
       setFile(null);
       setEditedReplyId(null);
+      onCancelReply();
       if (sent.status === 'falhou') setError('O WhatsApp não aceitou a mensagem. Confira a conexão e tente de novo.');
       onSent(sent);
     } catch (err) {
@@ -250,14 +340,66 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
         </div>
       )}
 
+      {replyTo && !preview && (
+        <div className="mb-2 flex items-stretch gap-2 rounded-xl bg-fundo p-1.5 ring-1 ring-linha/70" aria-label="Respondendo a mensagem">
+          <span className="w-1 shrink-0 rounded-full bg-rosa" aria-hidden />
+          <span className="min-w-0 flex-1 py-0.5">
+            <span className="block text-[12.5px] font-semibold text-rosa">{replyTo.direction === 'out' ? 'Você' : contactName}</span>
+            <span className="line-clamp-2 text-[13px] text-tinta/65">{replyTo.body || 'Arquivo'}</span>
+          </span>
+          <button type="button" aria-label="Cancelar resposta" onClick={onCancelReply} className="self-start rounded-full p-1 text-tinta/50 hover:bg-tinta/[0.06]">
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
+
+      {emojiOpen && <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} />}
+
+      {attachMenu && (
+        <div ref={attachBox} role="menu" className="absolute bottom-full left-3 z-20 mb-2 w-60 rounded-2xl bg-white p-1.5 shadow-float ring-1 ring-linha">
+          {(
+            [
+              ['documento', 'Documento', FileText, 'text-[#7f66ff]'],
+              ['midia', 'Fotos e vídeos', ImageIcon, 'text-[#007bfc]'],
+              ['camera', 'Câmera', Camera, 'text-[#ff2e74]'],
+              ['audio', 'Áudio', Headphones, 'text-[#ff7f2e]'],
+            ] as const
+          ).map(([kind, label, Icon, color]) => (
+            <button key={kind} type="button" role="menuitem" onClick={() => openAttach(kind)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]">
+              <Icon className={`size-5 ${color}`} strokeWidth={2} /> {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setAttachMenu(false);
+              setManualPicker(true);
+            }}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
+          >
+            <Zap className="size-5 text-bordo" strokeWidth={2} /> Resposta rápida
+          </button>
+        </div>
+      )}
+
       {!preview && (
-        <div className="flex items-end gap-1.5">
+        <div className="flex items-end gap-1">
+          <button
+            type="button"
+            aria-label="Emojis"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setEmojiOpen((v) => !v)}
+            className="flex size-11 shrink-0 items-center justify-center rounded-full text-tinta/55 transition hover:bg-tinta/[0.06] hover:text-bordo"
+          >
+            <Smile className="size-[22px]" strokeWidth={1.9} />
+          </button>
           <button
             type="button"
             aria-label="Respostas rápidas"
             title="Respostas rápidas (/)"
             onClick={() => setManualPicker((v) => !v)}
-            className="flex size-11 shrink-0 items-center justify-center rounded-full text-bordo transition hover:bg-bordo/[0.06]"
+            className="hidden size-11 shrink-0 sm:flex items-center justify-center rounded-full text-bordo transition hover:bg-bordo/[0.06]"
           >
             <Zap className="size-5" strokeWidth={1.9} />
           </button>
@@ -265,7 +407,9 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
             type="button"
             aria-label="Anexar arquivo"
             title="Foto, vídeo, áudio ou documento"
-            onClick={() => fileInput.current?.click()}
+            aria-expanded={attachMenu}
+            data-attach-toggle
+            onClick={() => setAttachMenu((v) => !v)}
             className="flex size-11 shrink-0 items-center justify-center rounded-full text-bordo transition hover:bg-bordo/[0.06]"
           >
             <Paperclip className="size-5" strokeWidth={1.9} />
@@ -279,10 +423,14 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
             ref={input}
             rows={1}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (e.target.value.trim() && !e.target.value.startsWith('/')) notifyTyping();
+            }}
             onKeyDown={onKeyDown}
             maxLength={4000}
-            placeholder={file ? 'Legenda (opcional)' : 'Mensagem ou / para respostas rápidas'}
+            placeholder={file ? 'Legenda (opcional)' : 'Mensagem'}
+            title="Digite / para usar uma resposta rápida"
             className="max-h-40 min-h-11 flex-1 resize-none rounded-[22px] bg-tinta/[0.05] px-4 py-2.5 text-[15px] outline-none transition [field-sizing:content] placeholder:text-tinta/40 focus:bg-white focus:ring-4 focus:ring-rosa/15"
           />
           <button

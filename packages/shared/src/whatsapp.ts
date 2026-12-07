@@ -35,6 +35,7 @@ const phoneField = z.string().transform((value, ctx) => {
 
 export const sendMessageSchema = z.object({
   text: z.string().trim().min(1, 'Escreva a mensagem.').max(4000, 'Mensagem muito longa.'),
+  replyToId: z.uuid().nullable().optional(),
 });
 
 export const startConversationSchema = z.object({ phone: phoneField });
@@ -57,6 +58,8 @@ export interface Conversation {
   unreadCount: number;
   assignedTo: { id: string; name: string } | null;
   status: 'aberta' | 'encerrada';
+  /** Fixada no topo da lista. */
+  pinned: boolean;
 }
 
 export interface ChatMessage {
@@ -74,7 +77,21 @@ export interface ChatMessage {
   deliveredAt: string | null;
   /** Arquivo da mensagem (foto, áudio...), servido pela API com checagem de permissão. */
   media: { url: string; mime: string; name: string | null } | null;
+  /** Mensagem que esta responde (citação), resumida. */
+  replyTo: { id: string; direction: 'in' | 'out'; type: MessageType; body: string; deleted: boolean } | null;
+  /** Reação da cliente e reação do studio. */
+  reactions: { in: string | null; out: string | null };
+  /** Apagada para todos: o conteúdo não é mais mostrado. */
+  deleted: boolean;
 }
+
+/** Emojis do atalho de reação, como no WhatsApp. */
+export const QUICK_REACTIONS = ['❤️', '😂', '👍', '🙏', '😍', '😮'] as const;
+
+/** Até quando o studio pode apagar uma mensagem para todos (o WhatsApp permite ~2 dias). */
+export const DELETE_WINDOW_HOURS = 48;
+
+export const reactSchema = z.object({ emoji: z.string().max(16) });
 
 /** Tempo entre o envio e a entrega, em segundos com uma casa: "0,8 s". */
 export function deliverySeconds(m: Pick<ChatMessage, 'createdAt' | 'deliveredAt'>): string | null {
@@ -100,9 +117,12 @@ export interface WhatsAppStatus {
   provider: WaProvider;
   connected: boolean;
   detail: string;
+  /** O que esta conexão permite (a tela esconde o resto). */
+  features: { react: boolean; deleteForEveryone: boolean; avatar: boolean; presence: boolean };
 }
 
 /** Evento de tempo real para as telas abertas. */
 export type WhatsAppEvent =
   | { type: 'message' | 'conversation'; conversationId: string }
+  | { type: 'presence'; conversationId: string; typing: boolean }
   | { type: 'connection' };

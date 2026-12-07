@@ -1,4 +1,5 @@
 import {
+  DELETE_WINDOW_HOURS,
   MESSAGE_TYPE_PLACEHOLDER,
   mediaKindFromMime,
   type ChatMessage,
@@ -6,21 +7,30 @@ import {
   type MessageType,
 } from '@browtique/shared';
 import type { Ctx } from '../../context';
-import type { Storage } from '../../storage/storage';
+import { detectImageType, type Storage } from '../../storage/storage';
 import { storeFile } from './media';
 import type { Db } from '../../db/db';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import type { EventHub } from './events';
-import type { InboundEvent } from './provider';
+import type { InboundEvent, MessageRef, SendOptions } from './provider';
 import {
   advanceStatus,
+  findAvatar,
   findConversation,
+  findConversationIdByPhone,
   findMessage,
+  findMessageByProviderId,
   findMessageMedia,
+  findMessageRef,
   insertMessage,
+  markDeleted,
+  setAvatar,
   setMessageMedia,
   setMessageSent,
+  setPinned,
+  setReaction,
+  type MessageRefRow,
   touchConversation,
   updateConversation,
   upsertConversation,
@@ -37,7 +47,7 @@ export async function getConversation(db: Db, id: string): Promise<Conversation>
 
 type SendCtx = Pick<Ctx, 'db' | 'events' | 'storage' | 'whatsapp'>;
 
-/** Processa eventos do webhook: mensagens novas (sem duplicar), mídia e status de entrega. */
+/** Processa eventos do provedor: mensagens (sem duplicar), mídia, status, reações, apagadas e "digitando…". */
 export async function ingest(
   { db, events, storage }: Pick<Ctx, 'db' | 'events' | 'storage'>,
   inbound: InboundEvent[],
@@ -49,7 +59,28 @@ export async function ingest(
       if (conversationId) events.emit({ type: 'message', conversationId });
       continue;
     }
+    if (e.kind === 'reaction') {
+      const target = await findMessageByProviderId(db, e.targetId);
+      if (!target) continue;
+      await setReaction(db, target.id, e.fromMe ? 'out' : 'in', e.emoji);
+      events.emit({ type: 'message', conversationId: target.conversation_id });
+      continue;
+    }
+    if (e.kind === 'revoke') {
+      const target = await findMessageByProviderId(db, e.targetId);
+      if (!target) continue;
+      await markDeleted(db, target.id);
+      await removeMessageFile(storage, target.media_key);
+      events.emit({ type: 'message', conversationId: target.conversation_id });
+      continue;
+    }
+    if (e.kind === 'presence') {
+      const conversationId = await findConversationIdByPhone(db, e.phone);
+      if (conversationId) events.emit({ type: 'presence', conversationId, typing: e.typing });
+      continue;
+    }
     const conversationId = await upsertConversation(db, e.phone, e.fromMe ? null : e.contactName);
+    const quoted = e.quotedId ? await findMessageByProviderId(db, e.quotedId) : null;
     const id = await insertMessage(db, {
       conversationId,
       direction: e.fromMe ? 'out' : 'in',
@@ -60,6 +91,8 @@ export async function ingest(
       sentBy: null,
       viaPhone: e.fromMe,
       at: e.at,
+      replyToId: quoted?.conversation_id === conversationId ? quoted.id : null,
+      chat: e.chat ?? null,
     });
     if (!id) continue; // evento repetido
     saved++;
@@ -79,6 +112,26 @@ export async function ingest(
   return saved;
 }
 
+/** Só apaga arquivos das conversas; os da biblioteca de respostas rápidas continuam. */
+async function removeMessageFile(storage: Storage, key: string | null) {
+  if (key?.startsWith('whatsapp/msg/')) await storage.remove(key).catch(() => {});
+}
+
+const toRef = (m: MessageRefRow): MessageRef => ({
+  providerMessageId: m.provider_message_id!,
+  fromMe: m.direction === 'out',
+  chat: m.provider_chat,
+  body: m.body || MESSAGE_TYPE_PLACEHOLDER[m.type] || '',
+});
+
+/** Mensagem citada: precisa ser da mesma conversa e ter id no provedor. */
+async function quotedRef(db: Db, conversationId: string, replyToId: string | null | undefined) {
+  if (!replyToId) return null;
+  const m = await findMessageRef(db, replyToId);
+  if (!m || m.conversation_id !== conversationId) throw new AppError(400, 'validation', 'Mensagem citada não encontrada.');
+  return m;
+}
+
 /**
  * Grava a mensagem como "pendente", entrega pelo provedor e marca "enviada" ou "falhou".
  * Quem responde primeiro assume a conversa.
@@ -87,8 +140,8 @@ async function deliverOut(
   { db, events }: SendCtx,
   userId: string,
   conversation: Conversation,
-  message: { type: MessageType; body: string; media?: { key: string; mime: string; name: string | null } },
-  send: () => Promise<{ providerMessageId: string }>,
+  message: { type: MessageType; body: string; media?: { key: string; mime: string; name: string | null }; replyTo?: MessageRefRow | null },
+  send: (opts: SendOptions) => Promise<{ providerMessageId: string; chat?: string }>,
 ): Promise<ChatMessage> {
   const id = (await insertMessage(db, {
     conversationId: conversation.id,
@@ -100,10 +153,12 @@ async function deliverOut(
     sentBy: userId,
     viaPhone: false,
     media: message.media,
+    replyToId: message.replyTo?.id ?? null,
   }))!;
   try {
-    const { providerMessageId } = await send();
-    await setMessageSent(db, id, providerMessageId, 'enviada');
+    const quoted = message.replyTo?.provider_message_id ? toRef(message.replyTo) : undefined;
+    const { providerMessageId, chat } = await send(quoted ? { quoted } : {});
+    await setMessageSent(db, id, providerMessageId, 'enviada', chat ?? null);
   } catch (err) {
     console.warn(`[whatsapp] envio falhou: ${(err as Error).message}`);
     await setMessageSent(db, id, null, 'falhou');
@@ -117,10 +172,19 @@ async function deliverOut(
   return (await findMessage(db, id))!;
 }
 
-/** Envia texto. Se falhar, a mensagem fica marcada como "falhou" na conversa. */
-export async function sendMessage(ctx: SendCtx, userId: string, conversationId: string, text: string): Promise<ChatMessage> {
+/** Envia texto (opcionalmente respondendo uma mensagem). Se falhar, fica marcada como "falhou". */
+export async function sendMessage(
+  ctx: SendCtx,
+  userId: string,
+  conversationId: string,
+  text: string,
+  replyToId?: string | null,
+): Promise<ChatMessage> {
   const conversation = await getConversation(ctx.db, conversationId);
-  return deliverOut(ctx, userId, conversation, { type: 'texto', body: text }, () => ctx.whatsapp.sendText(conversation.phone, text));
+  const replyTo = await quotedRef(ctx.db, conversationId, replyToId);
+  return deliverOut(ctx, userId, conversation, { type: 'texto', body: text, replyTo }, (opts) =>
+    ctx.whatsapp.sendText(conversation.phone, text, opts),
+  );
 }
 
 /** Envia um arquivo já guardado no armazenamento. */
@@ -129,6 +193,7 @@ export async function sendStoredMedia(
   userId: string,
   conversation: Conversation,
   file: { key: string; mime: string; name: string; caption: string },
+  replyTo: MessageRefRow | null = null,
 ): Promise<ChatMessage> {
   const data = await ctx.storage.get(file.key);
   if (!data) throw new AppError(404, 'not_found', 'Arquivo não encontrado.');
@@ -137,8 +202,8 @@ export async function sendStoredMedia(
     ctx,
     userId,
     conversation,
-    { type: kind, body: kind === 'audio' ? '' : file.caption, media: { key: file.key, mime: file.mime, name: file.name } },
-    () => ctx.whatsapp.sendMedia(conversation.phone, { kind, data, mime: file.mime, fileName: file.name, caption: file.caption }),
+    { type: kind, body: kind === 'audio' ? '' : file.caption, media: { key: file.key, mime: file.mime, name: file.name }, replyTo },
+    (opts) => ctx.whatsapp.sendMedia(conversation.phone, { kind, data, mime: file.mime, fileName: file.name, caption: file.caption }, opts),
   );
 }
 
@@ -147,11 +212,83 @@ export async function sendUploadedMedia(
   ctx: SendCtx,
   userId: string,
   conversationId: string,
-  upload: { data: Buffer; mime: string | undefined; name: string | undefined; caption: string },
+  upload: { data: Buffer; mime: string | undefined; name: string | undefined; caption: string; replyToId?: string | null },
 ): Promise<ChatMessage> {
   const conversation = await getConversation(ctx.db, conversationId);
+  const replyTo = await quotedRef(ctx.db, conversationId, upload.replyToId);
   const file = await storeFile(ctx.storage, `whatsapp/msg/${conversationId}`, upload.data, upload.mime, upload.name);
-  return sendStoredMedia(ctx, userId, conversation, { ...file, caption: upload.caption });
+  return sendStoredMedia(ctx, userId, conversation, { ...file, caption: upload.caption }, replyTo);
+}
+
+async function messageWithRef(db: Db, messageId: string) {
+  const m = await findMessageRef(db, messageId);
+  if (!m) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  const conversation = await getConversation(db, m.conversation_id);
+  return { m, conversation };
+}
+
+/** Reação do studio (emoji vazio remove), como no WhatsApp. */
+export async function reactToMessage(ctx: SendCtx, messageId: string, emoji: string): Promise<ChatMessage> {
+  const { db, whatsapp, events } = ctx;
+  const { m, conversation } = await messageWithRef(db, messageId);
+  if (!whatsapp.react) throw new AppError(400, 'unsupported', 'Esta conexão não permite reagir.');
+  if (!m.provider_message_id || m.deleted_at) throw new AppError(400, 'validation', 'Não dá para reagir a esta mensagem.');
+  await whatsapp.react(conversation.phone, toRef(m), emoji).catch((err) => {
+    throw new AppError(502, 'provider', `O WhatsApp recusou a reação: ${(err as Error).message}`);
+  });
+  await setReaction(db, m.id, 'out', emoji);
+  events.emit({ type: 'message', conversationId: m.conversation_id });
+  return (await findMessage(db, m.id))!;
+}
+
+/** Apaga para todos uma mensagem do studio (até 48 h depois, como o WhatsApp). */
+export async function deleteForEveryone(ctx: SendCtx, userId: string, messageId: string): Promise<ChatMessage> {
+  const { db, whatsapp, events, storage } = ctx;
+  const { m, conversation } = await messageWithRef(db, messageId);
+  if (!whatsapp.deleteForEveryone) throw new AppError(400, 'unsupported', 'Esta conexão não permite apagar para todos.');
+  if (m.direction !== 'out' || !m.provider_message_id || m.deleted_at) {
+    throw new AppError(400, 'validation', 'Só dá para apagar mensagens enviadas pelo studio.');
+  }
+  if (Date.now() - new Date(m.created_at).getTime() > DELETE_WINDOW_HOURS * 3600_000) {
+    throw new AppError(400, 'validation', `O WhatsApp só deixa apagar para todos até ${DELETE_WINDOW_HOURS} horas depois.`);
+  }
+  await whatsapp.deleteForEveryone(conversation.phone, toRef(m)).catch((err) => {
+    throw new AppError(502, 'provider', `O WhatsApp não apagou: ${(err as Error).message}`);
+  });
+  await markDeleted(db, m.id);
+  await removeMessageFile(storage, m.media_key);
+  await writeAudit(db, { actorUserId: userId, action: 'whatsapp.message_deleted', target: m.id });
+  events.emit({ type: 'message', conversationId: m.conversation_id });
+  return (await findMessage(db, m.id))!;
+}
+
+const AVATAR_TTL_MS = 3 * 24 * 3600_000;
+
+/** Foto de perfil da cliente, guardada e renovada a cada 3 dias. */
+export async function conversationAvatar(ctx: SendCtx, conversationId: string): Promise<Buffer | null> {
+  const { db, whatsapp, storage } = ctx;
+  const row = await findAvatar(db, conversationId);
+  if (!row) throw new AppError(404, 'not_found', 'Conversa não encontrada.');
+  const fresh = row.avatar_checked_at && Date.now() - new Date(row.avatar_checked_at).getTime() < AVATAR_TTL_MS;
+  if (!fresh && whatsapp.profilePicture) {
+    const data = await whatsapp.profilePicture(row.phone);
+    if (row.avatar_key) await storage.remove(row.avatar_key).catch(() => {});
+    let key: string | null = null;
+    if (data && detectImageType(data)) {
+      key = `whatsapp/avatar/${conversationId}/${Date.now()}`;
+      await storage.put(key, data, detectImageType(data)!);
+    }
+    await setAvatar(db, conversationId, key);
+    return data && key ? data : null;
+  }
+  return row.avatar_key ? storage.get(row.avatar_key) : null;
+}
+
+export async function pinConversation(db: Db, events: EventHub, id: string, pinned: boolean) {
+  await getConversation(db, id);
+  await setPinned(db, id, pinned);
+  events.emit({ type: 'conversation', conversationId: id });
+  return getConversation(db, id);
 }
 
 export async function readMessageMedia(db: Db, storage: Storage, messageId: string) {

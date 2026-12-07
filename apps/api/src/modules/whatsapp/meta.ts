@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { normalizePhone, type MessageStatus, type MessageType } from '@browtique/shared';
 import type { MetaConfig } from '../../config';
 import { obj } from './baileys-format';
-import { ProviderError, type InboundEvent, type WhatsAppProvider } from './provider';
+import { ProviderError, type InboundEvent, type SendOptions, type WhatsAppProvider } from './provider';
 
 export interface MetaOptions extends MetaConfig {
   fetchImpl?: typeof fetch;
@@ -57,7 +57,9 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
   const base = `https://graph.facebook.com/${o.graphVersion}/${encodeURIComponent(o.phoneNumberId)}`;
   const auth = { Authorization: `Bearer ${o.accessToken}` };
 
-  async function post(message: Record<string, unknown>, toE164?: string): Promise<{ providerMessageId: string }> {
+  async function post(message: Record<string, unknown>, toE164?: string, opts?: SendOptions): Promise<{ providerMessageId: string }> {
+    // Responder citando: a Meta só precisa do id da mensagem original.
+    if (opts?.quoted) message = { ...message, context: { message_id: opts.quoted.providerMessageId } };
     const to = String(message.to ?? toE164 ?? '').replace(/\D/g, '');
     const res = await fetchImpl(`${base}/messages`, {
       method: 'POST',
@@ -94,14 +96,23 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
     return { media: { mime, fileName: typeof part.filename === 'string' ? part.filename : null, load: () => download(id) } };
   }
 
+  const quotedOf = (m: Record<string, unknown>) => {
+    const id = obj(m.context).id;
+    return typeof id === 'string' ? { quotedId: id } : {};
+  };
+
   return {
     name: 'meta',
 
-    async sendText(phoneE164, text) {
-      return post({ to: phoneE164, type: 'text', text: { body: text, preview_url: false } });
+    async sendText(phoneE164, text, opts) {
+      return post({ to: phoneE164, type: 'text', text: { body: text, preview_url: false } }, phoneE164, opts);
     },
 
-    async sendMedia(phoneE164, m) {
+    async react(phoneE164, target, emoji) {
+      await post({ type: 'reaction', reaction: { message_id: target.providerMessageId, emoji } }, phoneE164);
+    },
+
+    async sendMedia(phoneE164, m, opts) {
       // 1) sobe o arquivo para a Meta; 2) envia a mensagem apontando para ele.
       const form = new FormData();
       form.append('messaging_product', 'whatsapp');
@@ -116,7 +127,7 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
       const payload: Record<string, unknown> = { id: upData.id };
       if (m.caption && m.kind !== 'audio') payload.caption = m.caption;
       if (m.kind === 'documento') payload.filename = m.fileName;
-      return post({ type, [type]: payload }, phoneE164);
+      return post({ type, [type]: payload }, phoneE164, opts);
     },
 
     verifyWebhook(query) {
@@ -145,6 +156,13 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
           // Mensagens que as clientes mandaram.
           for (const raw of list(value.messages)) {
             const m = obj(raw);
+            if (m.type === 'reaction') {
+              const r = obj(m.reaction);
+              if (typeof r.message_id === 'string') {
+                out.push({ kind: 'reaction', targetId: r.message_id, emoji: String(r.emoji ?? ''), fromMe: false });
+              }
+              continue;
+            }
             const phone = normalizePhone(`+${String(m.from ?? '')}`);
             const content = readMetaMessage(m);
             if (!phone || !content || typeof m.id !== 'string') continue;
@@ -157,12 +175,20 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
               fromMe: false,
               at: toDate(m.timestamp),
               ...mediaOf(m),
+              ...quotedOf(m),
             });
           }
 
           // Coexistência: respostas dadas pelo app do celular.
           for (const raw of list(value.message_echoes)) {
             const m = obj(raw);
+            if (m.type === 'reaction') {
+              const r = obj(m.reaction);
+              if (typeof r.message_id === 'string') {
+                out.push({ kind: 'reaction', targetId: r.message_id, emoji: String(r.emoji ?? ''), fromMe: true });
+              }
+              continue;
+            }
             const phone = normalizePhone(`+${String(m.to ?? '')}`);
             const content = readMetaMessage(m);
             if (!phone || !content || typeof m.id !== 'string') continue;
@@ -175,6 +201,7 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
               fromMe: true,
               at: toDate(m.timestamp),
               ...mediaOf(m),
+              ...quotedOf(m),
             });
           }
 

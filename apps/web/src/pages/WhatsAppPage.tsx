@@ -1,113 +1,128 @@
+import { formatPhone, type ChatMessage, type Conversation, type WhatsAppStatus } from '@browtique/shared';
 import {
-  deliverySeconds,
-  formatPhone,
-  type ChatMessage,
-  type Conversation,
-  type WhatsAppConnection,
-  type WhatsAppEvent,
-  type WhatsAppStatus,
-} from '@browtique/shared';
-import {
-  AlertCircle,
-  Check,
-  CheckCheck,
+  ArrowDown,
+  ChevronDown,
   ChevronLeft,
-  Clock,
-  FileText,
+  ChevronUp,
   FlaskConical,
-  MessageSquareText,
   Loader2,
   MessageCircle,
+  MessageSquareText,
+  MoreVertical,
+  Pin,
   Plus,
+  Search,
   Smartphone,
+  X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
-import { Modal } from '../components/Modal';
+import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
+import { Alert, Button, Empty, PageTitle, SearchField, Segmented } from '../components/ui';
 import { Composer } from '../components/whatsapp/Composer';
-import { Alert, Button, Empty, Field, Initials, PageTitle, SearchField, Segmented } from '../components/ui';
-import { maskPhone } from '../masks';
+import { ContactPanel } from '../components/whatsapp/ContactPanel';
+import { ConversationAvatar, displayName } from '../components/whatsapp/ConversationAvatar';
+import { ConnectionDialog, NewConversationDialog, PROVIDER_LABEL, SimulatorDialog } from '../components/whatsapp/Dialogs';
+import { useWhatsAppEvents } from '../components/whatsapp/events';
+import { MessageBubble, type BubbleActions } from '../components/whatsapp/MessageBubble';
 
 type Filter = 'todas' | 'nao_lidas' | 'minhas';
+type Features = WhatsAppStatus['features'] | undefined;
 
 const TZ = 'America/Sao_Paulo';
 const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(iso));
-const hourOf = (iso: string) =>
-  new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
 function shortWhen(iso: string | null) {
   if (!iso) return '';
-  if (dayKey(iso) === dayKey(new Date().toISOString())) return hourOf(iso);
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' }).format(new Date(iso));
+  if (dayKey(iso) === dayKey(new Date().toISOString())) {
+    return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  }
+  if (dayKey(iso) === dayKey(new Date(Date.now() - 86_400_000).toISOString())) return 'Ontem';
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(iso));
 }
 
 function dayLabel(iso: string) {
-  const today = dayKey(new Date().toISOString());
-  const yesterday = dayKey(new Date(Date.now() - 86_400_000).toISOString());
   const key = dayKey(iso);
-  if (key === today) return 'Hoje';
-  if (key === yesterday) return 'Ontem';
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: 'numeric', month: 'long' }).format(new Date(iso));
+  if (key === dayKey(new Date().toISOString())) return 'Hoje';
+  if (key === dayKey(new Date(Date.now() - 86_400_000).toISOString())) return 'Ontem';
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
 }
 
-const displayName = (c: Conversation) => c.client?.name ?? c.contactName ?? formatPhone(c.phone);
+/** Prévia da lista como no WhatsApp: "[foto] legenda" vira "📷 legenda". */
+const PREVIEW_ICONS: [string, string][] = [
+  ['[foto]', '📷 Foto'],
+  ['[vídeo]', '🎥 Vídeo'],
+  ['[áudio]', '🎤 Áudio'],
+  ['[documento]', '📄 Documento'],
+  ['[figurinha]', '🩷 Figurinha'],
+];
+function previewText(p: string) {
+  for (const [tag, label] of PREVIEW_ICONS) {
+    if (p.startsWith(tag)) {
+      const rest = p.slice(tag.length).trim();
+      return rest ? `${label.split(' ')[0]} ${rest}` : label;
+    }
+  }
+  return p;
+}
 
-/** Escuta o servidor em tempo real; o navegador reconecta sozinho se a conexão cair. */
-function useWhatsAppEvents(onEvent: (e: WhatsAppEvent) => void) {
-  const handler = useRef(onEvent);
-  handler.current = onEvent;
-  useEffect(() => {
-    const source = new EventSource('/api/whatsapp/events');
-    source.onmessage = (msg) => handler.current(JSON.parse(msg.data as string) as WhatsAppEvent);
-    return () => source.close();
+/** "Digitando…" das clientes, por conversa; some sozinho se o aviso de parar não chegar. */
+function useTyping() {
+  const [typing, setTyping] = useState<Record<string, boolean>>({});
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const set = useCallback((conversationId: string, on: boolean) => {
+    clearTimeout(timers.current[conversationId]);
+    setTyping((t) => (t[conversationId] === on ? t : { ...t, [conversationId]: on }));
+    if (on) timers.current[conversationId] = setTimeout(() => setTyping((t) => ({ ...t, [conversationId]: false })), 15_000);
   }, []);
-}
-
-function StatusIcon({ status }: { status: ChatMessage['status'] }) {
-  const cls = 'size-[14px]';
-  if (status === 'pendente') return <Clock className={cls} aria-label="Enviando" />;
-  if (status === 'enviada') return <Check className={cls} aria-label="Enviada" />;
-  if (status === 'entregue') return <CheckCheck className={cls} aria-label="Entregue" />;
-  if (status === 'lida') return <CheckCheck className={`${cls} text-rosa-claro`} aria-label="Lida" />;
-  return <AlertCircle className={cls} aria-label="Falhou" />;
+  return [typing, set] as const;
 }
 
 function ConversationList({
   conversations,
   selectedId,
+  typing,
+  avatars,
+  onPin,
 }: {
   conversations: Conversation[];
   selectedId: string | undefined;
+  typing: Record<string, boolean>;
+  avatars: boolean;
+  onPin: (c: Conversation) => void;
 }) {
   if (conversations.length === 0) {
     return <p className="px-5 py-10 text-center text-sm text-tinta/45">Nenhuma conversa por aqui.</p>;
   }
   return (
-    <ul className="divide-y divide-linha/70">
+    <ul>
       {conversations.map((c) => {
         const active = c.id === selectedId;
         return (
-          <li key={c.id}>
+          <li key={c.id} className="group relative">
             <Link
               to={`/whatsapp/${c.id}`}
               aria-current={active ? 'true' : undefined}
-              className={`flex items-center gap-3 px-4 py-3 transition ${active ? 'bg-rosa-claro/25' : 'hover:bg-tinta/[0.03]'}`}
+              className={`flex items-center gap-3 px-3 py-2.5 transition ${active ? 'bg-rosa-claro/25' : 'hover:bg-tinta/[0.035]'}`}
             >
-              <Initials name={displayName(c)} className="size-11 text-[14px]" />
+              <ConversationAvatar conversation={c} enabled={avatars} className="size-12 text-[15px]" />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className={`min-w-0 flex-1 truncate ${c.unreadCount ? 'font-semibold' : 'font-medium'}`}>{displayName(c)}</span>
-                  <span className={`shrink-0 text-xs ${c.unreadCount ? 'font-medium text-bordo' : 'text-tinta/40'}`}>
-                    {shortWhen(c.lastMessageAt)}
-                  </span>
+                  <span className={`min-w-0 flex-1 truncate text-[15.5px] ${c.unreadCount ? 'font-semibold' : ''}`}>{displayName(c)}</span>
+                  <span className={`shrink-0 text-xs ${c.unreadCount ? 'font-semibold text-bordo' : 'text-tinta/45'}`}>{shortWhen(c.lastMessageAt)}</span>
                 </span>
-                <span className="mt-0.5 flex items-center gap-2">
-                  <span className={`min-w-0 flex-1 truncate text-sm ${c.unreadCount ? 'text-tinta/80' : 'text-tinta/50'}`}>
-                    {c.lastMessagePreview || 'Sem mensagens'}
-                  </span>
+                <span className="mt-0.5 flex items-center gap-1.5">
+                  {typing[c.id] ? (
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-rosa">digitando…</span>
+                  ) : (
+                    <span className={`min-w-0 flex-1 truncate text-sm ${c.unreadCount ? 'text-tinta/80' : 'text-tinta/50'}`}>
+                      {previewText(c.lastMessagePreview) || 'Sem mensagens'}
+                    </span>
+                  )}
                   {c.status === 'encerrada' && <span className="shrink-0 text-[11px] text-tinta/40">encerrada</span>}
+                  {c.pinned && <Pin className="size-3.5 shrink-0 rotate-45 text-tinta/40" aria-label="Fixada" />}
                   {c.unreadCount > 0 && (
                     <span
                       className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-bordo px-1.5 text-[11px] font-semibold text-white tabular-nums"
@@ -119,6 +134,15 @@ function ConversationList({
                 </span>
               </span>
             </Link>
+            <button
+              type="button"
+              onClick={() => onPin(c)}
+              aria-label={c.pinned ? `Desafixar ${displayName(c)}` : `Fixar ${displayName(c)}`}
+              title={c.pinned ? 'Desafixar' : 'Fixar no topo'}
+              className="absolute top-2 right-2 hidden rounded-full bg-white p-1.5 text-tinta/50 shadow-sm ring-1 ring-linha group-hover:block hover:text-bordo"
+            >
+              <Pin className={`size-3.5 ${c.pinned ? '' : 'rotate-45'}`} />
+            </button>
           </li>
         );
       })}
@@ -126,72 +150,55 @@ function ConversationList({
   );
 }
 
-/** Foto, vídeo, áudio ou documento dentro da bolha. */
-function MessageMedia({ m }: { m: ChatMessage }) {
-  const media = m.media!;
-  const out = m.direction === 'out';
-  if (m.type === 'imagem' || m.type === 'figurinha') {
-    return (
-      <a href={media.url} target="_blank" rel="noreferrer" className="-mx-1.5 -mt-0.5 mb-1.5 block">
-        <img
-          src={media.url}
-          alt={m.body || 'Foto'}
-          loading="lazy"
-          className={`max-h-72 rounded-2xl object-cover ${m.type === 'figurinha' ? 'size-32 bg-transparent' : 'w-full'}`}
-        />
-      </a>
-    );
-  }
-  if (m.type === 'video') return <video src={media.url} controls preload="metadata" className="-mx-1.5 mb-1.5 max-h-72 w-full rounded-2xl" />;
-  if (m.type === 'audio') return <audio src={media.url} controls preload="metadata" className="mb-1 h-10 w-64 max-w-full" />;
-  return (
-    <a
-      href={media.url}
-      download={media.name ?? undefined}
-      className={`mb-1.5 flex items-center gap-2.5 rounded-xl px-3 py-2 ${out ? 'bg-white/10' : 'bg-fundo'}`}
-    >
-      <FileText className="size-5 shrink-0" strokeWidth={1.8} />
-      <span className="min-w-0 truncate text-sm font-medium underline-offset-2 hover:underline">{media.name ?? 'Documento'}</span>
-    </a>
-  );
+/** Junta a página mais recente com as mensagens antigas já carregadas (sem repetir). */
+function merge(older: ChatMessage[], latest: ChatMessage[]): ChatMessage[] {
+  if (!latest.length) return older;
+  const first = latest[0]!.createdAt;
+  const ids = new Set(latest.map((m) => m.id));
+  return [...older.filter((m) => !ids.has(m.id) && m.createdAt < first), ...latest];
 }
 
-function Bubble({ m }: { m: ChatMessage }) {
-  const out = m.direction === 'out';
-  return (
-    <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
-      <div
-        className={`max-w-[80%] rounded-[20px] px-3.5 py-2 shadow-sm ${
-          out ? 'rounded-br-md bg-bordo text-white' : 'rounded-bl-md bg-white text-tinta ring-1 ring-linha/70'
-        } ${m.status === 'falhou' ? 'opacity-80 ring-2 ring-bordo/40' : ''}`}
-      >
-        {m.media && <MessageMedia m={m} />}
-        {m.body && <p className="whitespace-pre-wrap break-words text-[15px] leading-snug">{m.body}</p>}
-        <p className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${out ? 'text-white/65' : 'text-tinta/40'}`}>
-          {out && m.viaPhone && <Smartphone className="size-3" aria-label="Enviada pelo celular" />}
-          {out && m.sentBy && <span>{m.sentBy.name.split(' ')[0]} ·</span>}
-          {hourOf(m.createdAt)}
-          {out && <StatusIcon status={m.status} />}
-          {out && m.sentBy && deliverySeconds(m) && (
-            <span title="Tempo até chegar no celular da cliente">· {deliverySeconds(m)}</span>
-          )}
-        </p>
-        {m.status === 'falhou' && <p className="mt-0.5 text-right text-[11px] font-medium">Não enviada</p>}
-      </div>
-    </div>
-  );
-}
-
-function Thread({ conversation, onChanged }: { conversation: Conversation; onChanged: () => void }) {
-  const { me } = useAuth();
+function Thread({
+  conversation,
+  features,
+  typing,
+  onChanged,
+}: {
+  conversation: Conversation;
+  features: Features;
+  typing: boolean;
+  onChanged: () => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [panel, setPanel] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [term, setTerm] = useState('');
+  const [hit, setHit] = useState(0);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [newBelow, setNewBelow] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const keepFromBottom = useRef<number | null>(null);
   const id = conversation.id;
+  const name = displayName(conversation);
+
+  const scrollToBottom = (smooth = false) => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    setNewBelow(0);
+  };
 
   const load = useCallback(async () => {
     try {
-      setMessages(await api<ChatMessage[]>(`/whatsapp/conversations/${id}/messages`));
+      const latest = await api<ChatMessage[]>(`/whatsapp/conversations/${id}/messages`);
+      setMessages((prev) => {
+        if (prev === null) setHasMore(latest.length >= 50);
+        return merge(prev ?? [], latest);
+      });
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -200,8 +207,15 @@ function Thread({ conversation, onChanged }: { conversation: Conversation; onCha
   useEffect(() => {
     setMessages(null);
     setError(null);
+    setReplyTo(null);
+    setSearchOpen(false);
+    setTerm('');
+    setHasMore(true);
+    setAtBottom(true);
     void load();
-  }, [load]);
+    // Passa a receber o "digitando…" desta cliente.
+    void api(`/whatsapp/conversations/${id}/watch`, { method: 'POST' }).catch(() => {});
+  }, [load, id]);
 
   // Abrir a conversa marca como lida.
   useEffect(() => {
@@ -211,270 +225,249 @@ function Thread({ conversation, onChanged }: { conversation: Conversation; onCha
   }, [id, conversation.unreadCount, onChanged]);
 
   useWhatsAppEvents((e) => {
-    if (e.type === 'message' && e.conversationId === id) void load();
+    if (e.type === 'message' && e.conversationId === id) {
+      if (!atBottom) setNewBelow((n) => n + 1);
+      void load();
+    }
   });
 
+  async function loadOlder() {
+    if (!messages?.length || loadingOlder || !hasMore) return;
+    setLoadingOlder(true);
+    const el = scroller.current;
+    keepFromBottom.current = el ? el.scrollHeight - el.scrollTop : null;
+    try {
+      const older = await api<ChatMessage[]>(`/whatsapp/conversations/${id}/messages?before=${encodeURIComponent(messages[0]!.createdAt)}`);
+      setHasMore(older.length >= 50);
+      setMessages((prev) => [...older.filter((m) => !prev?.some((p) => p.id === m.id)), ...(prev ?? [])]);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  // Mantém a posição ao carregar mensagens antigas; desce sozinho quando chega mensagem e já estava no fim.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !messages) return;
+    if (keepFromBottom.current !== null) {
+      el.scrollTop = el.scrollHeight - keepFromBottom.current;
+      keepFromBottom.current = null;
+    } else if (atBottom) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function onScroll() {
+    const el = scroller.current;
+    if (!el) return;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setAtBottom(bottom);
+    if (bottom) setNewBelow(0);
+    if (el.scrollTop < 60) void loadOlder();
+  }
+
+  /** Vai até a mensagem (citação ou busca) e faz ela piscar. */
+  async function jump(messageId: string) {
+    for (let i = 0; i < 6 && !document.getElementById(`msg-${messageId}`) && hasMore; i++) {
+      await loadOlder();
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    document.getElementById(`msg-${messageId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlash(messageId);
+    setTimeout(() => setFlash(null), 1500);
+  }
+
+  const matches = useMemo(() => {
+    const q = term.trim().toLowerCase();
+    if (!q || !messages) return [];
+    return messages.filter((m) => !m.deleted && m.body.toLowerCase().includes(q)).map((m) => m.id);
+  }, [messages, term]);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' });
-  }, [messages]);
+    setHit(0);
+    if (matches.length) void jump(matches[matches.length - 1]!);
+  }, [term]); // eslint-disable-line react-hooks/exhaustive-deps
+  function nextHit(dir: -1 | 1) {
+    if (!matches.length) return;
+    const n = (hit + dir + matches.length) % matches.length;
+    setHit(n);
+    void jump(matches[matches.length - 1 - n]!);
+  }
+
+  const replace = (updated: ChatMessage) => setMessages((prev) => prev?.map((x) => (x.id === updated.id ? updated : x)) ?? prev);
+  const actions: BubbleActions = {
+    onReply: setReplyTo,
+    onJump: (mid) => void jump(mid),
+    onReact: async (m, emoji) => {
+      try {
+        replace(await api<ChatMessage>(`/whatsapp/messages/${m.id}/reaction`, { method: 'POST', body: { emoji } }));
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
+    onDelete: async (m) => {
+      if (!window.confirm('Apagar esta mensagem para todos? A cliente também deixa de ver.')) return;
+      try {
+        replace(await api<ChatMessage>(`/whatsapp/messages/${m.id}/delete`, { method: 'POST' }));
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
+  };
 
   function onSent(sent?: ChatMessage) {
     if (sent) setMessages((prev) => (prev && !prev.some((m) => m.id === sent.id) ? [...prev, sent] : prev));
+    setAtBottom(true);
+    requestAnimationFrame(() => scrollToBottom());
     onChanged();
   }
 
-  async function act(path: string, body: unknown) {
-    try {
-      await api(`/whatsapp/conversations/${id}/${path}`, { method: 'POST', body });
-      onChanged();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
-
-  const mine = conversation.assignedTo?.id === me?.id;
-  const closed = conversation.status === 'encerrada';
+  const subtitle = typing
+    ? 'digitando…'
+    : [
+        formatPhone(conversation.phone),
+        conversation.client ? 'cliente' : 'ainda não é cliente',
+        conversation.assignedTo ? `com ${conversation.assignedTo.name.split(' ')[0]}` : 'ninguém assumiu',
+      ].join(' · ');
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-3 border-b border-linha/70 px-4 py-3">
-        <Link to="/whatsapp" className="-ml-2 rounded-full p-1 text-bordo md:hidden" aria-label="Voltar para conversas">
-          <ChevronLeft className="size-6" strokeWidth={2.2} />
-        </Link>
-        <Initials name={displayName(conversation)} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate font-semibold">
-            {conversation.client ? (
-              <Link to={`/clientes/${conversation.client.id}`} className="hover:text-bordo hover:underline">
-                {conversation.client.name}
-              </Link>
-            ) : (
-              displayName(conversation)
-            )}
-          </h2>
-          <p className="truncate text-xs text-tinta/50">
-            {formatPhone(conversation.phone)}
-            {conversation.client ? ' · cliente' : conversation.contactName ? ' · ainda não é cliente' : ''}
-            {conversation.assignedTo ? ` · com ${conversation.assignedTo.name.split(' ')[0]}` : ' · ninguém assumiu'}
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-1.5">
-          {!mine && me && (
-            <Button variant="ghost" onClick={() => void act('assign', { userId: me.id })}>
-              Assumir
-            </Button>
-          )}
-          <Button variant="quiet" onClick={() => void act('status', { status: closed ? 'aberta' : 'encerrada' })}>
-            {closed ? 'Reabrir' : 'Encerrar'}
-          </Button>
-        </div>
-      </header>
+    <div className="relative flex h-full min-h-0">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-[62px] shrink-0 items-center gap-2 border-b border-linha/70 bg-white px-3">
+          <Link to="/whatsapp" className="-ml-1 rounded-full p-1 text-bordo md:hidden" aria-label="Voltar para conversas">
+            <ChevronLeft className="size-6" strokeWidth={2.2} />
+          </Link>
+          <button type="button" onClick={() => setPanel(true)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label="Dados do contato">
+            <ConversationAvatar conversation={conversation} enabled={features?.avatar ?? false} className="size-10 text-[13px]" />
+            <span className="min-w-0">
+              <span className="block truncate font-semibold">{name}</span>
+              <span className={`block truncate text-xs ${typing ? 'font-medium text-rosa' : 'text-tinta/50'}`}>{subtitle}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="Buscar na conversa"
+            onClick={() => setSearchOpen((v) => !v)}
+            className={`rounded-full p-2 transition hover:bg-tinta/[0.06] ${searchOpen ? 'text-bordo' : 'text-tinta/60'}`}
+          >
+            <Search className="size-5" />
+          </button>
+          <button type="button" aria-label="Mais opções" onClick={() => setPanel(true)} className="rounded-full p-2 text-tinta/60 hover:bg-tinta/[0.06]">
+            <MoreVertical className="size-5" />
+          </button>
+        </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto bg-fundo/60 px-3 py-4 sm:px-5" aria-live="polite">
-        {messages === null && !error && <p className="py-10 text-center text-sm text-tinta/40">Carregando…</p>}
-        {messages?.length === 0 && (
-          <p className="py-10 text-center text-sm text-tinta/45">Nenhuma mensagem ainda. Escreva a primeira.</p>
+        {searchOpen && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-linha/70 bg-white px-3 py-1.5">
+            <Search className="size-4 text-tinta/40" />
+            <input
+              autoFocus
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && nextHit(e.shiftKey ? -1 : 1)}
+              placeholder="Buscar nesta conversa"
+              aria-label="Buscar nesta conversa"
+              className="h-9 min-w-0 flex-1 bg-transparent text-[15px] outline-none"
+            />
+            {term && <span className="text-xs text-tinta/50 tabular-nums">{matches.length ? `${hit + 1} de ${matches.length}` : 'nada'}</span>}
+            <button type="button" aria-label="Resultado anterior" onClick={() => nextHit(1)} className="rounded-full p-1 text-tinta/60 hover:bg-tinta/[0.06]">
+              <ChevronUp className="size-4" />
+            </button>
+            <button type="button" aria-label="Próximo resultado" onClick={() => nextHit(-1)} className="rounded-full p-1 text-tinta/60 hover:bg-tinta/[0.06]">
+              <ChevronDown className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Fechar busca"
+              onClick={() => {
+                setSearchOpen(false);
+                setTerm('');
+              }}
+              className="rounded-full p-1 text-tinta/60 hover:bg-tinta/[0.06]"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
         )}
-        <div className="space-y-1.5">
-          {messages?.map((m, i) => {
-            const prev = messages[i - 1];
-            const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt);
-            return (
-              <div key={m.id}>
-                {newDay && (
-                  <p className="my-3 text-center">
-                    <span className="rounded-full bg-white/80 px-3 py-1 text-[11px] font-medium text-tinta/55 shadow-sm">
-                      {dayLabel(m.createdAt)}
-                    </span>
-                  </p>
-                )}
-                <Bubble m={m} />
-              </div>
-            );
-          })}
+
+        <div className="relative min-h-0 flex-1">
+          <div
+            ref={scroller}
+            onScroll={onScroll}
+            className="h-full overflow-y-auto bg-[#f3ebe1] px-3 py-3 sm:px-[6%]"
+            style={{ backgroundImage: CHAT_PATTERN, backgroundSize: CHAT_PATTERN_SIZE }}
+            aria-live="polite"
+          >
+            {loadingOlder && (
+              <p className="flex justify-center py-2">
+                <Loader2 className="size-5 animate-spin text-bordo/60" />
+              </p>
+            )}
+            {messages === null && !error && <p className="py-10 text-center text-sm text-tinta/40">Carregando…</p>}
+            {messages?.length === 0 && (
+              <p className="mx-auto mt-6 max-w-xs rounded-xl bg-[#fdf3c7] px-4 py-2.5 text-center text-[13px] text-tinta/70 shadow-sm">
+                Nenhuma mensagem ainda. Escreva a primeira.
+              </p>
+            )}
+            {messages?.map((m, i) => {
+              const prev = messages[i - 1];
+              const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt);
+              const first = newDay || prev?.direction !== m.direction;
+              return (
+                <div key={m.id}>
+                  {newDay && (
+                    <p className="my-3 text-center">
+                      <span className="rounded-lg bg-white/95 px-3 py-1.5 text-[12px] font-medium text-tinta/60 shadow-sm">{dayLabel(m.createdAt)}</span>
+                    </p>
+                  )}
+                  <div className="mb-[3px]">
+                    <MessageBubble
+                      m={m}
+                      first={first}
+                      contactName={name}
+                      features={features}
+                      search={term.trim()}
+                      flash={flash === m.id}
+                      actions={actions}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {!atBottom && (
+            <button
+              type="button"
+              aria-label="Ir para a última mensagem"
+              onClick={() => scrollToBottom(true)}
+              className="absolute right-4 bottom-4 flex size-11 items-center justify-center rounded-full bg-white text-tinta/60 shadow-float ring-1 ring-linha"
+            >
+              <ArrowDown className="size-5" />
+              {newBelow > 0 && (
+                <span className="absolute -top-1.5 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-bordo px-1 text-[11px] font-semibold text-white">
+                  {newBelow}
+                </span>
+              )}
+            </button>
+          )}
         </div>
-        <div ref={bottom} />
+
+        {error && <p className="bg-white px-4 pt-2 text-sm text-bordo">{error}</p>}
+        <Composer conversationId={id} onSent={onSent} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} contactName={name} />
       </div>
 
-      {error && <p className="px-4 pt-2 text-sm text-bordo">{error}</p>}
-      <Composer conversationId={id} onSent={onSent} />
-    </div>
-  );
-}
-
-function NewConversationDialog({ onClose }: { onClose: () => void }) {
-  const navigate = useNavigate();
-  const [phone, setPhone] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const c = await api<Conversation>('/whatsapp/conversations', { method: 'POST', body: { phone } });
-      onClose();
-      void navigate(`/whatsapp/${c.id}`);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal title="Nova conversa" onClose={onClose}>
-      <form onSubmit={submit}>
-        {error && <Alert>{error}</Alert>}
-        <Field
-          label="Telefone"
-          inputMode="tel"
-          required
-          placeholder="(32) 99999-9999"
-          value={phone}
-          onChange={(e) => setPhone(maskPhone(e.target.value))}
+      {panel && (
+        <ContactPanel
+          conversation={conversation}
+          messages={messages ?? []}
+          avatars={features?.avatar ?? false}
+          onClose={() => setPanel(false)}
+          onChanged={onChanged}
         />
-        <Button type="submit" size="lg" className="w-full" disabled={busy}>
-          Abrir conversa
-        </Button>
-      </form>
-    </Modal>
-  );
-}
-
-function SimulatorDialog({ onClose }: { onClose: () => void }) {
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api('/whatsapp/simulator/incoming', { method: 'POST', body: { phone, name: name || undefined, text } });
-      onClose();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal title="Simular mensagem recebida" onClose={onClose}>
-      <form onSubmit={submit}>
-        <Alert tone="info">Só para testar: a mensagem aparece como se uma cliente tivesse escrito.</Alert>
-        {error && <Alert>{error}</Alert>}
-        <Field label="Telefone" inputMode="tel" required value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} />
-        <Field label="Nome no WhatsApp (opcional)" value={name} onChange={(e) => setName(e.target.value)} />
-        <Field label="Mensagem" required value={text} onChange={(e) => setText(e.target.value)} />
-        <Button type="submit" size="lg" className="w-full" disabled={busy}>
-          Receber mensagem
-        </Button>
-      </form>
-    </Modal>
-  );
-}
-
-const PROVIDER_LABEL: Record<WhatsAppStatus['provider'], string> = {
-  simulador: 'Modo de teste',
-  baileys: 'Conexão direta',
-  evolution: 'Evolution API',
-  meta: 'API oficial',
-};
-
-/** Conectar o celular pelo QR Code (só administradora). */
-function ConnectionDialog({ onClose }: { onClose: () => void }) {
-  const [info, setInfo] = useState<WhatsAppConnection | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [confirmLogout, setConfirmLogout] = useState(false);
-
-  const load = useCallback(() => {
-    api<WhatsAppConnection>('/whatsapp/connection').then(setInfo, (err) => setError(errorMessage(err)));
-  }, []);
-  useEffect(load, [load]);
-  useWhatsAppEvents((e) => {
-    if (e.type === 'connection') load();
-  });
-
-  async function run(path: 'start' | 'logout') {
-    setBusy(true);
-    setError(null);
-    try {
-      setInfo(await api<WhatsAppConnection>(`/whatsapp/connection/${path}`, { method: 'POST' }));
-      setConfirmLogout(false);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal title="Celular do WhatsApp" onClose={onClose}>
-      {error && <Alert>{error}</Alert>}
-      {!info && !error && <p className="py-8 text-center text-sm text-tinta/45">Carregando…</p>}
-
-      {info?.state === 'desconectado' && (
-        <div>
-          <p className="mb-4 text-[15px] text-tinta/75">{info.detail}</p>
-          <Alert tone="info">
-            Conexão não oficial: use um chip de teste. O WhatsApp pode bloquear o número que usar este tipo de conexão.
-          </Alert>
-          <Button size="lg" className="w-full" disabled={busy} onClick={() => void run('start')}>
-            Gerar QR Code
-          </Button>
-        </div>
       )}
-
-      {info?.state === 'conectando' && (
-        <p className="flex items-center justify-center gap-2 py-10 text-tinta/60">
-          <Loader2 className="size-5 animate-spin text-bordo" /> {info.detail}
-        </p>
-      )}
-
-      {info?.state === 'aguardando_qr' && info.qr && (
-        <div className="text-center">
-          <img src={info.qr} alt="QR Code para conectar o WhatsApp" className="mx-auto size-64 rounded-2xl bg-white p-2 ring-1 ring-linha" />
-          <ol className="mx-auto mt-5 max-w-xs space-y-1.5 text-left text-sm text-tinta/70">
-            <li>1. Abra o WhatsApp no celular do chip de teste</li>
-            <li>2. Toque em ⋮ ou Configurações › Aparelhos conectados</li>
-            <li>3. Toque em Conectar aparelho e aponte para este código</li>
-          </ol>
-          <p className="mt-4 text-xs text-tinta/45">O código muda sozinho a cada poucos segundos.</p>
-        </div>
-      )}
-
-      {info?.state === 'conectado' && (
-        <div>
-          <div className="mb-5 flex items-center gap-3 rounded-2xl bg-fundo px-4 py-4">
-            <span className="flex size-10 items-center justify-center rounded-full bg-bordo text-white">
-              <Check className="size-5" strokeWidth={2.4} />
-            </span>
-            <span>
-              <span className="block font-medium">Conectado</span>
-              <span className="block text-sm text-tinta/55">{info.phone ? formatPhone(info.phone) : 'Número conectado'}</span>
-            </span>
-          </div>
-          {confirmLogout ? (
-            <div className="space-y-2">
-              <p className="text-sm text-tinta/70">O sistema para de receber e enviar mensagens até conectar de novo.</p>
-              <Button size="lg" className="w-full" disabled={busy} onClick={() => void run('logout')}>
-                Sim, desconectar
-              </Button>
-              <Button variant="ghost" size="lg" className="w-full" onClick={() => setConfirmLogout(false)}>
-                Cancelar
-              </Button>
-            </div>
-          ) : (
-            <Button variant="quiet" className="w-full" onClick={() => setConfirmLogout(true)}>
-              Desconectar celular
-            </Button>
-          )}
-        </div>
-      )}
-    </Modal>
+    </div>
   );
 }
 
@@ -488,6 +481,7 @@ export function WhatsAppPage() {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'new' | 'sim' | 'connection' | null>(null);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const [typing, setTyping] = useTyping();
 
   const load = useCallback(async () => {
     try {
@@ -525,63 +519,81 @@ export function WhatsAppPage() {
   }, []);
   useEffect(loadStatus, [loadStatus]);
 
-  useWhatsAppEvents((e) => (e.type === 'connection' ? loadStatus() : refresh()));
+  useWhatsAppEvents((e) => {
+    if (e.type === 'connection') return loadStatus();
+    if (e.type === 'presence') return setTyping(e.conversationId, e.typing);
+    // Mensagem nova da conversa encerra o "digitando…".
+    if (e.type === 'message') setTyping(e.conversationId, false);
+    refresh();
+  });
+
+  async function togglePin(c: Conversation) {
+    try {
+      await api(`/whatsapp/conversations/${c.id}/pin`, { method: 'POST', body: { pinned: !c.pinned } });
+      refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   const isAdmin = me?.role === 'admin';
   const usesQr = status?.provider === 'baileys';
-
   const unread = conversations?.reduce((sum, c) => sum + c.unreadCount, 0) ?? 0;
 
   return (
     <section>
       {/* No celular, com a conversa aberta, o chat ocupa a tela toda. */}
       <div className={id ? 'hidden md:block' : undefined}>
-      <PageTitle
-        subtitle={
-          conversations
-            ? [status ? PROVIDER_LABEL[status.provider] : null, unread ? `${unread} não ${unread === 1 ? 'lida' : 'lidas'}` : 'Tudo respondido']
-                .filter(Boolean)
-                .join(' · ')
-            : undefined
-        }
-        actions={
-          <>
-            {usesQr && isAdmin && (
-              <Button variant="ghost" onClick={() => setDialog('connection')}>
-                <Smartphone className="size-4" strokeWidth={2} />
-                Celular
+        <PageTitle
+          subtitle={
+            conversations
+              ? [status ? PROVIDER_LABEL[status.provider] : null, unread ? `${unread} não ${unread === 1 ? 'lida' : 'lidas'}` : 'Tudo respondido']
+                  .filter(Boolean)
+                  .join(' · ')
+              : undefined
+          }
+          actions={
+            <>
+              {usesQr && isAdmin && (
+                <Button variant="ghost" onClick={() => setDialog('connection')}>
+                  <Smartphone className="size-4" strokeWidth={2} />
+                  Celular
+                </Button>
+              )}
+              {status?.provider === 'simulador' && isAdmin && (
+                <Button variant="ghost" onClick={() => setDialog('sim')}>
+                  <FlaskConical className="size-4" strokeWidth={2} />
+                  Simular recebida
+                </Button>
+              )}
+              <Link
+                to="/whatsapp/respostas"
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4 text-[14px] font-medium text-tinta transition hover:bg-tinta/[0.1]"
+              >
+                <MessageSquareText className="size-4" strokeWidth={2} />
+                Respostas rápidas
+              </Link>
+              <Button onClick={() => setDialog('new')}>
+                <Plus className="size-4" strokeWidth={2.4} />
+                Nova conversa
               </Button>
-            )}
-            {status?.provider === 'simulador' && isAdmin && (
-              <Button variant="ghost" onClick={() => setDialog('sim')}>
-                <FlaskConical className="size-4" strokeWidth={2} />
-                Simular recebida
-              </Button>
-            )}
-            <Link to="/whatsapp/respostas" className="inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4 text-[14px] font-medium text-tinta transition hover:bg-tinta/[0.1]">
-              <MessageSquareText className="size-4" strokeWidth={2} />
-              Respostas rápidas
-            </Link>
-            <Button onClick={() => setDialog('new')}>
-              <Plus className="size-4" strokeWidth={2.4} />
-              Nova conversa
-            </Button>
-          </>
-        }
-      >
-        WhatsApp
-      </PageTitle>
+            </>
+          }
+        >
+          WhatsApp
+        </PageTitle>
 
-      {status && !status.connected && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-bordo/[0.07] px-4 py-3 text-sm text-bordo" role="alert">
-          <span className="min-w-0 flex-1">WhatsApp desconectado. {status.detail}</span>
-          {usesQr && isAdmin && (
-            <Button size="md" onClick={() => setDialog('connection')}>
-              Conectar celular
-            </Button>
-          )}
-        </div>
-      )}
-      {error && <Alert>{error}</Alert>}
+        {status && !status.connected && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-bordo/[0.07] px-4 py-3 text-sm text-bordo" role="alert">
+            <span className="min-w-0 flex-1">WhatsApp desconectado. {status.detail}</span>
+            {usesQr && isAdmin && (
+              <Button size="md" onClick={() => setDialog('connection')}>
+                Conectar celular
+              </Button>
+            )}
+          </div>
+        )}
+        {error && <Alert>{error}</Alert>}
       </div>
 
       <div
@@ -589,9 +601,7 @@ export function WhatsAppPage() {
           id ? 'h-[calc(100dvh-10rem)] min-h-[360px]' : 'h-[calc(100dvh-17rem)] min-h-[360px]'
         }`}
       >
-        <aside
-          className={`flex w-full min-w-0 flex-col border-linha/70 md:w-[340px] md:shrink-0 md:border-r ${id ? 'hidden md:flex' : 'flex'}`}
-        >
+        <aside className={`flex w-full min-w-0 flex-col border-linha/70 md:w-[360px] md:shrink-0 md:border-r ${id ? 'hidden md:flex' : 'flex'}`}>
           <div className="space-y-3 border-b border-linha/70 p-3 [&>div]:mb-0">
             <SearchField placeholder="Buscar nome ou telefone" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
             <Segmented
@@ -606,18 +616,24 @@ export function WhatsAppPage() {
             />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {conversations && <ConversationList conversations={conversations} selectedId={id} />}
+            {conversations && (
+              <ConversationList
+                conversations={conversations}
+                selectedId={id}
+                typing={typing}
+                avatars={status?.features.avatar ?? false}
+                onPin={(c) => void togglePin(c)}
+              />
+            )}
           </div>
         </aside>
 
         <div className={`min-w-0 flex-1 ${id ? 'block' : 'hidden md:block'}`}>
           {selected ? (
-            <Thread conversation={selected} onChanged={refresh} />
+            <Thread conversation={selected} features={status?.features} typing={typing[selected.id] ?? false} onChanged={refresh} />
           ) : (
-            <div className="flex h-full items-center justify-center p-8">
-              <Empty icon={<MessageCircle className="size-8" strokeWidth={1.5} />}>
-                Escolha uma conversa para responder.
-              </Empty>
+            <div className="flex h-full items-center justify-center bg-[#f3ebe1] p-8" style={{ backgroundImage: CHAT_PATTERN, backgroundSize: CHAT_PATTERN_SIZE }}>
+              <Empty icon={<MessageCircle className="size-8" strokeWidth={1.5} />}>Escolha uma conversa para responder.</Empty>
             </div>
           )}
         </div>
