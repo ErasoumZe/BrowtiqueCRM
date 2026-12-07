@@ -1,0 +1,126 @@
+import { z } from 'zod';
+
+/**
+ * Normaliza um telefone para E.164.
+ * Números sem "+" (ou com +55) são tratados como brasileiros: DDD + número.
+ * Celular antigo de 8 dígitos (começando com 6 a 9) ganha o 9.
+ */
+export function normalizePhone(raw: string): string | null {
+  const trimmed = raw.trim();
+  let digits = trimmed.replace(/\D/g, '');
+  if (!digits) return null;
+
+  if (trimmed.startsWith('+') && !digits.startsWith('55')) {
+    return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
+  }
+  if (digits.length >= 12 && digits.startsWith('55')) digits = digits.slice(2);
+  // Prefixo de discagem interurbana: "032 99118-1088".
+  if (digits.length > 10 && digits.startsWith('0')) digits = digits.replace(/^0+/, '');
+
+  const ddd = digits.slice(0, 2);
+  if (!/^[1-9]{2}$/.test(ddd)) return null;
+  let number = digits.slice(2);
+  if (number.length === 8 && /^[6-9]/.test(number)) number = `9${number}`;
+  if (number.length === 9 && !number.startsWith('9')) return null;
+  if (number.length !== 8 && number.length !== 9) return null;
+  return `+55${ddd}${number}`;
+}
+
+export function formatPhone(e164: string): string {
+  const m = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(e164);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
+}
+
+export const normalizeCpf = (raw: string): string => raw.replace(/\D/g, '');
+
+export function isValidCpf(digits: string): boolean {
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
+  const check = (len: number) => {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(digits[i]) * (len + 1 - i);
+    const rest = (sum * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  return check(9) === Number(digits[9]) && check(10) === Number(digits[10]);
+}
+
+/** Chave de busca: minúsculas, sem acento e com espaços simples. */
+export function searchKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const nameField = z.string().trim().min(2, 'Informe o nome.').max(120, 'Nome muito longo.');
+
+const phoneField = z.string().transform((value, ctx) => {
+  const phone = normalizePhone(value);
+  if (!phone) {
+    ctx.addIssue({ code: 'custom', message: 'Telefone inválido.' });
+    return z.NEVER;
+  }
+  return phone;
+});
+
+const cpfField = z
+  .string()
+  .nullish()
+  .transform((value, ctx) => {
+    if (!value || !value.trim()) return null;
+    const cpf = normalizeCpf(value);
+    if (!isValidCpf(cpf)) {
+      ctx.addIssue({ code: 'custom', message: 'CPF inválido.' });
+      return z.NEVER;
+    }
+    return cpf;
+  });
+
+export const clientInputSchema = z.object({ name: nameField, phone: phoneField, cpf: cpfField });
+export type ClientInput = z.output<typeof clientInputSchema>;
+
+export const clientPatchSchema = clientInputSchema
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nada para alterar.');
+export type ClientPatch = z.output<typeof clientPatchSchema>;
+
+export const IMPORT_MAX_ROWS = 5000;
+
+export const importRowsSchema = z.object({
+  rows: z
+    .array(
+      z.object({
+        line: z.number().int().positive(),
+        name: z.string(),
+        phone: z.string(),
+        cpf: z.string().optional(),
+      }),
+    )
+    .min(1, 'A planilha não tem linhas.')
+    .max(IMPORT_MAX_ROWS, 'Máximo de 5.000 linhas por importação.'),
+});
+export type ImportRows = z.infer<typeof importRowsSchema>;
+
+export interface Client {
+  id: string;
+  name: string;
+  phone: string;
+  cpf: string | null;
+  anonymized: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientList {
+  items: Client[];
+  total: number;
+}
+
+export interface ImportPreview {
+  toCreate: number;
+  toMerge: number;
+  duplicatesInFile: number;
+  invalid: { line: number; reason: string }[];
+}
