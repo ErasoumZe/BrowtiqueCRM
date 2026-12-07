@@ -6,7 +6,8 @@ import { useAuth } from '../auth';
 import { formatNumericDate } from '../catalog';
 import { AnamnesisForm } from '../components/clinical/AnamnesisForm';
 import { PhotoSection } from '../components/clinical/PhotoSection';
-import { Alert, Button, PageTitle } from '../components/ui';
+import { Alert, Button, PageTitle, SectionTitle, Switch, BackLink } from '../components/ui';
+import { Plus } from 'lucide-react';
 
 const when = (iso: string) => {
   const sp = utcToSp(iso);
@@ -15,10 +16,10 @@ const when = (iso: string) => {
 
 function AnamnesisView({ a }: { a: Anamnesis }) {
   return (
-    <details className="rounded-xl bg-white ring-1 ring-linha open:ring-dourado">
+    <details className="card open:ring-rosa">
       <summary className="cursor-pointer list-none p-4">
         <span className="font-medium">{when(a.createdAt)}</span>
-        <span className="text-sm text-preto/60"> · preenchida por {a.filledBy || '—'}</span>
+        <span className="text-sm text-tinta/60"> · preenchida por {a.filledBy || '—'}</span>
         {a.answers.some((x) => x.yes) && (
           <span className="ml-2 rounded-full bg-bordo/10 px-2 py-0.5 text-xs text-bordo">tem respostas "sim"</span>
         )}
@@ -31,7 +32,7 @@ function AnamnesisView({ a }: { a: Anamnesis }) {
           if (q.type === 'confirmacao') value = ans?.confirmed ? 'Confirmado pela cliente' : 'Não confirmado';
           return (
             <div key={q.id}>
-              <dt className="text-preto/60">{q.text}</dt>
+              <dt className="text-tinta/60">{q.text}</dt>
               <dd className={`font-medium ${ans?.yes ? 'text-bordo' : ''}`}>
                 {q.type === 'texto' ? ans?.details || '—' : value}
                 {q.type === 'sim_nao' && ans?.details && <span className="font-normal"> · {ans.details}</span>}
@@ -71,54 +72,54 @@ export function ClinicalPage() {
   }
 
   const back = (
-    <Link to="/ficha-clinica" className="mb-4 inline-block text-sm text-bordo hover:underline">
-      ← Ficha clínica
-    </Link>
+    <BackLink to="/ficha-clinica">Ficha clínica</BackLink>
   );
   if (!record) return <section>{back}{error ? <Alert>{error}</Alert> : <p>Carregando…</p>}</section>;
 
   return (
     <section className="max-w-3xl">
       {back}
-      <PageTitle>{record.client.name}</PageTitle>
-      {me?.screens.includes('clientes') && (
-        <Link to={`/clientes/${record.client.id}`} className="-mt-3 mb-6 inline-block text-sm text-bordo hover:underline">
-          Ver cadastro e histórico
-        </Link>
-      )}
+      <PageTitle
+        subtitle={
+          me?.screens.includes('clientes') ? (
+            <Link to={`/clientes/${record.client.id}`} className="text-bordo hover:underline">
+              Ver cadastro e histórico
+            </Link>
+          ) : undefined
+        }
+      >
+        {record.client.name}
+      </PageTitle>
       {error && <Alert>{error}</Alert>}
 
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 ring-1 ring-linha">
+      <div className="card mb-10 flex items-center justify-between gap-4 p-5">
         <div>
           <p className="font-medium">Autorização de uso de imagem</p>
-          <p className="text-sm text-preto/60">
+          <p className="text-sm text-tinta/50">
             {record.imageConsent
               ? `Autorizada em ${when(record.imageConsentAt!)}. As fotos podem ir para o Instagram.`
               : 'Sem autorização. As fotos não podem sair do sistema.'}
           </p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={record.imageConsent}
-          aria-label="Autorização de uso de imagem"
-          onClick={() => void toggleConsent()}
-          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-            record.imageConsent ? 'bg-bordo ring-1 ring-dourado' : 'bg-linha'
-          }`}
-        >
-          <span
-            className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
-              record.imageConsent ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+        <Switch
+          checked={record.imageConsent}
+          label="Autorização de uso de imagem"
+          onChange={() => void toggleConsent()}
+        />
       </div>
 
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-2xl">Anamneses</h2>
-        {!filling && <Button onClick={() => setFilling(true)}>Nova anamnese</Button>}
-      </div>
+      <SectionTitle
+        actions={
+          !filling && (
+            <Button onClick={() => setFilling(true)}>
+              <Plus className="size-4" strokeWidth={2.4} />
+              Nova anamnese
+            </Button>
+          )
+        }
+      >
+        Anamneses
+      </SectionTitle>
       {filling && (
         <AnamnesisForm
           clientId={record.client.id}
@@ -130,7 +131,7 @@ export function ClinicalPage() {
         />
       )}
       {record.anamneses.length === 0 && !filling ? (
-        <p className="mb-8 text-sm text-preto/60">Nenhuma anamnese ainda.</p>
+        <p className="mb-8 text-sm text-tinta/60">Nenhuma anamnese ainda.</p>
       ) : (
         <div className="mb-8 space-y-2">
           {record.anamneses.map((a) => (
@@ -139,7 +140,7 @@ export function ClinicalPage() {
         </div>
       )}
 
-      <h2 className="mb-3 text-2xl">Fotos de antes e depois</h2>
+      <SectionTitle>Fotos de antes e depois</SectionTitle>
       <PhotoSection
         clientId={record.client.id}
         photos={record.photos}

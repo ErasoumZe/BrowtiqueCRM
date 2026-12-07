@@ -5,7 +5,7 @@ async function loginAdmin(page: Page) {
   await page.getByLabel('E-mail').fill('loren@browtique.test');
   await page.getByLabel('Senha').fill('senha-e2e-123');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: /Olá/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Bom dia|Boa tarde|Boa noite/ })).toBeVisible();
 }
 
 test('cadastra, busca sem acento, edita e avisa telefone repetido', async ({ page }) => {
@@ -26,7 +26,7 @@ test('cadastra, busca sem acento, edita e avisa telefone repetido', async ({ pag
   await expect(page.getByText('529.982.247-25')).toBeVisible();
   await expect(page.getByText(/15\/03\/1990 · \d+ anos/)).toBeVisible();
 
-  await page.getByRole('link', { name: '← Clientes' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Clientes', exact: true }).click();
   await page.getByRole('button', { name: 'Nova cliente' }).click();
   await page.getByLabel('Nome').fill('Outra Pessoa');
   await page.getByLabel('Telefone (WhatsApp)').fill('32 98111-2233');
@@ -40,7 +40,8 @@ test('cadastra, busca sem acento, edita e avisa telefone repetido', async ({ pag
   await page.getByRole('button', { name: 'Editar' }).click();
   await page.getByLabel('Telefone (WhatsApp)').fill('(32) 98111-4455');
   await page.getByRole('button', { name: 'Salvar' }).click();
-  await expect(page.getByText('(32) 98111-4455')).toBeVisible();
+  // O telefone aparece no cabeçalho e na lista de dados.
+  await expect(page.getByText('(32) 98111-4455').first()).toBeVisible();
 });
 
 test('importa planilha do WaSeller com resumo antes de gravar', async ({ page }) => {

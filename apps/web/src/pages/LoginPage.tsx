@@ -30,7 +30,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthCard title="Entrar">
+    <AuthCard title="Bem-vinda" subtitle="Entre para acessar o studio">
       <form onSubmit={onSubmit}>
         {error && <Alert>{error}</Alert>}
         <Field
@@ -49,7 +49,7 @@ export function LoginPage() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <Button type="submit" disabled={busy} className="w-full">
+        <Button type="submit" size="lg" disabled={busy} className="mt-2 w-full">
           {busy ? 'Entrando…' : 'Entrar'}
         </Button>
       </form>

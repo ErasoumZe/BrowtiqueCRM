@@ -19,7 +19,8 @@ import {
   type NewPreset,
 } from '../components/agenda/AppointmentDialog';
 import { BlockDetailDialog, NewBlockDialog } from '../components/agenda/BlockDialog';
-import { Alert, Button, PageTitle } from '../components/ui';
+import { Alert, Button, Empty, PageTitle, Segmented } from '../components/ui';
+import { CalendarDays, ChevronLeft, ChevronRight, Lock, Plus } from 'lucide-react';
 
 type View = 'dia' | 'semana';
 type Dialog =
@@ -102,59 +103,75 @@ export function AgendaPage() {
 
   return (
     <section>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageTitle>Agenda</PageTitle>
-        <div className="flex gap-2">
-          <Button variant="ghost" disabled={!catalog} onClick={() => setDialog({ kind: 'block' })}>
-            Bloquear horário
-          </Button>
-          <Button
-            disabled={!catalog}
-            onClick={() => setDialog({ kind: 'new', preset: { date, time: fromMinutes(bounds.start) } })}
-          >
-            Novo horário
-          </Button>
-        </div>
-      </div>
+      <PageTitle
+        subtitle={
+          <span className="inline-block first-letter:uppercase">
+            {view === 'dia' ? formatLongDate(date) : `${formatShortDate(from)} a ${formatShortDate(to)}`}
+          </span>
+        }
+        actions={
+          <>
+            <Button variant="ghost" disabled={!catalog} onClick={() => setDialog({ kind: 'block' })}>
+              <Lock className="size-4" strokeWidth={2} />
+              Bloquear horário
+            </Button>
+            <Button
+              disabled={!catalog}
+              onClick={() => setDialog({ kind: 'new', preset: { date, time: fromMinutes(bounds.start) } })}
+            >
+              <Plus className="size-4" strokeWidth={2.4} />
+              Novo horário
+            </Button>
+          </>
+        }
+      >
+        Agenda
+      </PageTitle>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-lg bg-white ring-1 ring-linha">
-          <button type="button" aria-label="Anterior" className="px-3 py-2 hover:text-bordo" onClick={() => setDate(addDays(date, -step))}>
-            ‹
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <div className="flex h-10 items-center rounded-full bg-white shadow-card ring-1 ring-linha/80">
+          <button
+            type="button"
+            aria-label="Anterior"
+            className="flex size-10 items-center justify-center rounded-full text-tinta/60 transition hover:text-bordo"
+            onClick={() => setDate(addDays(date, -step))}
+          >
+            <ChevronLeft className="size-[18px]" />
           </button>
           <input
             type="date"
             aria-label="Data"
             value={date}
             onChange={(e) => e.target.value && setDate(e.target.value)}
-            className="border-x border-linha px-2 py-2 text-sm outline-none"
+            className="bg-transparent px-1 text-sm font-medium tabular-nums outline-none"
           />
-          <button type="button" aria-label="Próximo" className="px-3 py-2 hover:text-bordo" onClick={() => setDate(addDays(date, step))}>
-            ›
+          <button
+            type="button"
+            aria-label="Próximo"
+            className="flex size-10 items-center justify-center rounded-full text-tinta/60 transition hover:text-bordo"
+            onClick={() => setDate(addDays(date, step))}
+          >
+            <ChevronRight className="size-[18px]" />
           </button>
         </div>
         <Button variant="ghost" onClick={() => setDate(todaySp())}>
           Hoje
         </Button>
-        <div role="tablist" className="flex rounded-lg bg-white p-1 ring-1 ring-linha">
-          {(['dia', 'semana'] as const).map((v) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={view === v}
-              onClick={() => setView(v)}
-              className={`rounded-md px-3 py-1 text-sm capitalize ${view === v ? 'bg-bordo text-offwhite' : 'text-preto/70'}`}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Visão da agenda"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'dia', label: 'Dia' },
+            { value: 'semana', label: 'Semana' },
+          ]}
+        />
         {view === 'semana' && (
           <select
             aria-label="Profissional da semana"
             value={selectedWeekProfessional}
             onChange={(e) => setWeekProfessional(e.target.value)}
-            className="rounded-lg border border-linha bg-white px-3 py-2 text-sm"
+            className="h-10 rounded-full border border-linha bg-white px-4 text-sm font-medium outline-none focus:ring-4 focus:ring-rosa/15"
           >
             {active.map((p) => (
               <option key={p.id} value={p.id}>
@@ -165,15 +182,11 @@ export function AgendaPage() {
         )}
       </div>
 
-      <p className="mb-4 text-lg text-preto/80 first-letter:uppercase">
-        {view === 'dia' ? formatLongDate(date) : `${formatShortDate(from)} a ${formatShortDate(to)}`}
-      </p>
-
       {(error || catalogError) && <Alert>{error ?? catalogError}</Alert>}
       {catalog && active.length === 0 && (
-        <p className="text-preto/70">
+        <Empty icon={<CalendarDays className="size-8" strokeWidth={1.5} />}>
           Cadastre as profissionais e o expediente em Serviços e horários para começar a usar a agenda.
-        </p>
+        </Empty>
       )}
 
       {catalog && active.length > 0 && (

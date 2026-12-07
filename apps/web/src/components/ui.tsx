@@ -1,48 +1,89 @@
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Link } from 'react-router';
+import {
+  useId,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react';
+import { Logo } from '../brand/Logo';
 
-export function Wordmark({ className = '' }: { className?: string }) {
+export function PageTitle({
+  children,
+  subtitle,
+  actions,
+}: {
+  children: ReactNode;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
-    <p className={`font-serif text-2xl font-semibold tracking-wide ${className}`}>Browtique</p>
+    <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="text-[28px] font-semibold leading-tight md:text-[34px]">{children}</h1>
+        {subtitle && <p className="mt-1 text-[15px] text-tinta/55">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </header>
   );
 }
 
-export function PageTitle({ children }: { children: ReactNode }) {
+export function SectionTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6">
-      <h1 className="text-4xl font-semibold text-preto">{children}</h1>
-      <span className="mt-2 block h-px w-12 bg-dourado" />
+    <div className="mb-3 mt-10 flex items-center justify-between gap-3 first:mt-0">
+      <h2 className="text-xl font-semibold">{children}</h2>
+      {actions}
     </div>
   );
 }
 
-export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
+export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-preto p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-offwhite p-8 shadow-xl ring-1 ring-dourado/40">
-        <Wordmark className="text-center text-3xl text-bordo" />
-        <span className="mx-auto mt-2 block h-px w-12 bg-dourado" />
-        <h1 className="mt-4 mb-6 text-center text-xl text-preto">{title}</h1>
-        {children}
+    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-offwhite p-5">
+      {/* Luzes suaves da paleta ao fundo */}
+      <div aria-hidden className="pointer-events-none absolute -top-40 -left-32 h-[28rem] w-[28rem] rounded-full bg-rosa-claro/50 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -right-40 -bottom-48 h-[32rem] w-[32rem] rounded-full bg-rosa/25 blur-3xl" />
+      <div className="relative w-full max-w-[400px] rounded-[28px] bg-white/80 p-8 shadow-float ring-1 ring-white/60 backdrop-blur-2xl sm:p-10">
+        <Logo className="mx-auto h-7 text-bordo" />
+        <h1 className="mt-8 text-center text-2xl font-semibold">{title}</h1>
+        {subtitle && <p className="mt-1 text-center text-tinta/55">{subtitle}</p>}
+        <div className="mt-8">{children}</div>
       </div>
     </main>
   );
 }
 
+const inputBase =
+  'h-11 w-full rounded-xl border border-linha bg-white px-3.5 text-[15px] text-tinta outline-none transition placeholder:text-tinta/35 focus:border-rosa focus:ring-4 focus:ring-rosa/15 disabled:bg-fundo';
+
 export function Field({
   label,
   id,
+  hint,
   ...props
-}: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+}: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
   const autoId = useId();
   const inputId = id ?? autoId;
   return (
-    <div className="mb-4 text-sm">
-      <label htmlFor={inputId} className="mb-1 block font-medium text-preto/80">
+    <div className="mb-4">
+      <label htmlFor={inputId} className="mb-1.5 block text-[13px] font-medium text-tinta/70">
         {label}
       </label>
+      <input id={inputId} className={inputBase} {...props} />
+      {hint && <p className="mt-1 text-xs text-tinta/45">{hint}</p>}
+    </div>
+  );
+}
+
+export { inputBase };
+
+export function SearchField(props: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div className="relative mb-5">
+      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-tinta/40" />
       <input
-        id={inputId}
-        className="w-full rounded-lg border border-linha bg-white px-3 py-2 outline-none focus:border-dourado focus:ring-2 focus:ring-dourado/30"
+        type="search"
+        className="h-11 w-full rounded-xl bg-tinta/[0.05] pr-4 pl-10 text-[15px] outline-none transition placeholder:text-tinta/40 focus:bg-white focus:ring-4 focus:ring-rosa/15 focus:outline-none"
         {...props}
       />
     </div>
@@ -51,25 +92,164 @@ export function Field({
 
 export function Button({
   variant = 'primary',
+  size = 'md',
   className = '',
   ...props
-}: { variant?: 'primary' | 'ghost' } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  const styles =
-    variant === 'primary'
-      ? 'bg-bordo text-offwhite hover:bg-bordo-escuro'
-      : 'text-bordo ring-1 ring-linha hover:bg-linha/50 hover:ring-dourado';
+}: {
+  variant?: 'primary' | 'ghost' | 'quiet';
+  size?: 'md' | 'lg';
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
+  const styles = {
+    primary: 'bg-bordo text-white shadow-sm hover:bg-bordo-escuro',
+    ghost: 'bg-tinta/[0.06] text-tinta hover:bg-tinta/[0.1]',
+    quiet: 'text-bordo hover:bg-bordo/[0.06]',
+  }[variant];
+  const sizes = size === 'lg' ? 'h-12 px-6 text-[15px]' : 'h-10 px-4.5 text-sm';
   return (
     <button
-      className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dourado disabled:opacity-50 ${styles} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition duration-200 ease-apple active:scale-[0.97] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rosa/30 disabled:pointer-events-none disabled:opacity-45 ${sizes} ${styles} ${className}`}
       {...props}
     />
   );
 }
 
-export function Alert({ children }: { children: ReactNode }) {
+export function Alert({ children, tone = 'error' }: { children: ReactNode; tone?: 'error' | 'info' }) {
   return (
-    <p role="alert" className="mb-4 rounded-lg bg-bordo/10 px-3 py-2 text-sm text-bordo-escuro">
+    <p
+      role={tone === 'error' ? 'alert' : 'status'}
+      className={`mb-4 rounded-xl px-4 py-3 text-sm ${
+        tone === 'error' ? 'bg-bordo/[0.07] text-bordo' : 'bg-rosa-claro/30 text-tinta'
+      }`}
+    >
       {children}
     </p>
+  );
+}
+
+/** Controle segmentado (como no iOS/macOS). */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  return (
+    <div role="tablist" aria-label={label} className="inline-flex rounded-xl bg-tinta/[0.06] p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="tab"
+          aria-selected={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-[9px] px-4 py-1.5 text-sm font-medium transition duration-200 ease-apple ${
+            value === o.value ? 'bg-white text-tinta shadow-sm' : 'text-tinta/55 hover:text-tinta'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Chave liga/desliga no padrão iOS. */
+export function Switch({
+  checked,
+  label,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      className={`relative inline-flex h-[31px] w-[51px] shrink-0 items-center rounded-full transition-colors duration-300 ease-apple focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rosa/30 disabled:opacity-50 ${
+        checked ? 'bg-bordo' : 'bg-tinta/15'
+      }`}
+    >
+      <span
+        className={`inline-block size-[27px] rounded-full bg-white shadow-[0_3px_8px_rgba(0,0,0,0.15),0_1px_1px_rgba(0,0,0,0.16)] transition-transform duration-300 ease-apple ${
+          checked ? 'translate-x-[22px]' : 'translate-x-[2px]'
+        }`}
+      />
+    </button>
+  );
+}
+
+/** Voltar no estilo iOS: seta + nome da tela anterior. */
+export function BackLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="-ml-1.5 mb-4 inline-flex items-center gap-0.5 rounded-full py-1 pr-3 pl-1 text-[15px] font-medium text-bordo transition hover:bg-bordo/[0.06]"
+    >
+      <ChevronLeft className="size-5" strokeWidth={2.2} />
+      {children}
+    </Link>
+  );
+}
+
+/** Avatar com iniciais. className troca tamanho e fonte (padrão: size-10 text-[13px]). */
+export function Initials({ name, className = 'size-10 text-[13px]' }: { name: string; className?: string }) {
+  const parts = name.trim().split(/\s+/);
+  const text = ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase();
+  return (
+    <span
+      aria-hidden
+      className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-rosa-claro/60 to-offwhite font-semibold text-bordo ${className}`}
+    >
+      {text}
+    </span>
+  );
+}
+
+/** Linha de lista com avatar, título, detalhe e seta (como nos Ajustes do iPhone). */
+export function ListRow({
+  to,
+  title,
+  detail,
+  trailing,
+}: {
+  to: string;
+  title: string;
+  detail?: ReactNode;
+  trailing?: ReactNode;
+}) {
+  return (
+    <li>
+      <Link to={to} className="group flex items-center gap-3.5 px-4 py-3 transition hover:bg-fundo">
+        <Initials name={title} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{title}</span>
+          {detail && <span className="block truncate text-sm text-tinta/50">{detail}</span>}
+        </span>
+        {trailing}
+        <ChevronRight className="size-[18px] shrink-0 text-tinta/25 transition group-hover:text-bordo" />
+      </Link>
+    </li>
+  );
+}
+
+export function Empty({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center text-tinta/55">
+      {icon && <span className="text-rosa">{icon}</span>}
+      <div className="max-w-sm">{children}</div>
+    </div>
   );
 }

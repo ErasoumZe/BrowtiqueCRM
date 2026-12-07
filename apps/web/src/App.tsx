@@ -17,7 +17,7 @@ import { LoginPage } from './pages/LoginPage';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { UsersPage } from './pages/UsersPage';
 
-const NoAccess = () => <p className="text-preto/70">Você não tem acesso a esta tela.</p>;
+const NoAccess = () => <p className="text-tinta/70">Você não tem acesso a esta tela.</p>;
 
 function AdminOnly({ children }: { children: ReactNode }) {
   const { me } = useAuth();

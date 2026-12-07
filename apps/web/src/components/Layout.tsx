@@ -1,59 +1,210 @@
-import { useEffect } from 'react';
+import {
+  CalendarDays,
+  ClipboardList,
+  Clock,
+  Ellipsis,
+  House,
+  LogOut,
+  ShieldCheck,
+  UserCog,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
-import { buildMenu } from '../menu';
-import { Wordmark } from './ui';
+import { Logo } from '../brand/Logo';
+import { buildMenu, type MenuItem } from '../menu';
+import { Modal } from './Modal';
+
+export const MENU_ICONS: Record<string, LucideIcon> = {
+  '/': House,
+  '/agenda': CalendarDays,
+  '/clientes': Users,
+  '/ficha-clinica': ClipboardList,
+  '/servicos': Clock,
+  '/usuarias': UserCog,
+  '/permissoes': ShieldCheck,
+};
+
+/** Itens que cabem na barra de abas do celular; o resto vai para "Mais". */
+const TAB_LIMIT = 4;
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase();
+}
+
+function Avatar({ name }: { name: string }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rosa-claro/45 text-[13px] font-semibold text-bordo"
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
+function SidebarLink({ item }: { item: MenuItem }) {
+  const Icon = MENU_ICONS[item.to] ?? House;
+  return (
+    <NavLink
+      to={item.to}
+      end={item.to === '/'}
+      className={({ isActive }) =>
+        `group flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] transition duration-200 ease-apple ${
+          isActive ? 'bg-bordo font-medium text-white shadow-sm' : 'text-tinta/75 hover:bg-tinta/[0.05] hover:text-tinta'
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon className={`size-[18px] ${isActive ? 'text-white' : 'text-bordo/80'}`} strokeWidth={1.8} />
+          {item.label}
+        </>
+      )}
+    </NavLink>
+  );
+}
+
+function TabLink({ item }: { item: MenuItem }) {
+  const Icon = MENU_ICONS[item.to] ?? House;
+  return (
+    <NavLink
+      to={item.to}
+      end={item.to === '/'}
+      className={({ isActive }) =>
+        `flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1 text-[10.5px] font-medium transition-colors ${
+          isActive ? 'text-bordo' : 'text-tinta/45'
+        }`
+      }
+    >
+      <Icon className="size-[22px]" strokeWidth={1.8} />
+      <span className="max-w-full truncate px-1">{item.label}</span>
+    </NavLink>
+  );
+}
 
 export function Layout() {
   const { me, loading, refresh, logout } = useAuth();
   const location = useLocation();
+  const [moreOpen, setMoreOpen] = useState(false);
 
   // Recarrega as permissões a cada troca de tela: o que a admin desligar some do menu.
   useEffect(() => {
     void refresh();
+    setMoreOpen(false);
   }, [location.pathname, refresh]);
 
-  if (loading) return <p className="p-8 text-preto/60">Carregando…</p>;
+  if (loading) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <Logo className="h-6 animate-pulse text-bordo/40" />
+      </div>
+    );
+  }
   if (!me) return <Navigate to="/login" replace />;
+
+  const menu = buildMenu(me);
+  const tabs = menu.length > TAB_LIMIT + 1 ? menu.slice(0, TAB_LIMIT) : menu;
+  const more = menu.length > TAB_LIMIT + 1 ? menu.slice(TAB_LIMIT) : [];
 
   return (
     <div className="min-h-dvh md:flex">
-      <nav className="bg-preto text-offwhite md:min-h-dvh md:w-60">
-        <div className="flex items-center justify-between p-4 md:block md:p-6">
-          <Wordmark className="text-dourado" />
-          <p className="text-xs text-offwhite/60 md:mt-1">{me.name}</p>
+      {/* Computador: barra lateral translúcida */}
+      <aside className="glass sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-linha/80 md:flex">
+        <div className="px-6 pt-8 pb-7">
+          <Logo className="h-[27px] text-bordo" />
         </div>
-        <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:px-3 md:pb-0">
-          {buildMenu(me).map((item) => (
-            <li key={item.to}>
-              <NavLink
-                to={item.to}
-                end={item.to === '/'}
-                className={({ isActive }) =>
-                  `block whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${
-                    isActive
-                      ? 'bg-bordo font-medium text-offwhite shadow-[inset_2px_0_0_var(--color-dourado)]'
-                      : 'text-offwhite/80 hover:bg-offwhite/10 hover:text-offwhite'
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            </li>
-          ))}
-          <li>
-            <button
-              onClick={() => void logout()}
-              className="block w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm text-offwhite/50 hover:bg-offwhite/10 hover:text-offwhite"
-            >
-              Sair
-            </button>
-          </li>
-        </ul>
-      </nav>
-      <main className="min-w-0 flex-1 p-4 md:p-10">
-        <Outlet />
+        <nav aria-label="Menu principal" className="flex-1 overflow-y-auto px-3">
+          <ul className="space-y-0.5">
+            {menu.map((item) => (
+              <li key={item.to}>
+                <SidebarLink item={item} />
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="m-3 flex items-center gap-3 rounded-2xl bg-white/70 p-3 ring-1 ring-linha/70">
+          <Avatar name={me.name} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{me.name}</p>
+            <p className="text-xs text-tinta/50">{me.role === 'admin' ? 'Administradora' : 'Equipe'}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            aria-label="Sair"
+            title="Sair"
+            className="rounded-full p-2 text-tinta/45 transition hover:bg-tinta/[0.06] hover:text-bordo"
+          >
+            <LogOut className="size-[18px]" strokeWidth={1.8} />
+          </button>
+        </div>
+      </aside>
+
+      {/* Celular: barra superior */}
+      <header className="glass sticky top-0 z-30 flex h-14 items-center justify-between border-b border-linha/70 px-4 md:hidden">
+        <Logo className="h-[18px] text-bordo" />
+        <Avatar name={me.name} />
+      </header>
+
+      <main className="min-w-0 flex-1 px-4 pt-6 pb-28 md:px-10 md:pt-10 md:pb-12">
+        <div className="mx-auto max-w-6xl">
+          <Outlet />
+        </div>
       </main>
+
+      {/* Celular: barra de abas */}
+      <nav
+        aria-label="Menu principal"
+        className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-linha/70 pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        {tabs.map((item) => (
+          <TabLink key={item.to} item={item} />
+        ))}
+        {more.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1 text-[10.5px] font-medium ${
+              more.some((m) => location.pathname.startsWith(m.to)) ? 'text-bordo' : 'text-tinta/45'
+            }`}
+          >
+            <Ellipsis className="size-[22px]" strokeWidth={1.8} />
+            Mais
+          </button>
+        )}
+      </nav>
+
+      {moreOpen && (
+        <Modal title="Mais" onClose={() => setMoreOpen(false)}>
+          <ul className="list-card">
+            {more.map((item) => {
+              const Icon = MENU_ICONS[item.to] ?? House;
+              return (
+                <li key={item.to}>
+                  <NavLink to={item.to} className="flex items-center gap-3 px-4 py-3.5">
+                    <Icon className="size-5 text-bordo" strokeWidth={1.8} />
+                    {item.label}
+                  </NavLink>
+                </li>
+              );
+            })}
+            <li>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-bordo"
+              >
+                <LogOut className="size-5" strokeWidth={1.8} />
+                Sair
+              </button>
+            </li>
+          </ul>
+        </Modal>
+      )}
     </div>
   );
 }

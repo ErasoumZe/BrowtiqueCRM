@@ -29,7 +29,7 @@ export function AgendaList({
           <section key={date}>
             {dates.length > 1 && <h3 className="mb-2 text-lg first-letter:uppercase">{formatLongDate(date)}</h3>}
             {items.length === 0 ? (
-              <p className="text-sm text-preto/50">Nenhum horário.</p>
+              <p className="text-sm text-tinta/50">Nenhum horário.</p>
             ) : (
               <ul className="space-y-2">
                 {items.map((item) =>
@@ -59,7 +59,7 @@ export function AgendaList({
                       <button
                         type="button"
                         onClick={() => onBlock(item.b)}
-                        className="w-full rounded-xl border border-dashed border-preto/20 p-3 text-left text-sm text-preto/60"
+                        className="w-full rounded-xl border border-dashed border-tinta/20 p-3 text-left text-sm text-tinta/60"
                       >
                         {item.b.start}–{item.b.end} · Bloqueio de {professionalNames.get(item.b.professionalId)}
                         {item.b.reason ? ` (${item.b.reason})` : ''}

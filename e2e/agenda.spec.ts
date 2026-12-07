@@ -8,7 +8,7 @@ async function loginAdmin(page: Page) {
   await page.getByLabel('E-mail').fill('loren@browtique.test');
   await page.getByLabel('Senha').fill('senha-e2e-123');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: /Olá/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Bom dia|Boa tarde|Boa noite/ })).toBeVisible();
 }
 
 const menu = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name });
@@ -48,7 +48,7 @@ test('configura o studio, marca, recusa conflito e registra no histórico', asyn
   await menu(page, 'Agenda').click();
   await page.getByLabel('Data', { exact: true }).fill(DAY);
   await page.getByRole('button', { name: `Marcar com Yara em ${DAY} às 10:00` }).click({ force: true });
-  await page.getByRole('button', { name: '+ Cadastrar cliente nova' }).click();
+  await page.getByRole('button', { name: 'Cadastrar cliente nova' }).click();
   await page.getByLabel('Nome da cliente').fill('Cliente da Agenda');
   await page.getByLabel('Telefone da cliente').fill('(32) 97000-1234');
   await page.getByLabel('Nascimento da cliente').fill('20/08/1993');

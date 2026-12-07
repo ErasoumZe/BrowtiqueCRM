@@ -8,7 +8,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../api';
-import { Alert, Button, PageTitle } from '../components/ui';
+import { Alert, Button, PageTitle, BackLink } from '../components/ui';
 
 const newId = () => `q_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -56,26 +56,24 @@ export function AnamnesisTemplatePage() {
 
   return (
     <section className="max-w-3xl">
-      <Link to="/ficha-clinica" className="mb-4 inline-block text-sm text-bordo hover:underline">
-        ← Ficha clínica
-      </Link>
+      <BackLink to="/ficha-clinica">Ficha clínica</BackLink>
       <PageTitle>Perguntas da anamnese</PageTitle>
-      <p className="mb-6 text-sm text-preto/70">
+      <p className="mb-6 text-sm text-tinta/70">
         Ao salvar, as próximas anamneses usam as perguntas novas. As já preenchidas continuam com as
         perguntas da época{template ? ` (versão atual: ${template.version})` : ''}.
       </p>
       {error && <Alert>{error}</Alert>}
       <ol className="mb-4 space-y-3">
         {questions.map((q, i) => (
-          <li key={q.id} className="rounded-xl bg-white p-4 ring-1 ring-linha">
+          <li key={q.id} className="card p-4">
             <div className="flex flex-wrap items-start gap-3">
-              <span className="pt-2 text-sm text-preto/50">{i + 1}.</span>
+              <span className="pt-2 text-sm text-tinta/50">{i + 1}.</span>
               <textarea
                 aria-label={`Pergunta ${i + 1}`}
                 rows={2}
                 value={q.text}
                 onChange={(e) => update(i, { text: e.target.value })}
-                className="min-w-0 flex-1 rounded-lg border border-linha px-3 py-2 text-sm outline-none focus:border-dourado"
+                className="min-w-0 flex-1 rounded-lg border border-linha px-3 py-2 text-sm outline-none focus:border-rosa"
               />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 pl-6 text-sm">
@@ -91,14 +89,14 @@ export function AnamnesisTemplatePage() {
                   </option>
                 ))}
               </select>
-              <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="px-2 text-preto/60 disabled:opacity-30" aria-label="Subir">
+              <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="px-2 text-tinta/60 disabled:opacity-30" aria-label="Subir">
                 ↑
               </button>
               <button
                 type="button"
                 disabled={i === questions.length - 1}
                 onClick={() => move(i, 1)}
-                className="px-2 text-preto/60 disabled:opacity-30"
+                className="px-2 text-tinta/60 disabled:opacity-30"
                 aria-label="Descer"
               >
                 ↓
@@ -125,7 +123,7 @@ export function AnamnesisTemplatePage() {
           Salvar nova versão
         </Button>
         {saved && (
-          <span role="status" className="text-sm text-preto/60">
+          <span role="status" className="text-sm text-tinta/60">
             Versão {saved} salva.
           </span>
         )}

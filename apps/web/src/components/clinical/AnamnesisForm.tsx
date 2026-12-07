@@ -44,10 +44,10 @@ export function AnamnesisForm({
     }
   }
 
-  if (!template) return error ? <Alert>{error}</Alert> : <p className="text-preto/60">Carregando…</p>;
+  if (!template) return error ? <Alert>{error}</Alert> : <p className="text-tinta/60">Carregando…</p>;
 
   return (
-    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-dourado md:p-6">
+    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-rosa md:p-6">
       <h3 className="mb-4 font-serif text-2xl">Nova anamnese</h3>
       <ol className="space-y-5">
         {template.questions.map((q, i) => {
@@ -100,7 +100,7 @@ export function AnamnesisForm({
                       rows={2}
                       value={a?.details ?? ''}
                       onChange={(e) => set(q.id, { details: e.target.value })}
-                      className="w-full rounded-lg border border-linha px-3 py-2 text-sm outline-none focus:border-dourado focus:ring-2 focus:ring-dourado/30"
+                      className="w-full rounded-lg border border-linha px-3 py-2 text-sm outline-none focus:border-rosa focus:ring-2 focus:ring-rosa/30"
                     />
                   )}
                 </fieldset>
@@ -122,7 +122,7 @@ export function AnamnesisForm({
           Cancelar
         </Button>
       </div>
-      <p className="mt-3 text-xs text-preto/50">Depois de salva, a anamnese não pode ser alterada.</p>
+      <p className="mt-3 text-xs text-tinta/50">Depois de salva, a anamnese não pode ser alterada.</p>
     </form>
   );
 }

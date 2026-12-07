@@ -63,7 +63,7 @@ export function PhotoSection({
 
   return (
     <>
-      <form onSubmit={send} className="mb-4 rounded-xl bg-white p-4 ring-1 ring-linha md:p-6">
+      <form onSubmit={send} className="mb-4 card p-4 md:p-6">
         {error && <Alert>{error}</Alert>}
         <div className="grid gap-x-4 sm:grid-cols-2">
           <Select label="Tipo da foto" value={kind} onChange={(e) => setKind(e.target.value as PhotoKind)}>
@@ -82,9 +82,9 @@ export function PhotoSection({
             ))}
           </Select>
         </div>
-        <label className="mb-4 block cursor-pointer rounded-xl border border-dashed border-dourado bg-offwhite p-5 text-center text-sm">
+        <label className="mb-4 block cursor-pointer rounded-xl border border-dashed border-rosa bg-offwhite p-5 text-center text-sm">
           <span className="font-medium text-bordo">{file ? file.name : 'Tirar foto ou escolher arquivo'}</span>
-          <span className="mt-1 block text-xs text-preto/50">JPG, PNG ou WebP até 10 MB</span>
+          <span className="mt-1 block text-xs text-tinta/50">JPG, PNG ou WebP até 10 MB</span>
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
@@ -100,18 +100,18 @@ export function PhotoSection({
       </form>
 
       {photos.length === 0 ? (
-        <p className="text-sm text-preto/60">Nenhuma foto ainda.</p>
+        <p className="text-sm text-tinta/60">Nenhuma foto ainda.</p>
       ) : (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {photos.map((p) => (
-            <li key={p.id} className="overflow-hidden rounded-xl bg-white ring-1 ring-linha">
+            <li key={p.id} className="overflow-hidden card">
               <a href={p.url} target="_blank" rel="noreferrer">
                 <img src={p.url} alt={`Foto de ${KIND_LABELS[p.kind].toLowerCase()}`} loading="lazy" className="aspect-square w-full object-cover" />
               </a>
               <div className="flex items-center justify-between gap-2 p-2 text-xs">
                 <span>
                   <span className="font-medium">{KIND_LABELS[p.kind]}</span>
-                  <span className="block text-preto/60">
+                  <span className="block text-tinta/60">
                     {p.appointment
                       ? `${formatNumericDate(p.appointment.date)} · ${p.appointment.service}`
                       : formatNumericDate(p.createdAt.slice(0, 10))}

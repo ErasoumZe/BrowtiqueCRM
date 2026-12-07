@@ -1,13 +1,16 @@
 import { formatPhone, type Client, type ClientList } from '@browtique/shared';
+import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import { maskBrDate, maskPhone } from '../../masks';
-import { Field } from '../ui';
+import { Field, Initials } from '../ui';
 
 export type ClientChoice =
   | { kind: 'existing'; client: Pick<Client, 'id' | 'name' | 'phone'> }
   /** birthDate fica como digitado (dd/mm/aaaa); quem envia converte. */
   | { kind: 'new'; name: string; phone: string; birthDate: string };
+
+const linkButton = 'text-sm font-medium text-bordo transition hover:text-bordo-escuro';
 
 export function ClientPicker({
   value,
@@ -34,13 +37,13 @@ export function ClientPicker({
 
   if (value?.kind === 'existing') {
     return (
-      <div className="mb-4 flex items-center justify-between rounded-lg bg-white px-3 py-2 ring-1 ring-dourado">
-        <div>
-          <p className="text-xs uppercase tracking-wide text-preto/50">Cliente</p>
-          <p className="font-medium">{value.client.name}</p>
-          <p className="text-sm text-preto/60">{formatPhone(value.client.phone)}</p>
+      <div className="mb-5 flex items-center gap-3 rounded-2xl bg-fundo p-3">
+        <Initials name={value.client.name} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{value.client.name}</p>
+          <p className="text-sm text-tinta/50">{formatPhone(value.client.phone)}</p>
         </div>
-        <button type="button" className="text-sm text-bordo hover:underline" onClick={() => onChange(null)}>
+        <button type="button" className={linkButton} onClick={() => onChange(null)}>
           Trocar
         </button>
       </div>
@@ -49,49 +52,57 @@ export function ClientPicker({
 
   if (value?.kind === 'new') {
     return (
-      <div className="mb-2 rounded-lg bg-white p-3 ring-1 ring-linha">
-        <div className="mb-2 flex items-center justify-between">
-          <p className="text-sm font-medium">Cliente nova</p>
-          <button type="button" className="text-sm text-bordo hover:underline" onClick={() => onChange(null)}>
+      <div className="mb-5 rounded-2xl bg-fundo p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <p className="font-medium">Cliente nova</p>
+          <button type="button" className={linkButton} onClick={() => onChange(null)}>
             Buscar cadastrada
           </button>
         </div>
-        <Field label="Nome da cliente" required value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} />
         <Field
-          label="Telefone da cliente"
-          type="tel"
+          label="Nome da cliente"
           required
-          placeholder="(32) 99999-9999"
-          value={value.phone}
-          onChange={(e) => onChange({ ...value, phone: maskPhone(e.target.value) })}
+          value={value.name}
+          onChange={(e) => onChange({ ...value, name: e.target.value })}
         />
-        <Field
-          label="Nascimento da cliente"
-          inputMode="numeric"
-          required
-          placeholder="dd/mm/aaaa"
-          maxLength={10}
-          value={value.birthDate}
-          onChange={(e) => onChange({ ...value, birthDate: maskBrDate(e.target.value) })}
-        />
+        <div className="grid gap-x-3 sm:grid-cols-2">
+          <Field
+            label="Telefone da cliente"
+            type="tel"
+            required
+            placeholder="(32) 99999-9999"
+            value={value.phone}
+            onChange={(e) => onChange({ ...value, phone: maskPhone(e.target.value) })}
+          />
+          <Field
+            label="Nascimento da cliente"
+            inputMode="numeric"
+            required
+            placeholder="dd/mm/aaaa"
+            maxLength={10}
+            value={value.birthDate}
+            onChange={(e) => onChange({ ...value, birthDate: maskBrDate(e.target.value) })}
+          />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mb-4">
+    <div className="mb-5">
       <Field label="Cliente" placeholder="Buscar por nome ou telefone" value={q} onChange={(e) => setQ(e.target.value)} />
       {results.length > 0 && (
-        <ul className="-mt-2 mb-2 divide-y divide-linha rounded-lg bg-white ring-1 ring-linha">
+        <ul className="-mt-2 mb-3 list-card">
           {results.map((c) => (
             <li key={c.id}>
               <button
                 type="button"
-                className="flex w-full justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-offwhite"
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-fundo"
                 onClick={() => onChange({ kind: 'existing', client: c })}
               >
-                <span className="font-medium">{c.name}</span>
-                <span className="text-preto/60">{formatPhone(c.phone)}</span>
+                <Initials name={c.name} className="size-8 text-xs" />
+                <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                <span className="text-sm text-tinta/50">{formatPhone(c.phone)}</span>
               </button>
             </li>
           ))}
@@ -99,7 +110,7 @@ export function ClientPicker({
       )}
       <button
         type="button"
-        className="text-sm text-bordo hover:underline"
+        className={`inline-flex items-center gap-1.5 ${linkButton}`}
         onClick={() =>
           onChange({
             kind: 'new',
@@ -110,7 +121,8 @@ export function ClientPicker({
           })
         }
       >
-        + Cadastrar cliente nova
+        <UserPlus className="size-4" strokeWidth={2} />
+        Cadastrar cliente nova
       </button>
     </div>
   );

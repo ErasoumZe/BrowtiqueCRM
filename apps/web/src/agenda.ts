@@ -25,10 +25,19 @@ export function slotsBetween(start: number, end: number): number[] {
   return out;
 }
 
+/** Cor de cada situação, no estilo dos eventos do Calendário da Apple. */
 export const STATUS_STYLES: Record<AppointmentStatus, string> = {
-  agendado: 'bg-white text-preto ring-1 ring-bordo/40 border-l-4 border-bordo',
-  confirmado: 'bg-bordo text-offwhite border-l-4 border-dourado',
-  atendido: 'bg-preto/85 text-offwhite border-l-4 border-dourado',
-  faltou: 'bg-linha text-preto/60 border-l-4 border-preto/30',
-  cancelado: 'bg-white/60 text-preto/40 line-through border-l-4 border-linha',
+  agendado: 'bg-rosa-claro/35 text-bordo border-l-[3px] border-rosa',
+  confirmado: 'bg-bordo text-white border-l-[3px] border-rosa-claro',
+  atendido: 'bg-tinta/[0.06] text-tinta/70 border-l-[3px] border-tinta/25',
+  faltou: 'bg-white text-tinta/45 line-through border-l-[3px] border-dashed border-tinta/25 ring-1 ring-linha',
+  cancelado: 'bg-white/70 text-tinta/35 line-through border-l-[3px] border-linha',
+};
+
+export const STATUS_DOT: Record<AppointmentStatus, string> = {
+  agendado: 'bg-rosa',
+  confirmado: 'bg-bordo',
+  atendido: 'bg-tinta/40',
+  faltou: 'bg-tinta/20',
+  cancelado: 'bg-linha',
 };

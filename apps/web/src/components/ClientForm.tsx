@@ -69,7 +69,7 @@ export function ClientForm({
   }
 
   return (
-    <form onSubmit={submit} className="rounded-xl bg-white p-4 ring-1 ring-linha md:p-6">
+    <form onSubmit={submit} className="card p-4 md:p-6">
       {error && <Alert>{error}</Alert>}
       <div className="grid gap-x-4 sm:grid-cols-2">
         <Field
@@ -108,7 +108,7 @@ export function ClientForm({
         />
       </div>
       {similar.length > 0 && (
-        <div role="status" className="mb-4 rounded-lg bg-dourado/15 px-3 py-2 text-sm text-preto">
+        <div role="status" className="mb-4 rounded-lg bg-rosa/15 px-3 py-2 text-sm text-tinta">
           <p className="font-medium">Já existe cliente com nome parecido:</p>
           <ul className="mt-1">
             {similar.map((c) => (
@@ -117,7 +117,7 @@ export function ClientForm({
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-preto/70">Confira se não é a mesma pessoa antes de salvar.</p>
+          <p className="mt-1 text-tinta/70">Confira se não é a mesma pessoa antes de salvar.</p>
         </div>
       )}
       <div className="flex gap-2">

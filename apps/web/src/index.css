@@ -1,24 +1,67 @@
 @import "tailwindcss";
 
-/* Identidade Browtique: offwhite, bordô, preto e dourado. */
+/*
+ * Identidade Browtique (paleta oficial): bordô #590725, rosa intenso #BB6572,
+ * rosa claro #D7AFB0 e off white #F6EEE1. Texto em Poppins.
+ * Linguagem visual: superfícies claras, muito respiro, cantos generosos,
+ * sombras suaves e translucidez, no espírito das interfaces da Apple.
+ */
 @theme {
-  --color-offwhite: #f8f4ee;
-  --color-linha: #e7ddd0;
-  --color-bordo: #6d1a2a;
-  --color-bordo-escuro: #4f1220;
-  --color-preto: #161314;
-  --color-dourado: #b8955a;
-  --color-dourado-claro: #d9c39a;
+  --color-bordo: #590725;
+  --color-bordo-escuro: #42051b;
+  --color-rosa: #bb6572;
+  --color-rosa-claro: #d7afb0;
+  --color-offwhite: #f6eee1;
+  --color-fundo: #faf7f2;
+  --color-tinta: #1f1a1c;
+  --color-linha: #ebe3d8;
 
-  --font-sans: "Inter Variable", system-ui, sans-serif;
-  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --shadow-card: 0 1px 2px rgb(31 26 28 / 0.04), 0 12px 32px -16px rgb(89 7 37 / 0.16);
+  --shadow-float: 0 2px 6px rgb(31 26 28 / 0.06), 0 24px 64px -24px rgb(89 7 37 / 0.35);
+
+  --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-body {
-  @apply bg-offwhite font-sans text-preto antialiased;
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-fundo font-sans text-[15px] leading-relaxed text-tinta antialiased;
+    font-feature-settings: "ss01";
+  }
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight text-tinta;
+  }
+  ::selection {
+    @apply bg-rosa-claro/60;
+  }
 }
 
-h1,
-h2 {
-  @apply font-serif;
+/* Cartão branco com borda fina e sombra difusa. */
+@utility card {
+  @apply rounded-2xl bg-white shadow-card ring-1 ring-linha/80;
+}
+
+/* Lista agrupada (como os Ajustes do iPhone). */
+@utility list-card {
+  @apply divide-y divide-linha/80 overflow-hidden rounded-2xl bg-white shadow-card ring-1 ring-linha/80;
+}
+
+/* Vidro fosco para barras e menus. */
+@utility glass {
+  @apply bg-white/72 backdrop-blur-2xl backdrop-saturate-150;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

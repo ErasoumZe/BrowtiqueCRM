@@ -3,12 +3,12 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { Select } from '../components/Modal';
-import { Alert, Button, Field, PageTitle } from '../components/ui';
+import { Alert, Button, Field, Initials, PageTitle } from '../components/ui';
 
 function InviteBox({ url, onClose }: { url: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="mb-6 rounded-xl bg-white p-4 ring-1 ring-dourado">
+    <div className="mb-6 rounded-xl bg-white p-4 ring-1 ring-rosa">
       <p className="text-sm font-medium">
         Envie este link para a pessoa criar a senha. Ele vale por 72 horas.
       </p>
@@ -89,11 +89,11 @@ export function UsersPage() {
 
   return (
     <section className="max-w-4xl">
-      <PageTitle>Usuárias</PageTitle>
+      <PageTitle subtitle="Quem acessa o sistema e com qual perfil">Usuárias</PageTitle>
       {error && <Alert>{error}</Alert>}
       {inviteUrl && <InviteBox url={inviteUrl} onClose={() => setInviteUrl(null)} />}
 
-      <form onSubmit={onCreate} className="mb-8 rounded-xl bg-white p-4 ring-1 ring-linha">
+      <form onSubmit={onCreate} className="mb-8 card p-4">
         <h2 className="mb-3 font-medium">Nova usuária</h2>
         <div className="grid gap-x-4 sm:grid-cols-3">
           <Field label="Nome" required value={name} onChange={(e) => setName(e.target.value)} />
@@ -114,14 +114,15 @@ export function UsersPage() {
         </Button>
       </form>
 
-      <ul className="divide-y divide-linha rounded-xl bg-white ring-1 ring-linha">
+      <ul className="divide-y divide-linha card">
         {users.map((u) => (
           <li key={u.id} className="flex flex-wrap items-center gap-3 p-4">
+            <Initials name={u.name} />
             <div className="min-w-48 flex-1">
-              <p className={`font-medium ${u.active ? '' : 'text-preto/40 line-through'}`}>
+              <p className={`font-medium ${u.active ? '' : 'text-tinta/40 line-through'}`}>
                 {u.name}
               </p>
-              <p className="text-sm text-preto/60">
+              <p className="text-sm text-tinta/60">
                 {u.email} · {u.role === 'admin' ? 'Admin' : 'Usuária'}
                 {!u.hasPassword && ' · aguardando criar senha'}
                 {!u.active && ' · desativada'}

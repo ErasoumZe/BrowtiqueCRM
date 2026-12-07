@@ -11,7 +11,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiError, errorMessage } from '../api';
 import { useCatalog, type Catalog } from '../catalog';
 import { Select } from '../components/Modal';
-import { Alert, Button, Field, PageTitle } from '../components/ui';
+import { Alert, Button, Field, PageTitle, Segmented } from '../components/ui';
 
 type Tab = 'servicos' | 'profissionais' | 'horarios';
 const TABS: { id: Tab; label: string }[] = [
@@ -26,21 +26,14 @@ export function ServicesPage() {
 
   return (
     <section className="max-w-4xl">
-      <PageTitle>Serviços e horários</PageTitle>
-      <div role="tablist" className="mb-6 flex gap-1 rounded-xl bg-white p-1 ring-1 ring-linha">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-              tab === t.id ? 'bg-bordo text-offwhite' : 'text-preto/70 hover:bg-linha/50'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <PageTitle subtitle="O que o studio oferece, quem atende e quando">Serviços e horários</PageTitle>
+      <div className="mb-6">
+        <Segmented
+          label="Seções"
+          value={tab}
+          onChange={setTab}
+          options={TABS.map((t) => ({ value: t.id, label: t.label }))}
+        />
       </div>
       {error && <Alert>{error}</Alert>}
       {catalog && tab === 'servicos' && <ServicesTab catalog={catalog} reload={reload} />}
@@ -85,7 +78,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
   });
 
   return (
-    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-dourado md:p-6">
+    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-rosa md:p-6">
       <h2 className="mb-3 text-xl">{service ? `Editar ${service.name}` : 'Novo serviço'}</h2>
       {error && <Alert>{error}</Alert>}
       <div className="grid gap-x-4 sm:grid-cols-3">
@@ -137,14 +130,14 @@ function ServicesTab({ catalog, reload }: TabProps) {
         </Button>
       )}
       {catalog.services.length === 0 ? (
-        <p className="text-preto/70">Nenhum serviço cadastrado ainda.</p>
+        <p className="text-tinta/70">Nenhum serviço cadastrado ainda.</p>
       ) : (
-        <ul className="divide-y divide-linha rounded-xl bg-white ring-1 ring-linha">
+        <ul className="divide-y divide-linha card">
           {catalog.services.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div>
-                <p className={`font-medium ${s.active ? '' : 'text-preto/40 line-through'}`}>{s.name}</p>
-                <p className="text-sm text-preto/60">
+                <p className={`font-medium ${s.active ? '' : 'text-tinta/40 line-through'}`}>{s.name}</p>
+                <p className="text-sm text-tinta/60">
                   {s.durationMin} min · {formatPrice(s.priceCents)}
                   {!s.active && ' · inativo'}
                 </p>
@@ -182,14 +175,14 @@ function ProfessionalForm({
     setServiceIds(serviceIds.includes(id) ? serviceIds.filter((s) => s !== id) : [...serviceIds, id]);
 
   return (
-    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-dourado md:p-6">
+    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-rosa md:p-6">
       <h2 className="mb-3 text-xl">{professional ? `Editar ${professional.name}` : 'Nova profissional'}</h2>
       {error && <Alert>{error}</Alert>}
       <Field label="Nome" required value={name} onChange={(e) => setName(e.target.value)} />
       <fieldset className="mb-4">
-        <legend className="mb-2 text-sm font-medium text-preto/80">Serviços que faz</legend>
+        <legend className="mb-2 text-sm font-medium text-tinta/80">Serviços que faz</legend>
         {services.length === 0 ? (
-          <p className="text-sm text-preto/60">Cadastre os serviços primeiro, na aba Serviços.</p>
+          <p className="text-sm text-tinta/60">Cadastre os serviços primeiro, na aba Serviços.</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {services.filter((s) => s.active || serviceIds.includes(s.id)).map((s) => (
@@ -246,14 +239,14 @@ function ProfessionalsTab({ catalog, reload }: TabProps) {
         </Button>
       )}
       {catalog.professionals.length === 0 ? (
-        <p className="text-preto/70">Nenhuma profissional cadastrada ainda.</p>
+        <p className="text-tinta/70">Nenhuma profissional cadastrada ainda.</p>
       ) : (
-        <ul className="divide-y divide-linha rounded-xl bg-white ring-1 ring-linha">
+        <ul className="divide-y divide-linha card">
           {catalog.professionals.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div>
-                <p className={`font-medium ${p.active ? '' : 'text-preto/40 line-through'}`}>{p.name}</p>
-                <p className="text-sm text-preto/60">
+                <p className={`font-medium ${p.active ? '' : 'text-tinta/40 line-through'}`}>{p.name}</p>
+                <p className="text-sm text-tinta/60">
                   {p.serviceIds.map((id) => names.get(id)).filter(Boolean).join(', ') || 'Nenhum serviço'}
                 </p>
               </div>
@@ -294,7 +287,7 @@ function HoursEditor({
   };
 
   return (
-    <form onSubmit={submit} className="rounded-xl bg-white p-4 ring-1 ring-linha md:p-6">
+    <form onSubmit={submit} className="card p-4 md:p-6">
       {error && <Alert>{error}</Alert>}
       <ul className="divide-y divide-linha">
         {rows.map((r) => (
@@ -326,7 +319,7 @@ function HoursEditor({
                 />
               </div>
             ) : (
-              <span className="text-sm text-preto/50">Fechado</span>
+              <span className="text-sm text-tinta/50">Fechado</span>
             )}
           </li>
         ))}
@@ -335,7 +328,7 @@ function HoursEditor({
         <Button type="submit" disabled={busy}>
           Salvar horários
         </Button>
-        {saved && <span role="status" className="text-sm text-preto/60">Horários salvos.</span>}
+        {saved && <span role="status" className="text-sm text-tinta/60">Horários salvos.</span>}
       </div>
     </form>
   );
@@ -365,7 +358,7 @@ function HoursTab({ catalog, reload }: TabProps) {
             ))}
         </Select>
       </div>
-      <p className="mb-4 text-sm text-preto/60">
+      <p className="mb-4 text-sm text-tinta/60">
         {who === 'studio'
           ? 'Dias e horários em que o studio abre.'
           : `Jornada da ${professional?.name}. Almoço e folgas são marcados como bloqueio na agenda.`}

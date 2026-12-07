@@ -3,7 +3,7 @@ import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../api';
 import { Select } from '../components/Modal';
-import { Alert, Button, PageTitle } from '../components/ui';
+import { Alert, Button, PageTitle, BackLink } from '../components/ui';
 import { guessColumns, readSpreadsheet, toImportRows, type Cell, type ColumnMap } from '../sheet';
 
 const FIELDS: { key: keyof ColumnMap; label: string; optional?: boolean }[] = [
@@ -70,23 +70,21 @@ export function ImportClientsPage() {
 
   return (
     <section className="max-w-3xl">
-      <Link to="/clientes" className="mb-4 inline-block text-sm text-bordo hover:underline">
-        ← Clientes
-      </Link>
+      <BackLink to="/clientes">Clientes</BackLink>
       <PageTitle>Importar planilha</PageTitle>
-      <p className="mb-4 text-sm text-preto/70">
+      <p className="mb-4 text-sm text-tinta/70">
         Use a planilha exportada do WaSeller (.xlsx ou .csv). Clientes com o mesmo telefone não são
         duplicadas.
       </p>
       {error && <Alert>{error}</Alert>}
 
-      <label className="mb-6 block rounded-xl border border-dashed border-dourado bg-white p-6 text-center text-sm">
+      <label className="mb-6 block rounded-xl border border-dashed border-rosa bg-white p-6 text-center text-sm">
         <span className="font-medium text-bordo">{fileName || 'Escolher arquivo'}</span>
         <input type="file" accept=".xlsx,.csv" onChange={(e) => void onFile(e)} className="sr-only" />
       </label>
 
       {sheet && (
-        <div className="mb-6 rounded-xl bg-white p-4 ring-1 ring-linha md:p-6">
+        <div className="mb-6 card p-4 md:p-6">
           <h2 className="mb-3 text-xl">Colunas</h2>
           <div className="grid gap-4 sm:grid-cols-3">
             {FIELDS.map((f) => (
@@ -108,7 +106,7 @@ export function ImportClientsPage() {
               </Select>
             ))}
           </div>
-          <p className="mt-3 text-sm text-preto/60">{sheet.length - 1} linhas na planilha.</p>
+          <p className="mt-3 text-sm text-tinta/60">{sheet.length - 1} linhas na planilha.</p>
           <Button
             className="mt-4"
             disabled={busy || map.name < 0 || map.phone < 0}
@@ -120,7 +118,7 @@ export function ImportClientsPage() {
       )}
 
       {preview && (
-        <div className="rounded-xl bg-white p-4 ring-1 ring-dourado md:p-6">
+        <div className="rounded-xl bg-white p-4 ring-1 ring-rosa md:p-6">
           <h2 className="mb-3 text-xl">Resumo</h2>
           <ul className="space-y-1 text-sm">
             <li>
@@ -137,7 +135,7 @@ export function ImportClientsPage() {
             </li>
           </ul>
           {preview.invalid.length > 0 && (
-            <ul className="mt-3 max-h-48 overflow-auto rounded bg-offwhite p-3 text-xs text-preto/70">
+            <ul className="mt-3 max-h-48 overflow-auto rounded bg-offwhite p-3 text-xs text-tinta/70">
               {preview.invalid.map((i) => (
                 <li key={i.line}>
                   Linha {i.line}: {i.reason}

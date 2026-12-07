@@ -13,7 +13,8 @@ import { api, errorMessage } from '../../api';
 import { brDateToIso } from '../../masks';
 import type { Catalog } from '../../catalog';
 import { Modal, Select } from '../Modal';
-import { Alert, Button, Field } from '../ui';
+import { Alert, Button, Field, Initials } from '../ui';
+import { ChevronRight } from 'lucide-react';
 import { ClientPicker, type ClientChoice } from './ClientPicker';
 
 export interface NewPreset {
@@ -78,7 +79,7 @@ function SlotFields({
         <Field label="Horário" type="time" step={300} required value={time} onChange={(e) => set({ time: e.target.value })} />
       </div>
       {service && time && (
-        <p className="-mt-2 mb-4 text-sm text-preto/60">
+        <p className="-mt-2 mb-4 text-sm text-tinta/60">
           Termina às {fromMinutes(toMinutes(time) + service.durationMin)}.
         </p>
       )}
@@ -208,16 +209,21 @@ export function EditAppointmentDialog({
   return (
     <Modal title={`${appointment.start}–${appointment.end} · ${appointment.service.name}`} onClose={onClose}>
       {error && <Alert>{error}</Alert>}
-      <div className="mb-4 rounded-lg bg-white px-3 py-2 ring-1 ring-linha">
-        <Link to={`/clientes/${appointment.client.id}`} className="font-medium text-bordo hover:underline">
-          {appointment.client.name}
-        </Link>
-        <p className="text-sm text-preto/60">
-          {formatPhone(appointment.client.phone)} · com {appointment.professional.name}
-        </p>
-      </div>
+      <Link
+        to={`/clientes/${appointment.client.id}`}
+        className="group mb-6 flex items-center gap-3 rounded-2xl bg-fundo p-3 transition hover:bg-offwhite"
+      >
+        <Initials name={appointment.client.name} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{appointment.client.name}</span>
+          <span className="block truncate text-sm text-tinta/50">
+            {formatPhone(appointment.client.phone)} · com {appointment.professional.name}
+          </span>
+        </span>
+        <ChevronRight className="size-[18px] text-tinta/25 group-hover:text-bordo" />
+      </Link>
 
-      <p className="mb-2 text-sm font-medium text-preto/80">Situação</p>
+      <p className="mb-2 text-sm font-medium text-tinta/80">Situação</p>
       <div className="mb-6 flex flex-wrap gap-2">
         {APPOINTMENT_STATUSES.map((s) => (
           <button
@@ -229,7 +235,7 @@ export function EditAppointmentDialog({
             className={`rounded-full px-3 py-1.5 text-sm ring-1 transition-colors disabled:opacity-50 ${
               appointment.status === s
                 ? 'bg-bordo text-offwhite ring-bordo'
-                : 'bg-white ring-linha hover:ring-dourado'
+                : 'bg-white ring-linha hover:ring-rosa'
             }`}
           >
             {STATUS_LABELS[s]}
@@ -238,7 +244,7 @@ export function EditAppointmentDialog({
       </div>
 
       <form onSubmit={reschedule}>
-        <p className="mb-2 text-sm font-medium text-preto/80">Remarcar</p>
+        <p className="mb-2 text-sm font-medium text-tinta/80">Remarcar</p>
         <SlotFields catalog={catalog} {...slot} set={(p) => setSlot({ ...slot, ...p })} />
         <Button type="submit" disabled={busy} variant="ghost" className="w-full">
           Salvar remarcação

@@ -1,11 +1,22 @@
 import { formatPhone, STATUS_LABELS, type Appointment, type Client } from '@browtique/shared';
-import { formatNumericDate } from '../catalog';
-import { useEffect, useState } from 'react';
+import { CalendarDays, ClipboardList, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
+import { STATUS_DOT } from '../agenda';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
+import { formatNumericDate } from '../catalog';
 import { ClientForm, formatBirthDate, formatCpf } from '../components/ClientForm';
-import { Alert, Button, PageTitle } from '../components/ui';
+import { Alert, BackLink, Button, Empty, Initials, SectionTitle } from '../components/ui';
+
+function InfoRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+      <span className="text-tinta/50">{label}</span>
+      <span className="text-right font-medium">{children}</span>
+    </div>
+  );
+}
 
 function History({ clientId }: { clientId: string }) {
   const [items, setItems] = useState<Appointment[] | null>(null);
@@ -23,32 +34,31 @@ function History({ clientId }: { clientId: string }) {
 
   return (
     <>
-      <h2 className="mt-10 mb-2 text-2xl">Histórico</h2>
+      <SectionTitle>Histórico</SectionTitle>
       {lastByService.size > 0 && (
-        <p className="mb-3 text-sm text-preto/70">
+        <p className="mb-3 text-sm text-tinta/60">
           Último atendimento:{' '}
           {[...lastByService].map(([service, date]) => `${service} em ${formatNumericDate(date)}`).join(' · ')}
         </p>
       )}
       {items === null ? (
-        <p className="text-sm text-preto/60">Carregando…</p>
+        <p className="text-sm text-tinta/50">Carregando…</p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-preto/60">Nenhum atendimento ainda.</p>
+        <Empty icon={<CalendarDays className="size-7" strokeWidth={1.5} />}>Nenhum atendimento ainda.</Empty>
       ) : (
-        <ul className="divide-y divide-linha rounded-xl bg-white ring-1 ring-linha">
+        <ul className="list-card">
           {items.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
-              <span>
-                <span className="font-medium">
-                  {formatNumericDate(a.date)} · {a.start}
-                </span>{' '}
-                · {a.service.name} com {a.professional.name}
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-xs ${
-                  a.status === 'faltou' ? 'bg-bordo/10 text-bordo' : 'bg-linha/60 text-preto/70'
-                }`}
-              >
+            <li key={a.id} className="flex items-center gap-4 px-4 py-3">
+              <div className="w-20 shrink-0 text-sm">
+                <p className="font-medium tabular-nums">{formatNumericDate(a.date).slice(0, 5)}</p>
+                <p className="text-tinta/45 tabular-nums">{a.start}</p>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{a.service.name}</p>
+                <p className="truncate text-sm text-tinta/50">com {a.professional.name}</p>
+              </div>
+              <span className="flex items-center gap-1.5 text-sm text-tinta/60">
+                <span className={`size-2 rounded-full ${STATUS_DOT[a.status]}`} aria-hidden />
                 {STATUS_LABELS[a.status]}
               </span>
             </li>
@@ -58,6 +68,9 @@ function History({ clientId }: { clientId: string }) {
     </>
   );
 }
+
+const pill =
+  'inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4.5 text-sm font-medium text-tinta transition hover:bg-tinta/[0.1]';
 
 export function ClientPage() {
   const { id = '' } = useParams();
@@ -76,7 +89,7 @@ export function ClientPage() {
   async function removeData() {
     if (!client) return;
     const ok = window.confirm(
-      `Remover os dados de ${client.name}? Nome, telefone e CPF serão apagados e isso não pode ser desfeito.`,
+      `Remover os dados de ${client.name}? Nome, telefone, nascimento, CPF, anamneses e fotos serão apagados. Isso não pode ser desfeito.`,
     );
     if (!ok) return;
     try {
@@ -86,27 +99,47 @@ export function ClientPage() {
     }
   }
 
-  const back = (
-    <Link to="/clientes" className="mb-4 inline-block text-sm text-bordo hover:underline">
-      ← Clientes
-    </Link>
-  );
-
-  if (!client) return <section>{back}{error ? <Alert>{error}</Alert> : <p>Carregando…</p>}</section>;
+  const back = <BackLink to="/clientes">Clientes</BackLink>;
+  if (!client) return <section>{back}{error ? <Alert>{error}</Alert> : <p className="text-tinta/50">Carregando…</p>}</section>;
 
   return (
-    <section className="max-w-3xl">
+    <section className="max-w-2xl">
       {back}
-      <PageTitle>{client.name}</PageTitle>
       {error && <Alert>{error}</Alert>}
-      {saved && !editing && (
-        <p role="status" className="mb-4 text-sm text-preto/70">
-          Alterações salvas.
-        </p>
-      )}
+
+      {/* Cabeçalho no estilo do app Contatos */}
+      <div className="mb-8 flex flex-col items-center text-center">
+        <Initials name={client.name} className="size-24 text-[32px] shadow-card" />
+        <h1 className="mt-4 text-[28px] font-semibold leading-tight">{client.name}</h1>
+        {!client.anonymized && <p className="text-tinta/50">{formatPhone(client.phone)}</p>}
+        {saved && !editing && (
+          <p role="status" className="mt-2 text-sm text-tinta/60">
+            Alterações salvas.
+          </p>
+        )}
+        {!client.anonymized && !editing && (
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button
+              onClick={() => {
+                setSaved(false);
+                setEditing(true);
+              }}
+            >
+              <Pencil className="size-4" strokeWidth={2} />
+              Editar
+            </Button>
+            {me?.screens.includes('ficha_clinica') && (
+              <Link to={`/ficha-clinica/${client.id}`} className={pill}>
+                <ClipboardList className="size-4" strokeWidth={2} />
+                Abrir ficha clínica
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
 
       {client.anonymized ? (
-        <p className="text-preto/70">Os dados pessoais desta cliente foram removidos.</p>
+        <Empty>Os dados pessoais desta cliente foram removidos.</Empty>
       ) : editing ? (
         <ClientForm
           initial={client}
@@ -120,45 +153,28 @@ export function ClientPage() {
           }}
         />
       ) : (
-        <div className="rounded-xl bg-white p-4 ring-1 ring-linha md:p-6">
-          <dl className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-preto/50">Telefone</dt>
-              <dd className="mt-1">{formatPhone(client.phone)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-preto/50">Nascimento</dt>
-              <dd className="mt-1">
-                {formatBirthDate(client.birthDate) || (
-                  <span className="text-bordo">Falta cadastrar. Clique em Editar.</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-preto/50">CPF</dt>
-              <dd className="mt-1">{formatCpf(client.cpf) || '—'}</dd>
-            </div>
-          </dl>
-          <div className="mt-6 flex flex-wrap gap-2">
-            <Button onClick={() => { setSaved(false); setEditing(true); }}>Editar</Button>
-            {me?.screens.includes('ficha_clinica') && (
-              <Link
-                to={`/ficha-clinica/${client.id}`}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-bordo ring-1 ring-linha hover:ring-dourado"
-              >
-                Abrir ficha clínica
-              </Link>
-            )}
-            {me?.role === 'admin' && (
-              <Button variant="ghost" onClick={() => void removeData()}>
-                Remover dados (LGPD)
-              </Button>
-            )}
-          </div>
+        <div className="list-card">
+          <InfoRow label="Telefone">{formatPhone(client.phone)}</InfoRow>
+          <InfoRow label="Nascimento">
+            {formatBirthDate(client.birthDate) || <span className="text-rosa">Falta cadastrar</span>}
+          </InfoRow>
+          <InfoRow label="CPF">{formatCpf(client.cpf) || <span className="text-tinta/35">—</span>}</InfoRow>
         </div>
       )}
 
       <History clientId={client.id} />
+
+      {me?.role === 'admin' && !client.anonymized && (
+        <div className="mt-12 border-t border-linha pt-6">
+          <Button variant="quiet" onClick={() => void removeData()}>
+            <Trash2 className="size-4" strokeWidth={2} />
+            Remover dados (LGPD)
+          </Button>
+          <p className="mt-1 px-4 text-xs text-tinta/40">
+            Apaga os dados pessoais, anamneses e fotos. Os atendimentos ficam no histórico do studio sem identificação.
+          </p>
+        </div>
+      )}
     </section>
   );
 }
