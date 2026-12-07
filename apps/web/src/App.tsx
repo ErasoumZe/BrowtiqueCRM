@@ -4,6 +4,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AuthProvider, useAuth } from './auth';
 import { Layout } from './components/Layout';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
+import { AgendaPage } from './pages/AgendaPage';
+import { ServicesPage } from './pages/ServicesPage';
 import { ClientPage } from './pages/ClientPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { ComingSoonPage } from './pages/ComingSoonPage';
@@ -39,14 +41,14 @@ export function App() {
             <Route path="/clientes" element={<ScreenOnly screen="clientes"><ClientsPage /></ScreenOnly>} />
             <Route path="/clientes/importar" element={<AdminOnly><ImportClientsPage /></AdminOnly>} />
             <Route path="/clientes/:id" element={<ScreenOnly screen="clientes"><ClientPage /></ScreenOnly>} />
-            <Route path="/agenda" element={<ComingSoonPage screen="agenda" title="Agenda" etapa={3} />} />
+            <Route path="/agenda" element={<ScreenOnly screen="agenda"><AgendaPage /></ScreenOnly>} />
             <Route
               path="/ficha-clinica"
               element={<ComingSoonPage screen="ficha_clinica" title="Ficha clínica" etapa={4} />}
             />
             <Route
               path="/servicos"
-              element={<ComingSoonPage screen="servicos_horarios" title="Serviços e horários" etapa={3} />}
+              element={<ScreenOnly screen="servicos_horarios"><ServicesPage /></ScreenOnly>}
             />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

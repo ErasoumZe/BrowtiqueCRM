@@ -12,10 +12,10 @@ export class ApiError extends Error {
 
 export async function api<T>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH'; body?: unknown } = {},
+  options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
-  const hasBody = method !== 'GET';
+  const hasBody = method !== 'GET' && method !== 'DELETE';
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {

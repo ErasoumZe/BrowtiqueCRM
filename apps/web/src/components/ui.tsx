@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
+import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 
 export function Wordmark({ className = '' }: { className?: string }) {
   return (
@@ -30,16 +30,22 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
 
 export function Field({
   label,
+  id,
   ...props
 }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+  const autoId = useId();
+  const inputId = id ?? autoId;
   return (
-    <label className="mb-4 block text-sm">
-      <span className="mb-1 block font-medium text-preto/80">{label}</span>
+    <div className="mb-4 text-sm">
+      <label htmlFor={inputId} className="mb-1 block font-medium text-preto/80">
+        {label}
+      </label>
       <input
+        id={inputId}
         className="w-full rounded-lg border border-linha bg-white px-3 py-2 outline-none focus:border-dourado focus:ring-2 focus:ring-dourado/30"
         {...props}
       />
-    </label>
+    </div>
   );
 }
 

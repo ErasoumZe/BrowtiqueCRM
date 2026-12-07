@@ -1,0 +1,235 @@
+import {
+  addDays,
+  fromMinutes,
+  todaySp,
+  toMinutes,
+  weekdayOf,
+  type Appointment,
+  type Block,
+} from '@browtique/shared';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, errorMessage } from '../api';
+import { dayBounds, weekDates } from '../agenda';
+import { formatLongDate, formatShortDate, useCatalog } from '../catalog';
+import { AgendaGrid, type GridColumn } from '../components/agenda/AgendaGrid';
+import { AgendaList } from '../components/agenda/AgendaList';
+import {
+  EditAppointmentDialog,
+  NewAppointmentDialog,
+  type NewPreset,
+} from '../components/agenda/AppointmentDialog';
+import { BlockDetailDialog, NewBlockDialog } from '../components/agenda/BlockDialog';
+import { Alert, Button, PageTitle } from '../components/ui';
+
+type View = 'dia' | 'semana';
+type Dialog =
+  | { kind: 'new'; preset: NewPreset }
+  | { kind: 'edit'; appointment: Appointment }
+  | { kind: 'block' }
+  | { kind: 'blockDetail'; block: Block }
+  | null;
+
+export function AgendaPage() {
+  const { catalog, error: catalogError } = useCatalog();
+  const [date, setDate] = useState(todaySp);
+  const [view, setView] = useState<View>('dia');
+  const [weekProfessional, setWeekProfessional] = useState('');
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [blocks, setBlocks] = useState<Block[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog>(null);
+
+  const dates = useMemo(() => (view === 'dia' ? [date] : weekDates(date)), [view, date]);
+  const from = dates[0]!;
+  const to = dates[dates.length - 1]!;
+
+  const load = useCallback(async () => {
+    try {
+      const [a, b] = await Promise.all([
+        api<Appointment[]>(`/appointments?from=${from}&to=${to}`),
+        api<Block[]>(`/blocks?from=${from}&to=${to}`),
+      ]);
+      setAppointments(a);
+      setBlocks(b);
+      setError(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [from, to]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const active = catalog?.professionals.filter((p) => p.active) ?? [];
+  const selectedWeekProfessional = weekProfessional || active[0]?.id || '';
+  const names = new Map(catalog?.professionals.map((p) => [p.id, p.name]) ?? []);
+
+  const shiftOf = (professionalId: string, d: string) => {
+    const h = catalog?.hours.professionals[professionalId]?.find((x) => x.weekday === weekdayOf(d));
+    return h ? { start: toMinutes(h.start), end: toMinutes(h.end) } : undefined;
+  };
+
+  const columns: GridColumn[] =
+    view === 'dia'
+      ? active.map((p) => ({
+          key: p.id,
+          label: p.name,
+          date,
+          professionalId: p.id,
+          professionalName: p.name,
+          shift: shiftOf(p.id, date),
+        }))
+      : dates.map((d) => ({
+          key: d,
+          label: formatShortDate(d),
+          date: d,
+          professionalId: selectedWeekProfessional,
+          professionalName: names.get(selectedWeekProfessional) ?? '',
+          shift: shiftOf(selectedWeekProfessional, d),
+        }));
+
+  const bounds = dayBounds(catalog?.hours.studio ?? [], dates.map(weekdayOf));
+  const visibleAppointments =
+    view === 'semana' ? appointments.filter((a) => a.professional.id === selectedWeekProfessional) : appointments;
+  const visibleBlocks =
+    view === 'semana' ? blocks.filter((b) => b.professionalId === selectedWeekProfessional) : blocks;
+  const step = view === 'dia' ? 1 : 7;
+  const saved = () => {
+    setDialog(null);
+    void load();
+  };
+
+  return (
+    <section>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageTitle>Agenda</PageTitle>
+        <div className="flex gap-2">
+          <Button variant="ghost" disabled={!catalog} onClick={() => setDialog({ kind: 'block' })}>
+            Bloquear horário
+          </Button>
+          <Button
+            disabled={!catalog}
+            onClick={() => setDialog({ kind: 'new', preset: { date, time: fromMinutes(bounds.start) } })}
+          >
+            Novo horário
+          </Button>
+        </div>
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="flex items-center rounded-lg bg-white ring-1 ring-linha">
+          <button type="button" aria-label="Anterior" className="px-3 py-2 hover:text-bordo" onClick={() => setDate(addDays(date, -step))}>
+            ‹
+          </button>
+          <input
+            type="date"
+            aria-label="Data"
+            value={date}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
+            className="border-x border-linha px-2 py-2 text-sm outline-none"
+          />
+          <button type="button" aria-label="Próximo" className="px-3 py-2 hover:text-bordo" onClick={() => setDate(addDays(date, step))}>
+            ›
+          </button>
+        </div>
+        <Button variant="ghost" onClick={() => setDate(todaySp())}>
+          Hoje
+        </Button>
+        <div role="tablist" className="flex rounded-lg bg-white p-1 ring-1 ring-linha">
+          {(['dia', 'semana'] as const).map((v) => (
+            <button
+              key={v}
+              role="tab"
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              className={`rounded-md px-3 py-1 text-sm capitalize ${view === v ? 'bg-bordo text-offwhite' : 'text-preto/70'}`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+        {view === 'semana' && (
+          <select
+            aria-label="Profissional da semana"
+            value={selectedWeekProfessional}
+            onChange={(e) => setWeekProfessional(e.target.value)}
+            className="rounded-lg border border-linha bg-white px-3 py-2 text-sm"
+          >
+            {active.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <p className="mb-4 text-lg text-preto/80 first-letter:uppercase">
+        {view === 'dia' ? formatLongDate(date) : `${formatShortDate(from)} a ${formatShortDate(to)}`}
+      </p>
+
+      {(error || catalogError) && <Alert>{error ?? catalogError}</Alert>}
+      {catalog && active.length === 0 && (
+        <p className="text-preto/70">
+          Cadastre as profissionais e o expediente em Serviços e horários para começar a usar a agenda.
+        </p>
+      )}
+
+      {catalog && active.length > 0 && (
+        <>
+          <div className="hidden md:block">
+            <AgendaGrid
+              columns={columns}
+              start={bounds.start}
+              end={bounds.end}
+              appointments={visibleAppointments}
+              blocks={visibleBlocks}
+              onSlot={(col, minute) =>
+                setDialog({
+                  kind: 'new',
+                  preset: { date: col.date, time: fromMinutes(minute), professionalId: col.professionalId },
+                })
+              }
+              onAppointment={(a) => setDialog({ kind: 'edit', appointment: a })}
+              onBlock={(b) => setDialog({ kind: 'blockDetail', block: b })}
+            />
+          </div>
+          <div className="md:hidden">
+            <AgendaList
+              dates={dates}
+              appointments={visibleAppointments}
+              blocks={visibleBlocks}
+              professionalNames={names}
+              onAppointment={(a) => setDialog({ kind: 'edit', appointment: a })}
+              onBlock={(b) => setDialog({ kind: 'blockDetail', block: b })}
+            />
+          </div>
+        </>
+      )}
+
+      {catalog && dialog?.kind === 'new' && (
+        <NewAppointmentDialog catalog={catalog} preset={dialog.preset} onClose={() => setDialog(null)} onSaved={saved} />
+      )}
+      {catalog && dialog?.kind === 'edit' && (
+        <EditAppointmentDialog
+          catalog={catalog}
+          appointment={dialog.appointment}
+          onClose={() => setDialog(null)}
+          onSaved={saved}
+        />
+      )}
+      {catalog && dialog?.kind === 'block' && (
+        <NewBlockDialog catalog={catalog} date={date} onClose={() => setDialog(null)} onSaved={saved} />
+      )}
+      {dialog?.kind === 'blockDetail' && (
+        <BlockDetailDialog
+          block={dialog.block}
+          professionalName={names.get(dialog.block.professionalId) ?? ''}
+          onClose={() => setDialog(null)}
+          onDeleted={saved}
+        />
+      )}
+    </section>
+  );
+}

@@ -2,7 +2,7 @@ import { clientInputSchema, clientPatchSchema, importRowsSchema } from '@browtiq
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
-import { requireAdmin, requireScreen } from '../auth/guards';
+import { requireAdmin, requireAnyScreen, requireScreen } from '../auth/guards';
 import { findSimilar, searchClients } from './clients.repo';
 import {
   createClient,
@@ -21,14 +21,15 @@ const listQuery = z.object({
 const similarQuery = z.object({ name: z.string().max(120).default('') });
 
 export function registerClientRoutes(app: FastifyInstance, { db }: Ctx): void {
+  // A agenda também busca clientes para marcar horário.
   app.get('/api/clients', async (req) => {
-    requireScreen(req, 'clientes');
+    requireAnyScreen(req, ['clientes', 'agenda']);
     const { q, offset } = listQuery.parse(req.query);
     return searchClients(db, q, offset);
   });
 
   app.get('/api/clients/similar', async (req) => {
-    requireScreen(req, 'clientes');
+    requireAnyScreen(req, ['clientes', 'agenda']);
     return findSimilar(db, similarQuery.parse(req.query).name);
   });
 

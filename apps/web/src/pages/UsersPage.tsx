@@ -2,6 +2,7 @@ import type { Role, UserSummary } from '@browtique/shared';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
+import { Select } from '../components/Modal';
 import { Alert, Button, Field, PageTitle } from '../components/ui';
 
 function InviteBox({ url, onClose }: { url: string; onClose: () => void }) {
@@ -103,17 +104,10 @@ export function UsersPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-          <label className="mb-4 block text-sm">
-            <span className="mb-1 block font-medium text-preto/80">Perfil</span>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as Role)}
-              className="w-full rounded-lg border border-linha bg-white px-3 py-2 outline-none focus:border-dourado focus:ring-2 focus:ring-dourado/30"
-            >
-              <option value="user">Usuária</option>
-              <option value="admin">Admin</option>
-            </select>
-          </label>
+          <Select label="Perfil" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="user">Usuária</option>
+            <option value="admin">Admin</option>
+          </Select>
         </div>
         <Button type="submit" disabled={busy}>
           Cadastrar e gerar convite

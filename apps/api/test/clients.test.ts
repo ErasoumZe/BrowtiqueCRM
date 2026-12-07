@@ -13,7 +13,8 @@ beforeEach(async () => {
   ({ app, db } = await makeTestApp());
   await seedUser(db, { email: 'loren@browtique.test', role: 'admin' });
   await seedUser(db, { email: 'julya@browtique.test', screens: ['clientes'] });
-  await seedUser(db, { email: 'raissa@browtique.test', screens: ['agenda'] });
+  await seedUser(db, { email: 'raissa@browtique.test', screens: ['ficha_clinica'] });
+  await seedUser(db, { email: 'yara@browtique.test', screens: ['agenda'] });
   admin = await loginAs(app, 'loren@browtique.test');
   julya = await loginAs(app, 'julya@browtique.test');
   raissa = await loginAs(app, 'raissa@browtique.test');
@@ -33,6 +34,12 @@ describe('acesso', () => {
     expect((await list(raissa)).statusCode).toBe(403);
     expect((await create(raissa, { name: 'Ana', phone: '32991181088' })).statusCode).toBe(403);
     expect((await list(julya)).statusCode).toBe(200);
+  });
+
+  it('quem tem só a agenda busca clientes para marcar, mas não cadastra pela tela de clientes', async () => {
+    const yara = await loginAs(app, 'yara@browtique.test');
+    expect((await list(yara)).statusCode).toBe(200);
+    expect((await create(yara, { name: 'Ana', phone: '32991181088' })).statusCode).toBe(403);
   });
 });
 

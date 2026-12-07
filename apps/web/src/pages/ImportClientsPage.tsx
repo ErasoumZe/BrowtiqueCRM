@@ -2,6 +2,7 @@ import type { ImportPreview, ImportRows } from '@browtique/shared';
 import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../api';
+import { Select } from '../components/Modal';
 import { Alert, Button, PageTitle } from '../components/ui';
 import { guessColumns, readSpreadsheet, toImportRows, type Cell, type ColumnMap } from '../sheet';
 
@@ -89,24 +90,22 @@ export function ImportClientsPage() {
           <h2 className="mb-3 text-xl">Colunas</h2>
           <div className="grid gap-4 sm:grid-cols-3">
             {FIELDS.map((f) => (
-              <label key={f.key} className="block text-sm">
-                <span className="mb-1 block font-medium text-preto/80">{f.label}</span>
-                <select
-                  value={map[f.key]}
-                  onChange={(e) => {
-                    setPreview(null);
-                    setMap({ ...map, [f.key]: Number(e.target.value) });
-                  }}
-                  className="w-full rounded-lg border border-linha bg-white px-3 py-2"
-                >
-                  <option value={-1}>{f.optional ? 'Não importar' : 'Escolha a coluna'}</option>
-                  {header.map((h, i) => (
-                    <option key={i} value={i}>
-                      {String(h ?? `Coluna ${i + 1}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                key={f.key}
+                label={f.label}
+                value={map[f.key]}
+                onChange={(e) => {
+                  setPreview(null);
+                  setMap({ ...map, [f.key]: Number(e.target.value) });
+                }}
+              >
+                <option value={-1}>{f.optional ? 'Não importar' : 'Escolha a coluna'}</option>
+                {header.map((h, i) => (
+                  <option key={i} value={i}>
+                    {String(h ?? `Coluna ${i + 1}`)}
+                  </option>
+                ))}
+              </Select>
             ))}
           </div>
           <p className="mt-3 text-sm text-preto/60">{sheet.length - 1} linhas na planilha.</p>

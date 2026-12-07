@@ -36,7 +36,7 @@ test('admin convida a Julya e controla o que ela vê', async ({ browser }) => {
 
   await julyaPage.reload();
   await menu(julyaPage, 'Agenda').click();
-  await expect(julyaPage.getByText('Esta tela chega na etapa 3.')).toBeVisible();
+  await expect(julyaPage.getByRole('heading', { name: 'Agenda' })).toBeVisible();
 
   await agendaSwitch.click();
   await expect(agendaSwitch).toHaveAttribute('aria-checked', 'false');

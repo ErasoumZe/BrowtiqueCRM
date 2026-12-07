@@ -1,10 +1,63 @@
-import { formatPhone, type Client } from '@browtique/shared';
+import { formatPhone, STATUS_LABELS, type Appointment, type Client } from '@browtique/shared';
+import { formatNumericDate } from '../catalog';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { ClientForm, formatCpf } from '../components/ClientForm';
 import { Alert, Button, PageTitle } from '../components/ui';
+
+function History({ clientId }: { clientId: string }) {
+  const [items, setItems] = useState<Appointment[] | null>(null);
+
+  useEffect(() => {
+    api<Appointment[]>(`/clients/${clientId}/appointments`)
+      .then(setItems)
+      .catch(() => setItems([]));
+  }, [clientId]);
+
+  const lastByService = new Map<string, string>();
+  for (const a of items ?? []) {
+    if (a.status === 'atendido' && !lastByService.has(a.service.name)) lastByService.set(a.service.name, a.date);
+  }
+
+  return (
+    <>
+      <h2 className="mt-10 mb-2 text-2xl">Histórico</h2>
+      {lastByService.size > 0 && (
+        <p className="mb-3 text-sm text-preto/70">
+          Último atendimento:{' '}
+          {[...lastByService].map(([service, date]) => `${service} em ${formatNumericDate(date)}`).join(' · ')}
+        </p>
+      )}
+      {items === null ? (
+        <p className="text-sm text-preto/60">Carregando…</p>
+      ) : items.length === 0 ? (
+        <p className="text-sm text-preto/60">Nenhum atendimento ainda.</p>
+      ) : (
+        <ul className="divide-y divide-linha rounded-xl bg-white ring-1 ring-linha">
+          {items.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+              <span>
+                <span className="font-medium">
+                  {formatNumericDate(a.date)} · {a.start}
+                </span>{' '}
+                · {a.service.name} com {a.professional.name}
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  a.status === 'faltou' ? 'bg-bordo/10 text-bordo' : 'bg-linha/60 text-preto/70'
+                }`}
+              >
+                {STATUS_LABELS[a.status]}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
 
 export function ClientPage() {
   const { id = '' } = useParams();
@@ -89,8 +142,7 @@ export function ClientPage() {
         </div>
       )}
 
-      <h2 className="mt-10 mb-2 text-2xl">Histórico</h2>
-      <p className="text-sm text-preto/60">Os atendimentos aparecem aqui quando a agenda chegar.</p>
+      <History clientId={client.id} />
     </section>
   );
 }
