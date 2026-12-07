@@ -126,3 +126,21 @@ export type WhatsAppEvent =
   | { type: 'message' | 'conversation'; conversationId: string }
   | { type: 'presence'; conversationId: string; typing: boolean }
   | { type: 'connection' };
+
+/** Prévia como no WhatsApp: "[foto] legenda" vira "📷 legenda", "[áudio]" vira "🎤 Áudio". */
+const PREVIEW_ICONS: [string, string, string][] = [
+  ['[foto]', '📷', 'Foto'],
+  ['[vídeo]', '🎥', 'Vídeo'],
+  ['[áudio]', '🎤', 'Áudio'],
+  ['[documento]', '📄', 'Documento'],
+  ['[figurinha]', '🩷', 'Figurinha'],
+];
+export function previewLabel(preview: string): string {
+  for (const [tag, icon, label] of PREVIEW_ICONS) {
+    if (preview.startsWith(tag)) {
+      const rest = preview.slice(tag.length).trim();
+      return `${icon} ${rest || label}`;
+    }
+  }
+  return preview;
+}

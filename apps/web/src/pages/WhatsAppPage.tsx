@@ -1,4 +1,4 @@
-import { formatPhone, type ChatMessage, type Conversation, type WhatsAppStatus } from '@browtique/shared';
+import { formatPhone, previewLabel, type ChatMessage, type Conversation, type WhatsAppStatus } from '@browtique/shared';
 import {
   ArrowDown,
   ChevronDown,
@@ -21,6 +21,7 @@ import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
 import { Alert, Button, Empty, PageTitle, SearchField, Segmented } from '../components/ui';
+import { StageBar } from '../components/funnel/StageBar';
 import { Composer } from '../components/whatsapp/Composer';
 import { ContactPanel } from '../components/whatsapp/ContactPanel';
 import { ConversationAvatar, displayName } from '../components/whatsapp/ConversationAvatar';
@@ -48,24 +49,6 @@ function dayLabel(iso: string) {
   if (key === dayKey(new Date().toISOString())) return 'Hoje';
   if (key === dayKey(new Date(Date.now() - 86_400_000).toISOString())) return 'Ontem';
   return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
-}
-
-/** Prévia da lista como no WhatsApp: "[foto] legenda" vira "📷 legenda". */
-const PREVIEW_ICONS: [string, string][] = [
-  ['[foto]', '📷 Foto'],
-  ['[vídeo]', '🎥 Vídeo'],
-  ['[áudio]', '🎤 Áudio'],
-  ['[documento]', '📄 Documento'],
-  ['[figurinha]', '🩷 Figurinha'],
-];
-function previewText(p: string) {
-  for (const [tag, label] of PREVIEW_ICONS) {
-    if (p.startsWith(tag)) {
-      const rest = p.slice(tag.length).trim();
-      return rest ? `${label.split(' ')[0]} ${rest}` : label;
-    }
-  }
-  return p;
 }
 
 /** "Digitando…" das clientes, por conversa; some sozinho se o aviso de parar não chegar. */
@@ -118,7 +101,7 @@ function ConversationList({
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-rosa">digitando…</span>
                   ) : (
                     <span className={`min-w-0 flex-1 truncate text-sm ${c.unreadCount ? 'text-tinta/80' : 'text-tinta/50'}`}>
-                      {previewText(c.lastMessagePreview) || 'Sem mensagens'}
+                      {previewLabel(c.lastMessagePreview) || 'Sem mensagens'}
                     </span>
                   )}
                   {c.status === 'encerrada' && <span className="shrink-0 text-[11px] text-tinta/40">encerrada</span>}
@@ -181,6 +164,7 @@ function Thread({
   const [flash, setFlash] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [newBelow, setNewBelow] = useState(0);
+  const { me } = useAuth();
   const scroller = useRef<HTMLDivElement>(null);
   const keepFromBottom = useRef<number | null>(null);
   const id = conversation.id;
@@ -357,6 +341,8 @@ function Thread({
             <MoreVertical className="size-5" />
           </button>
         </header>
+
+        {me?.screens.includes('funil') && <StageBar key={conversation.id} phone={conversation.phone} name={name} />}
 
         {searchOpen && (
           <div className="flex shrink-0 items-center gap-2 border-b border-linha/70 bg-white px-3 py-1.5">

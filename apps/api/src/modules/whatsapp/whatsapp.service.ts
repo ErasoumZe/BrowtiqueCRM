@@ -1,3 +1,4 @@
+import { onNewConversation } from '../funnel/funnel.service';
 import {
   DELETE_WINDOW_HOURS,
   MESSAGE_TYPE_PLACEHOLDER,
@@ -79,7 +80,10 @@ export async function ingest(
       if (conversationId) events.emit({ type: 'presence', conversationId, typing: e.typing });
       continue;
     }
+    const isNew = !e.fromMe && !(await findConversationIdByPhone(db, e.phone));
     const conversationId = await upsertConversation(db, e.phone, e.fromMe ? null : e.contactName);
+    // Funil: quem escreve pela primeira vez entra em "Novo contato".
+    if (isNew) await onNewConversation(db, e.phone, e.contactName).catch((err) => console.warn(`[funil] ${(err as Error).message}`));
     const quoted = e.quotedId ? await findMessageByProviderId(db, e.quotedId) : null;
     const id = await insertMessage(db, {
       conversationId,

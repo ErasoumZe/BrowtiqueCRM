@@ -12,6 +12,7 @@ import { ClientsPage } from './pages/ClientsPage';
 import { AnamnesisTemplatePage } from './pages/AnamnesisTemplatePage';
 import { ClinicalPage } from './pages/ClinicalPage';
 import { ClinicalSearchPage } from './pages/ClinicalSearchPage';
+import { FunnelPage } from './pages/FunnelPage';
 import { HomePage } from './pages/HomePage';
 import { ImportClientsPage } from './pages/ImportClientsPage';
 import { LoginPage } from './pages/LoginPage';
@@ -59,6 +60,7 @@ export function App() {
             <Route path="/whatsapp" element={<ScreenOnly screen="whatsapp"><WhatsAppPage /></ScreenOnly>} />
             <Route path="/whatsapp/respostas" element={<ScreenOnly screen="whatsapp"><QuickRepliesPage /></ScreenOnly>} />
             <Route path="/whatsapp/:id" element={<ScreenOnly screen="whatsapp"><WhatsAppPage /></ScreenOnly>} />
+            <Route path="/funil" element={<ScreenOnly screen="funil"><FunnelPage /></ScreenOnly>} />
             <Route path="/caixa" element={<ScreenOnly screen="financeiro"><CashPage /></ScreenOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

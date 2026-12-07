@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   ClipboardList,
+  Columns3,
   Clock,
   Ellipsis,
   House,
@@ -29,6 +30,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
   '/caixa': Wallet,
   '/estoque': Package,
   '/whatsapp': MessageCircle,
+  '/funil': Columns3,
   '/usuarias': UserCog,
   '/permissoes': ShieldCheck,
 };

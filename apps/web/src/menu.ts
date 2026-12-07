@@ -13,6 +13,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   financeiro: '/caixa',
   estoque: '/estoque',
   whatsapp: '/whatsapp',
+  funil: '/funil',
 };
 
 export function buildMenu(me: Me): MenuItem[] {

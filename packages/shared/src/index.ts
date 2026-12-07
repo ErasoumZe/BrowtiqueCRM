@@ -7,3 +7,4 @@ export * from './finance';
 export * from './inventory';
 export * from './whatsapp';
 export * from './quick-replies';
+export * from './funnel';

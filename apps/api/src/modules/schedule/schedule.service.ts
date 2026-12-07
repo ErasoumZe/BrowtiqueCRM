@@ -1,3 +1,4 @@
+import { onAppointmentBooked } from '../funnel/funnel.service';
 import {
   addDays,
   fromMinutes,
@@ -153,7 +154,11 @@ export async function bookAppointment(
         createdBy: actorId,
       });
       await writeAudit(tx, { actorUserId: actorId, action: 'appointment.created', target: id });
-      return (await findAppointment(tx, id))!;
+      const appointment = (await findAppointment(tx, id))!;
+      // Funil: o cartão da cliente vai para "Agendada".
+      const client = await getClient(tx, clientId);
+      await onAppointmentBooked(tx, actorId, client.phone, client.name, input.serviceId);
+      return appointment;
     }),
   );
 }

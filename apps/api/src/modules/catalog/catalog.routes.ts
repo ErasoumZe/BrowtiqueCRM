@@ -20,7 +20,7 @@ import {
 } from './catalog.service';
 
 const idParams = z.object({ id: z.uuid('Registro inválido.') });
-const canRead = (req: FastifyRequest) => requireAnyScreen(req, ['agenda', 'servicos_horarios']);
+const canRead = (req: FastifyRequest) => requireAnyScreen(req, ['agenda', 'servicos_horarios', 'funil']);
 const canWrite = (req: FastifyRequest) => requireScreen(req, 'servicos_horarios');
 
 export function registerCatalogRoutes(app: FastifyInstance, { db }: Ctx): void {

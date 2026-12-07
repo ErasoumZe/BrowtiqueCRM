@@ -1,3 +1,4 @@
+import { onPaymentRecorded } from '../funnel/funnel.service';
 import {
   commissionOf,
   PAYMENT_METHODS,
@@ -64,6 +65,11 @@ export async function recordPayment(db: Db, actorId: string, input: PaymentInput
     target: payment.id,
     details: { amountCents: payment.amountCents, method: payment.method },
   });
+  // Funil: pagamento de cliente leva o cartão para "Atendida".
+  if (clientId) {
+    const { rows } = await db.query<{ phone: string; name: string }>('SELECT phone, name FROM clients WHERE id = $1', [clientId]);
+    if (rows[0]) await onPaymentRecorded(db, actorId, rows[0].phone, rows[0].name);
+  }
   return payment;
 }
 

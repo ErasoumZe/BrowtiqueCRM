@@ -1,4 +1,4 @@
-export const SCREENS = ['agenda', 'clientes', 'ficha_clinica', 'servicos_horarios', 'financeiro', 'estoque', 'whatsapp'] as const;
+export const SCREENS = ['agenda', 'clientes', 'ficha_clinica', 'servicos_horarios', 'financeiro', 'estoque', 'whatsapp', 'funil'] as const;
 
 export type Screen = (typeof SCREENS)[number];
 
@@ -10,6 +10,7 @@ export const SCREEN_LABELS: Record<Screen, string> = {
   financeiro: 'Caixa',
   estoque: 'Estoque',
   whatsapp: 'WhatsApp',
+  funil: 'Funil',
 };
 
 export function isScreen(value: string): value is Screen {
