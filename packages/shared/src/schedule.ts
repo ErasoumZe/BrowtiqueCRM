@@ -95,12 +95,16 @@ const durationMin = z
   .min(5, 'Duração entre 5 e 600 minutos.')
   .max(600, 'Duração entre 5 e 600 minutos.');
 const priceCents = z.number().int().min(0, 'Preço inválido.');
+/** Comissão da profissional sobre o valor recebido, em %. */
+export const DEFAULT_COMMISSION_PCT = 50;
+const commissionPct = z.number().int().min(0, 'Comissão entre 0 e 100%.').max(100, 'Comissão entre 0 e 100%.');
 const serviceName = z.string().trim().min(2, 'Informe o nome do serviço.').max(80);
 
 export const serviceSchema = z.object({
   name: serviceName,
   durationMin,
   priceCents,
+  commissionPct: commissionPct.optional(),
   active: z.boolean().optional(),
 });
 export type ServiceInput = z.infer<typeof serviceSchema>;
@@ -110,6 +114,7 @@ export const servicePatchSchema = z
     name: serviceName.optional(),
     durationMin: durationMin.optional(),
     priceCents: priceCents.optional(),
+    commissionPct: commissionPct.optional(),
     active: z.boolean().optional(),
   })
   .refine(notEmpty, 'Nada para alterar.');
@@ -121,6 +126,7 @@ const serviceIds = z.array(z.uuid('Serviço inválido.')).max(100);
 export const professionalSchema = z.object({
   name: professionalName,
   serviceIds,
+  earnsCommission: z.boolean().optional(),
   active: z.boolean().optional(),
 });
 export type ProfessionalInput = z.infer<typeof professionalSchema>;
@@ -129,6 +135,7 @@ export const professionalPatchSchema = z
   .object({
     name: professionalName.optional(),
     serviceIds: serviceIds.optional(),
+    earnsCommission: z.boolean().optional(),
     active: z.boolean().optional(),
   })
   .refine(notEmpty, 'Nada para alterar.');
@@ -205,6 +212,7 @@ export interface Service {
   name: string;
   durationMin: number;
   priceCents: number;
+  commissionPct: number;
   active: boolean;
 }
 
@@ -212,6 +220,7 @@ export interface Professional {
   id: string;
   name: string;
   active: boolean;
+  earnsCommission: boolean;
   serviceIds: string[];
 }
 

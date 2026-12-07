@@ -56,13 +56,26 @@ export async function insertPayment(
     description: string;
     clientId: string | null;
     appointmentId: string | null;
+    professionalId: string | null;
+    commissionPct: number | null;
     createdBy: string;
   },
 ): Promise<Payment> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO payments (paid_on, amount_cents, method, description, client_id, appointment_id, created_by)
-     VALUES ($1::date, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [data.date, data.amountCents, data.method, data.description, data.clientId, data.appointmentId, data.createdBy],
+    `INSERT INTO payments
+       (paid_on, amount_cents, method, description, client_id, appointment_id, professional_id, commission_pct, created_by)
+     VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [
+      data.date,
+      data.amountCents,
+      data.method,
+      data.description,
+      data.clientId,
+      data.appointmentId,
+      data.professionalId,
+      data.commissionPct,
+      data.createdBy,
+    ],
   );
   const { rows: full } = await db.query<PaymentRow>(`${PAYMENT_SELECT} WHERE p.id = $1`, [rows[0]!.id]);
   return toPayment(full[0]!);
@@ -117,6 +130,45 @@ export async function listExpenses(db: Db, from: string, to: string): Promise<Ex
     [from, to],
   );
   return rows.map(toExpense);
+}
+
+/** Profissional do atendimento e a % que vale agora (0 se ela não recebe comissão). */
+export async function commissionContext(db: Db, appointmentId: string) {
+  const { rows } = await db.query<{ professional_id: string; pct: number }>(
+    `SELECT a.professional_id, CASE WHEN p.earns_commission THEN s.commission_pct ELSE 0 END AS pct
+       FROM appointments a
+       JOIN professionals p ON p.id = a.professional_id
+       JOIN services s ON s.id = a.service_id
+      WHERE a.id = $1`,
+    [appointmentId],
+  );
+  return rows[0];
+}
+
+export async function listCommissionPayments(db: Db, from: string, to: string) {
+  const { rows } = await db.query<{
+    id: string;
+    paid_on: string;
+    amount_cents: number;
+    commission_pct: number;
+    professional_id: string;
+    professional_name: string;
+    client_name: string | null;
+    service_name: string | null;
+  }>(
+    `SELECT pay.id, to_char(pay.paid_on, 'YYYY-MM-DD') AS paid_on, pay.amount_cents, pay.commission_pct,
+            pr.id AS professional_id, pr.name AS professional_name,
+            c.name AS client_name, s.name AS service_name
+       FROM payments pay
+       JOIN professionals pr ON pr.id = pay.professional_id
+       LEFT JOIN clients c ON c.id = pay.client_id
+       LEFT JOIN appointments a ON a.id = pay.appointment_id
+       LEFT JOIN services s ON s.id = a.service_id
+      WHERE pay.paid_on BETWEEN $1::date AND $2::date AND pay.commission_pct > 0
+      ORDER BY lower(pr.name), pay.paid_on, pay.created_at`,
+    [from, to],
+  );
+  return rows;
 }
 
 export async function deleteRow(db: Db, table: 'payments' | 'expenses', id: string) {

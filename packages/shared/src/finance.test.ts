@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expenseInputSchema, formatCents, paymentInputSchema } from './finance';
+import { commissionOf, expenseInputSchema, formatCents, paymentInputSchema } from './finance';
 import { SCREEN_LABELS, SCREENS } from './screens';
 
 describe('tela Caixa', () => {
@@ -52,6 +52,15 @@ describe('expenseInputSchema', () => {
       expenseInputSchema.safeParse({ description: 'X', category: 'viagem', amountCents: 1, method: 'pix', date: '2026-12-05' })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('commissionOf', () => {
+  it('aplica a porcentagem e arredonda ao centavo', () => {
+    expect(commissionOf(6500, 50)).toBe(3250);
+    expect(commissionOf(12000, 40)).toBe(4800);
+    expect(commissionOf(3333, 50)).toBe(1667);
+    expect(commissionOf(6500, 0)).toBe(0);
   });
 });
 

@@ -56,7 +56,7 @@ export async function createProfessional(
 ): Promise<Professional> {
   return db.transaction(async (tx) => {
     await assertServicesExist(tx, input.serviceIds);
-    const id = await insertProfessional(tx, input.name, input.active ?? true);
+    const id = await insertProfessional(tx, input.name, input.active ?? true, input.earnsCommission ?? true);
     await setProfessionalServices(tx, id, input.serviceIds);
     await writeAudit(tx, { actorUserId: actorId, action: 'professional.created', target: id });
     return (await findProfessional(tx, id))!;

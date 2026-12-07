@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { formatLongDate, formatNumericDate } from '../catalog';
+import { CommissionsView } from '../components/finance/CommissionsView';
 import { ExpenseDialog, PaymentDialog } from '../components/finance/EntryDialogs';
 import { Alert, Button, Empty, PageTitle, Segmented, SectionTitle } from '../components/ui';
 
@@ -107,6 +108,7 @@ export function CashPage() {
   const [summary, setSummary] = useState<CashSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'payment' | 'expense' | null>(null);
+  const [section, setSection] = useState<'movimento' | 'repasses'>('movimento');
 
   const range = view === 'dia' ? { from: date, to: date, label: formatLongDate(date) } : monthRange(date);
 
@@ -168,6 +170,22 @@ export function CashPage() {
         Caixa
       </PageTitle>
 
+      <div className="mb-5">
+        <Segmented
+          label="Seção do caixa"
+          value={section}
+          onChange={(next) => {
+            setSection(next);
+            // Repasses são acertados por mês.
+            if (next === 'repasses') setView('mes');
+          }}
+          options={[
+            { value: 'movimento', label: 'Movimento' },
+            { value: 'repasses', label: 'Repasses' },
+          ]}
+        />
+      </div>
+
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <div className="flex h-10 items-center rounded-full bg-white shadow-card ring-1 ring-linha/80">
           <button type="button" aria-label="Anterior" onClick={() => step(-1)} className="flex size-10 items-center justify-center rounded-full text-tinta/60 hover:text-bordo">
@@ -183,6 +201,7 @@ export function CashPage() {
         <Button variant="ghost" onClick={() => setDate(todaySp())}>
           Hoje
         </Button>
+        {section === 'movimento' && (
         <Segmented
           label="Período"
           value={view}
@@ -192,11 +211,14 @@ export function CashPage() {
             { value: 'mes', label: 'Mês' },
           ]}
         />
+        )}
       </div>
 
       {error && <Alert>{error}</Alert>}
 
-      {summary && (
+      {section === 'repasses' && <CommissionsView from={range.from} to={range.to} />}
+
+      {section === 'movimento' && summary && (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <Stat label="Entradas" value={summary.incomeCents} tone="in" icon={<ArrowDownLeft className="size-4" />} />

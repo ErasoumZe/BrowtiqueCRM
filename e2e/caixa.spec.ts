@@ -30,4 +30,8 @@ test('lança recebimento e despesa com máscara de reais e confere o saldo do di
   await expect(page.getByText('Linha e pinças')).toBeVisible();
 
   await expect(page.getByText('R$ 65,00')).toBeVisible();
+
+  // Recebimento avulso não gera repasse.
+  await page.getByRole('tab', { name: 'Repasses' }).click();
+  await expect(page.getByText(/Nenhum atendimento pago com repasse/)).toBeVisible();
 });

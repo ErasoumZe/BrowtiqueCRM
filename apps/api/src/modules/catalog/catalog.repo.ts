@@ -1,3 +1,4 @@
+import { DEFAULT_COMMISSION_PCT } from '@browtique/shared';
 import type {
   HoursView,
   Professional,
@@ -14,6 +15,7 @@ interface ServiceRow {
   name: string;
   duration_min: number;
   price_cents: number;
+  commission_pct: number;
   active: boolean;
 }
 
@@ -22,10 +24,11 @@ const toService = (r: ServiceRow): Service => ({
   name: r.name,
   durationMin: r.duration_min,
   priceCents: r.price_cents,
+  commissionPct: r.commission_pct,
   active: r.active,
 });
 
-const SERVICE_COLUMNS = 'id, name, duration_min, price_cents, active';
+const SERVICE_COLUMNS = 'id, name, duration_min, price_cents, commission_pct, active';
 
 export async function listServices(db: Db): Promise<Service[]> {
   const { rows } = await db.query<ServiceRow>(
@@ -44,9 +47,9 @@ export async function findService(db: Db, id: string): Promise<Service | null> {
 
 export async function insertService(db: Db, input: ServiceInput): Promise<Service> {
   const { rows } = await db.query<ServiceRow>(
-    `INSERT INTO services (name, duration_min, price_cents, active)
-     VALUES ($1, $2, $3, $4) RETURNING ${SERVICE_COLUMNS}`,
-    [input.name, input.durationMin, input.priceCents, input.active ?? true],
+    `INSERT INTO services (name, duration_min, price_cents, commission_pct, active)
+     VALUES ($1, $2, $3, $4, $5) RETURNING ${SERVICE_COLUMNS}`,
+    [input.name, input.durationMin, input.priceCents, input.commissionPct ?? DEFAULT_COMMISSION_PCT, input.active ?? true],
   );
   return toService(rows[0]!);
 }
@@ -57,9 +60,10 @@ export async function updateService(db: Db, id: string, p: ServicePatch): Promis
         name = COALESCE($2::text, name),
         duration_min = COALESCE($3::int, duration_min),
         price_cents = COALESCE($4::int, price_cents),
-        active = COALESCE($5::boolean, active)
+        active = COALESCE($5::boolean, active),
+        commission_pct = COALESCE($6::int, commission_pct)
       WHERE id = $1 RETURNING ${SERVICE_COLUMNS}`,
-    [id, p.name ?? null, p.durationMin ?? null, p.priceCents ?? null, p.active ?? null],
+    [id, p.name ?? null, p.durationMin ?? null, p.priceCents ?? null, p.active ?? null, p.commissionPct ?? null],
   );
   return rows[0] ? toService(rows[0]) : null;
 }
@@ -78,11 +82,12 @@ interface ProfessionalRow {
   id: string;
   name: string;
   active: boolean;
+  earns_commission: boolean;
   service_ids: string[] | null;
 }
 
 const PROFESSIONAL_SELECT = `
-  SELECT p.id, p.name, p.active,
+  SELECT p.id, p.name, p.active, p.earns_commission,
          COALESCE(
            (SELECT json_agg(ps.service_id::text ORDER BY ps.service_id)
               FROM professional_services ps WHERE ps.professional_id = p.id),
@@ -94,6 +99,7 @@ const toProfessional = (r: ProfessionalRow): Professional => ({
   id: r.id,
   name: r.name,
   active: r.active,
+  earnsCommission: r.earns_commission,
   serviceIds: r.service_ids ?? [],
 });
 
@@ -107,10 +113,15 @@ export async function findProfessional(db: Db, id: string): Promise<Professional
   return rows[0] ? toProfessional(rows[0]) : null;
 }
 
-export async function insertProfessional(db: Db, name: string, active: boolean): Promise<string> {
+export async function insertProfessional(
+  db: Db,
+  name: string,
+  active: boolean,
+  earnsCommission: boolean,
+): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    'INSERT INTO professionals (name, active) VALUES ($1, $2) RETURNING id',
-    [name, active],
+    'INSERT INTO professionals (name, active, earns_commission) VALUES ($1, $2, $3) RETURNING id',
+    [name, active, earnsCommission],
   );
   return rows[0]!.id;
 }
@@ -121,9 +132,10 @@ export async function updateProfessional(
   p: Omit<ProfessionalPatch, 'serviceIds'>,
 ): Promise<boolean> {
   const { rows } = await db.query(
-    `UPDATE professionals SET name = COALESCE($2::text, name), active = COALESCE($3::boolean, active)
+    `UPDATE professionals SET name = COALESCE($2::text, name), active = COALESCE($3::boolean, active),
+        earns_commission = COALESCE($4::boolean, earns_commission)
       WHERE id = $1 RETURNING id`,
-    [id, p.name ?? null, p.active ?? null],
+    [id, p.name ?? null, p.active ?? null, p.earnsCommission ?? null],
   );
   return rows.length > 0;
 }

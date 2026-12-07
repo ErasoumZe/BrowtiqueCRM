@@ -109,6 +109,75 @@ describe('resumo do caixa', () => {
   });
 });
 
+describe('comissões', () => {
+  async function setup() {
+    const lamination = (
+      await call(app, 'POST', '/api/services', admin, {
+        name: 'Brow lamination',
+        durationMin: 60,
+        priceCents: 12000,
+        commissionPct: 40,
+      })
+    ).json();
+    const pros = (await call(app, 'GET', '/api/professionals', admin)).json();
+    const yara = pros.find((p: { name: string }) => p.name === 'Yara');
+    await call(app, 'PATCH', `/api/professionals/${yara.id}`, admin, {
+      serviceIds: [...yara.serviceIds, lamination.id],
+    });
+    const loren = (
+      await call(app, 'POST', '/api/professionals', admin, {
+        name: 'Loren',
+        serviceIds: [lamination.id],
+        earnsCommission: false,
+      })
+    ).json();
+    await call(app, 'PUT', `/api/professionals/${loren.id}/hours`, admin, [{ weekday: 2, start: '09:00', end: '18:00' }]);
+    const clientId = (await call(app, 'GET', '/api/clients', admin)).json().items[0].id;
+    const book = async (professionalId: string, serviceId: string, time: string) =>
+      (
+        await call(app, 'POST', '/api/appointments', admin, { clientId, professionalId, serviceId, date: DAY, time })
+      ).json().id as string;
+    return { lamination, yara, loren, book };
+  }
+
+  it('calcula por profissional com a % do serviço e ignora quem não recebe comissão', async () => {
+    const { lamination, yara, loren, book } = await setup();
+    const yaraLamination = await book(yara.id, lamination.id, '14:00');
+    const lorenLamination = await book(loren.id, lamination.id, '14:00');
+
+    await pay(julya, { appointmentId, amountCents: 6500, method: 'pix', date: DAY });
+    await pay(julya, { appointmentId: yaraLamination, amountCents: 12000, method: 'credito', date: DAY });
+    await pay(julya, { appointmentId: lorenLamination, amountCents: 12000, method: 'pix', date: DAY });
+    await pay(julya, { amountCents: 9000, method: 'pix', date: DAY, description: 'Sérum' });
+
+    const res = await call(app, 'GET', `/api/finance/commissions?from=${DAY}&to=${DAY}`, julya);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().totalCommissionCents).toBe(3250 + 4800);
+    expect(res.json().rows).toHaveLength(1);
+    expect(res.json().rows[0]).toMatchObject({
+      professional: { name: 'Yara' },
+      receivedCents: 18500,
+      commissionCents: 8050,
+    });
+    expect(res.json().rows[0].items.map((i: { service: string; pct: number }) => [i.service, i.pct])).toEqual([
+      ['Design', 50],
+      ['Brow lamination', 40],
+    ]);
+  });
+
+  it('mudar a % depois não altera o que já foi pago', async () => {
+    await pay(julya, { appointmentId, amountCents: 6500, method: 'pix', date: DAY });
+    const design = (await call(app, 'GET', '/api/services', admin)).json()[0];
+    await call(app, 'PATCH', `/api/services/${design.id}`, admin, { commissionPct: 30 });
+    const res = await call(app, 'GET', `/api/finance/commissions?from=${DAY}&to=${DAY}`, julya);
+    expect(res.json().rows[0].commissionCents).toBe(3250);
+  });
+
+  it('exige a tela Caixa', async () => {
+    expect((await call(app, 'GET', `/api/finance/commissions?from=${DAY}&to=${DAY}`, semCaixa)).statusCode).toBe(403);
+  });
+});
+
 describe('permissões e exclusão', () => {
   it('exige a tela Caixa', async () => {
     expect((await summary(semCaixa)).statusCode).toBe(403);

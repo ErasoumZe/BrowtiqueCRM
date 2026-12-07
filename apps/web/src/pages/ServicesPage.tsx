@@ -1,6 +1,6 @@
 import {
+  DEFAULT_COMMISSION_PCT,
   formatPrice,
-  parsePriceToCents,
   WEEKDAY_LABELS,
   type HoursView,
   type Professional,
@@ -11,7 +11,8 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiError, errorMessage } from '../api';
 import { useCatalog, type Catalog } from '../catalog';
 import { Select } from '../components/Modal';
-import { Alert, Button, Field, PageTitle, Segmented } from '../components/ui';
+import { Alert, Button, Field, PageTitle, Segmented, Switch } from '../components/ui';
+import { centsToMoney, maskMoney, moneyToCents } from '../masks';
 
 type Tab = 'servicos' | 'profissionais' | 'horarios';
 const TABS: { id: Tab; label: string }[] = [
@@ -66,22 +67,29 @@ function useSubmit(action: () => Promise<void>) {
 function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Promise<void> }) {
   const [name, setName] = useState(service?.name ?? '');
   const [duration, setDuration] = useState(String(service?.durationMin ?? 40));
-  const [price, setPrice] = useState(service ? (service.priceCents / 100).toFixed(2).replace('.', ',') : '');
+  const [price, setPrice] = useState(service ? centsToMoney(service.priceCents) : '');
+  const [share, setShare] = useState(String(service?.commissionPct ?? DEFAULT_COMMISSION_PCT));
   const [active, setActive] = useState(service?.active ?? true);
   const { busy, error, submit } = useSubmit(async () => {
-    const priceCents = parsePriceToCents(price || '0');
-    if (priceCents === null) throw new ApiError(400, 'validation', 'Preço inválido.');
-    const body = { name, durationMin: Number(duration), priceCents, active };
+    const body = {
+      name,
+      durationMin: Number(duration),
+      priceCents: moneyToCents(price),
+      commissionPct: Number(share),
+      active,
+    };
     if (service) await api(`/services/${service.id}`, { method: 'PATCH', body });
     else await api('/services', { method: 'POST', body });
     await onDone();
   });
+  const priceCents = moneyToCents(price);
+  const pro = Math.round((priceCents * Number(share || 0)) / 100);
 
   return (
-    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-rosa md:p-6">
-      <h2 className="mb-3 text-xl">{service ? `Editar ${service.name}` : 'Novo serviço'}</h2>
+    <form onSubmit={submit} className="card mb-6 p-5 md:p-6">
+      <h2 className="mb-4 text-xl font-semibold">{service ? `Editar ${service.name}` : 'Novo serviço'}</h2>
       {error && <Alert>{error}</Alert>}
-      <div className="grid gap-x-4 sm:grid-cols-3">
+      <div className="grid gap-x-4 sm:grid-cols-2">
         <Field label="Nome do serviço" required value={name} onChange={(e) => setName(e.target.value)} />
         <Field
           label="Duração (minutos)"
@@ -95,17 +103,31 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
         />
         <Field
           label="Preço (R$)"
-          inputMode="decimal"
-          placeholder="0,00"
+          inputMode="numeric"
+          placeholder="R$ 0,00"
           value={price}
-          onChange={(e) => setPrice(e.target.value)}
+          onChange={(e) => setPrice(maskMoney(e.target.value))}
+        />
+        <Field
+          label="Parte da profissional (%)"
+          type="number"
+          min={0}
+          max={100}
+          required
+          value={share}
+          onChange={(e) => setShare(e.target.value)}
+          hint={
+            priceCents > 0
+              ? `Profissional ${formatPrice(pro)} · studio ${formatPrice(priceCents - pro)}`
+              : 'O restante fica com o studio.'
+          }
         />
       </div>
       {service && (
-        <label className="mb-4 flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-          Serviço ativo (aparece na agenda)
-        </label>
+        <div className="mb-5 flex items-center justify-between gap-4 rounded-xl bg-fundo px-4 py-3">
+          <span className="text-sm">Serviço ativo (aparece na agenda)</span>
+          <Switch checked={active} label="Serviço ativo" onChange={() => setActive(!active)} />
+        </div>
       )}
       <Button type="submit" disabled={busy}>
         Salvar serviço
@@ -132,13 +154,13 @@ function ServicesTab({ catalog, reload }: TabProps) {
       {catalog.services.length === 0 ? (
         <p className="text-tinta/70">Nenhum serviço cadastrado ainda.</p>
       ) : (
-        <ul className="divide-y divide-linha card">
+        <ul className="list-card">
           {catalog.services.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div>
                 <p className={`font-medium ${s.active ? '' : 'text-tinta/40 line-through'}`}>{s.name}</p>
                 <p className="text-sm text-tinta/60">
-                  {s.durationMin} min · {formatPrice(s.priceCents)}
+                  {s.durationMin} min · {formatPrice(s.priceCents)} · {s.commissionPct}% para a profissional
                   {!s.active && ' · inativo'}
                 </p>
               </div>
@@ -165,8 +187,9 @@ function ProfessionalForm({
   const [name, setName] = useState(professional?.name ?? '');
   const [serviceIds, setServiceIds] = useState<string[]>(professional?.serviceIds ?? []);
   const [active, setActive] = useState(professional?.active ?? true);
+  const [earns, setEarns] = useState(professional?.earnsCommission ?? true);
   const { busy, error, submit } = useSubmit(async () => {
-    const body = { name, serviceIds, active };
+    const body = { name, serviceIds, active, earnsCommission: earns };
     if (professional) await api(`/professionals/${professional.id}`, { method: 'PATCH', body });
     else await api('/professionals', { method: 'POST', body });
     await onDone();
@@ -175,8 +198,8 @@ function ProfessionalForm({
     setServiceIds(serviceIds.includes(id) ? serviceIds.filter((s) => s !== id) : [...serviceIds, id]);
 
   return (
-    <form onSubmit={submit} className="mb-6 rounded-xl bg-white p-4 ring-1 ring-rosa md:p-6">
-      <h2 className="mb-3 text-xl">{professional ? `Editar ${professional.name}` : 'Nova profissional'}</h2>
+    <form onSubmit={submit} className="card mb-6 p-5 md:p-6">
+      <h2 className="mb-4 text-xl font-semibold">{professional ? `Editar ${professional.name}` : 'Nova profissional'}</h2>
       {error && <Alert>{error}</Alert>}
       <Field label="Nome" required value={name} onChange={(e) => setName(e.target.value)} />
       <fieldset className="mb-4">
@@ -204,12 +227,21 @@ function ProfessionalForm({
           </div>
         )}
       </fieldset>
-      {professional && (
-        <label className="mb-4 flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-          Aparece na agenda
-        </label>
-      )}
+      <div className="mb-5 list-card">
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <span>
+            <span className="block text-sm">Recebe repasse dos atendimentos</span>
+            <span className="block text-xs text-tinta/45">Desligue para a dona: o valor todo fica com o studio.</span>
+          </span>
+          <Switch checked={earns} label="Recebe repasse" onChange={() => setEarns(!earns)} />
+        </div>
+        {professional && (
+          <div className="flex items-center justify-between gap-4 px-4 py-3">
+            <span className="text-sm">Aparece na agenda</span>
+            <Switch checked={active} label="Aparece na agenda" onChange={() => setActive(!active)} />
+          </div>
+        )}
+      </div>
       <Button type="submit" disabled={busy}>
         Salvar profissional
       </Button>
@@ -241,7 +273,7 @@ function ProfessionalsTab({ catalog, reload }: TabProps) {
       {catalog.professionals.length === 0 ? (
         <p className="text-tinta/70">Nenhuma profissional cadastrada ainda.</p>
       ) : (
-        <ul className="divide-y divide-linha card">
+        <ul className="list-card">
           {catalog.professionals.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div>

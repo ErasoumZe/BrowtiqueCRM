@@ -89,6 +89,33 @@ export interface CashSummary {
   expenses: Expense[];
 }
 
+/** Comissão de um recebimento: valor × % gravada na hora do pagamento, arredondada ao centavo. */
+export const commissionOf = (amountCents: number, pct: number): number => Math.round((amountCents * pct) / 100);
+
+export interface CommissionItem {
+  paymentId: string;
+  date: string;
+  client: string;
+  service: string;
+  receivedCents: number;
+  pct: number;
+  commissionCents: number;
+}
+
+export interface CommissionRow {
+  professional: { id: string; name: string };
+  receivedCents: number;
+  commissionCents: number;
+  items: CommissionItem[];
+}
+
+export interface CommissionReport {
+  from: string;
+  to: string;
+  totalCommissionCents: number;
+  rows: CommissionRow[];
+}
+
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 /** "R$ 1.250,50" (com espaço comum, não o espaço rígido do Intl). */
 export const formatCents = (cents: number): string => brl.format(cents / 100).replace(/ /g, ' ');
