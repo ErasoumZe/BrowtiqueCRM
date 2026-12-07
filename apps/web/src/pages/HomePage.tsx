@@ -12,7 +12,8 @@ const DESCRIPTIONS: Record<string, string> = {
   '/clientes': 'Cadastro, busca e histórico',
   '/ficha-clinica': 'Anamnese, fotos e autorizações',
   '/servicos': 'Serviços, equipe e expediente',
-  '/caixa': 'Entradas, saídas e saldo',
+  '/caixa': 'Entradas, saídas e repasses',
+  '/estoque': 'Cosméticos e vendas',
   '/usuarias': 'Quem acessa o sistema',
   '/permissoes': 'O que cada pessoa vê',
 };

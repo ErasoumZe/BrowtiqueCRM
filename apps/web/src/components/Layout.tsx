@@ -5,6 +5,7 @@ import {
   Ellipsis,
   House,
   LogOut,
+  Package,
   ShieldCheck,
   UserCog,
   Users,
@@ -25,6 +26,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
   '/ficha-clinica': ClipboardList,
   '/servicos': Clock,
   '/caixa': Wallet,
+  '/estoque': Package,
   '/usuarias': UserCog,
   '/permissoes': ShieldCheck,
 };

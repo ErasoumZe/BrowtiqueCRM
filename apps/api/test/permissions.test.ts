@@ -46,7 +46,7 @@ describe('GET /api/permissions', () => {
         name: 'Loren',
         role: 'admin',
         active: true,
-        screens: ['agenda', 'clientes', 'ficha_clinica', 'servicos_horarios', 'financeiro'],
+        screens: ['agenda', 'clientes', 'ficha_clinica', 'servicos_horarios', 'financeiro', 'estoque'],
       },
     ]);
   });

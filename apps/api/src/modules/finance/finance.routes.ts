@@ -1,9 +1,9 @@
-import { expenseInputSchema, paymentInputSchema } from '@browtique/shared';
+import { expenseInputSchema, paymentInputSchema, payoutInputSchema } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { requireAdmin, requireScreen } from '../auth/guards';
-import { cashSummary, commissionReport, recordExpense, recordPayment, removeEntry } from './finance.service';
+import { cashSummary, commissionReport, payOut, recordExpense, recordPayment, removeEntry } from './finance.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.');
 const rangeQuery = z.object({ from: date, to: date });
@@ -20,6 +20,11 @@ export function registerFinanceRoutes(app: FastifyInstance, { db }: Ctx): void {
     requireScreen(req, 'financeiro');
     const { from, to } = rangeQuery.parse(req.query);
     return commissionReport(db, from, to);
+  });
+
+  app.post('/api/finance/payouts', async (req, reply) => {
+    const admin = requireAdmin(req);
+    return reply.status(201).send(await payOut(db, admin.id, payoutInputSchema.parse(req.body)));
   });
 
   app.post('/api/finance/payments', async (req, reply) => {

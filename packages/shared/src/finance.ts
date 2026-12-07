@@ -106,8 +106,20 @@ export interface CommissionRow {
   professional: { id: string; name: string };
   receivedCents: number;
   commissionCents: number;
+  /** Quanto já foi lançado como repasse (despesa) para este período. */
+  settledCents: number;
   items: CommissionItem[];
 }
+
+/** Acerto: lança como despesa o que falta repassar à profissional no período. */
+export const payoutInputSchema = z.object({
+  professionalId: z.uuid('Profissional inválida.'),
+  from: dateField,
+  to: dateField,
+  method: methodField,
+  date: dateField,
+});
+export type PayoutInput = z.infer<typeof payoutInputSchema>;
 
 export interface CommissionReport {
   from: string;

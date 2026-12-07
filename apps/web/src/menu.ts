@@ -11,6 +11,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   ficha_clinica: '/ficha-clinica',
   servicos_horarios: '/servicos',
   financeiro: '/caixa',
+  estoque: '/estoque',
 };
 
 export function buildMenu(me: Me): MenuItem[] {

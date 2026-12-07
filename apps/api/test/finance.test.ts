@@ -178,6 +178,63 @@ describe('comissões', () => {
   });
 });
 
+describe('acerto do mês', () => {
+  const FROM = '2026-12-01';
+  const TO = '2026-12-31';
+  const report = () => call(app, 'GET', `/api/finance/commissions?from=${FROM}&to=${TO}`, julya);
+
+  it('lança o repasse como despesa, não deixa lançar duas vezes e lança só a diferença depois', async () => {
+    await pay(julya, { appointmentId, amountCents: 4000, method: 'pix', date: DAY });
+    const yaraId = (await report()).json().rows[0].professional.id;
+    const payout = (body: Record<string, unknown> = {}) =>
+      call(app, 'POST', '/api/finance/payouts', admin, {
+        professionalId: yaraId,
+        from: FROM,
+        to: TO,
+        method: 'pix',
+        date: '2026-12-31',
+        ...body,
+      });
+
+    const first = await payout();
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({ category: 'pessoal', amountCents: 2000, description: 'Repasse Yara · 01/12 a 31/12' });
+    expect((await report()).json().rows[0]).toMatchObject({ commissionCents: 2000, settledCents: 2000 });
+
+    const again = await payout();
+    expect(again.statusCode).toBe(400);
+    expect(again.json().message).toBe('Nada a repassar para Yara neste período.');
+
+    // Pagamento depois do acerto: lança só a diferença.
+    await pay(julya, { appointmentId, amountCents: 2500, method: 'dinheiro', date: DAY });
+    expect((await payout()).json().amountCents).toBe(1250);
+
+    const caixa = (await summary(julya, FROM, TO)).json();
+    expect(caixa.expenseCents).toBe(3250);
+  });
+
+  it('apagar a despesa do repasse desfaz o acerto', async () => {
+    await pay(julya, { appointmentId, amountCents: 6500, method: 'pix', date: DAY });
+    const yaraId = (await report()).json().rows[0].professional.id;
+    const expense = (
+      await call(app, 'POST', '/api/finance/payouts', admin, { professionalId: yaraId, from: FROM, to: TO, method: 'pix', date: TO })
+    ).json();
+    await call(app, 'DELETE', `/api/finance/expenses/${expense.id}`, admin);
+    expect((await report()).json().rows[0].settledCents).toBe(0);
+  });
+
+  it('só a admin faz o acerto', async () => {
+    const res = await call(app, 'POST', '/api/finance/payouts', julya, {
+      professionalId: '3f1c2a4e-8b6d-4c2a-9f1e-2b3c4d5e6f70',
+      from: FROM,
+      to: TO,
+      method: 'pix',
+      date: TO,
+    });
+    expect(res.statusCode).toBe(403);
+  });
+});
+
 describe('permissões e exclusão', () => {
   it('exige a tela Caixa', async () => {
     expect((await summary(semCaixa)).statusCode).toBe(403);

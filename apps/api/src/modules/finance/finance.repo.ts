@@ -171,6 +171,27 @@ export async function listCommissionPayments(db: Db, from: string, to: string) {
   return rows;
 }
 
+/** Quanto já foi lançado como repasse, por profissional, para exatamente este período. */
+export async function settledByProfessional(db: Db, from: string, to: string): Promise<Map<string, number>> {
+  const { rows } = await db.query<{ professional_id: string; total: number }>(
+    `SELECT professional_id, sum(amount_cents)::int AS total FROM payouts
+      WHERE period_from = $1::date AND period_to = $2::date GROUP BY professional_id`,
+    [from, to],
+  );
+  return new Map(rows.map((r) => [r.professional_id, r.total]));
+}
+
+export async function insertPayout(
+  db: Db,
+  data: { professionalId: string; from: string; to: string; amountCents: number; expenseId: string; createdBy: string },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO payouts (professional_id, period_from, period_to, amount_cents, expense_id, created_by)
+     VALUES ($1, $2::date, $3::date, $4, $5, $6)`,
+    [data.professionalId, data.from, data.to, data.amountCents, data.expenseId, data.createdBy],
+  );
+}
+
 export async function deleteRow(db: Db, table: 'payments' | 'expenses', id: string) {
   const { rows } = await db.query<{ amount_cents: number; description: string }>(
     `DELETE FROM ${table} WHERE id = $1 RETURNING amount_cents, description`,

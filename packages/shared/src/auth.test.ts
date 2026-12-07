@@ -14,7 +14,7 @@ describe('screens', () => {
   });
   it('reconhece telas válidas', () => {
     expect(isScreen('agenda')).toBe(true);
-    expect(isScreen('estoque')).toBe(false);
+    expect(isScreen('tela_que_nao_existe')).toBe(false);
   });
 });
 
@@ -55,7 +55,7 @@ describe('setPermissionSchema', () => {
   it('recusa tela desconhecida', () => {
     const r = setPermissionSchema.safeParse({
       userId: '3f1c2a4e-8b6d-4c2a-9f1e-2b3c4d5e6f70',
-      screen: 'estoque',
+      screen: 'tela_que_nao_existe',
       enabled: true,
     });
     expect(r.success).toBe(false);

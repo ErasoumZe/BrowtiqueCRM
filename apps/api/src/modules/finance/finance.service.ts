@@ -9,19 +9,23 @@ import {
   type Payment,
   type PaymentInput,
   type PaymentMethod,
+  type PayoutInput,
 } from '@browtique/shared';
 import type { Db } from '../../db/db';
 import { AppError, notFound } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
+import { findProfessional } from '../catalog/catalog.repo';
 import { findAppointment } from '../schedule/schedule.repo';
 import {
   commissionContext,
   deleteRow,
   insertExpense,
   insertPayment,
+  insertPayout,
   listCommissionPayments,
   listExpenses,
   listPayments,
+  settledByProfessional,
 } from './finance.repo';
 
 export const MAX_SUMMARY_DAYS = 92;
@@ -95,11 +99,18 @@ function assertPeriod(from: string, to: string) {
 
 export async function commissionReport(db: Db, from: string, to: string): Promise<CommissionReport> {
   assertPeriod(from, to);
+  const settled = await settledByProfessional(db, from, to);
   const rows = new Map<string, CommissionRow>();
   for (const p of await listCommissionPayments(db, from, to)) {
     let row = rows.get(p.professional_id);
     if (!row) {
-      row = { professional: { id: p.professional_id, name: p.professional_name }, receivedCents: 0, commissionCents: 0, items: [] };
+      row = {
+        professional: { id: p.professional_id, name: p.professional_name },
+        receivedCents: 0,
+        commissionCents: 0,
+        settledCents: settled.get(p.professional_id) ?? 0,
+        items: [],
+      };
       rows.set(p.professional_id, row);
     }
     const commissionCents = commissionOf(p.amount_cents, p.commission_pct);
@@ -117,6 +128,44 @@ export async function commissionReport(db: Db, from: string, to: string): Promis
   }
   const list = [...rows.values()];
   return { from, to, totalCommissionCents: list.reduce((s, r) => s + r.commissionCents, 0), rows: list };
+}
+
+const ddmm = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+
+/** Lança como despesa (pessoal) o que falta repassar à profissional no período. */
+export async function payOut(db: Db, actorId: string, input: PayoutInput): Promise<Expense> {
+  return db.transaction(async (tx) => {
+    const report = await commissionReport(tx, input.from, input.to);
+    const row = report.rows.find((r) => r.professional.id === input.professionalId);
+    const due = row ? row.commissionCents - row.settledCents : 0;
+    if (!row || due <= 0) {
+      const name = row?.professional.name ?? (await findProfessional(tx, input.professionalId))?.name ?? 'a profissional';
+      throw new AppError(400, 'nothing_due', `Nada a repassar para ${name} neste período.`);
+    }
+    const expense = await insertExpense(tx, {
+      date: input.date,
+      amountCents: due,
+      method: input.method,
+      category: 'pessoal',
+      description: `Repasse ${row.professional.name} · ${ddmm(input.from)} a ${ddmm(input.to)}`,
+      createdBy: actorId,
+    });
+    await insertPayout(tx, {
+      professionalId: input.professionalId,
+      from: input.from,
+      to: input.to,
+      amountCents: due,
+      expenseId: expense.id,
+      createdBy: actorId,
+    });
+    await writeAudit(tx, {
+      actorUserId: actorId,
+      action: 'finance.payout_created',
+      target: input.professionalId,
+      details: { amountCents: due, from: input.from, to: input.to },
+    });
+    return expense;
+  });
 }
 
 export async function cashSummary(db: Db, from: string, to: string): Promise<CashSummary> {

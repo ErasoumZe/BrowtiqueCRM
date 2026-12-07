@@ -1,0 +1,118 @@
+import type {
+  Payment,
+  Product,
+  ProductInput,
+  ProductPatch,
+  SaleInput,
+  StockMoveInput,
+} from '@browtique/shared';
+import type { Db } from '../../db/db';
+import { AppError, notFound } from '../../http/errors';
+import { writeAudit } from '../audit/audit.repo';
+import { insertPayment } from '../finance/finance.repo';
+import {
+  findProduct,
+  insertMovement,
+  insertProduct,
+  lockProduct,
+  nameTaken,
+  updateProduct,
+} from './inventory.repo';
+
+const productNotFound = () => new AppError(404, 'not_found', 'Produto não encontrado.');
+
+export async function createProduct(db: Db, actorId: string, input: ProductInput): Promise<Product> {
+  return db.transaction(async (tx) => {
+    if (await nameTaken(tx, input.name, null)) {
+      throw new AppError(409, 'name_taken', 'Já existe um produto com este nome.');
+    }
+    const id = await insertProduct(tx, {
+      name: input.name,
+      priceCents: input.priceCents,
+      minStock: input.minStock ?? 2,
+    });
+    if (input.initialStock) {
+      await insertMovement(tx, { productId: id, quantity: input.initialStock, kind: 'entrada', note: 'Estoque inicial', createdBy: actorId });
+    }
+    await writeAudit(tx, { actorUserId: actorId, action: 'product.created', target: id });
+    return (await findProduct(tx, id))!;
+  });
+}
+
+export async function editProduct(db: Db, actorId: string, id: string, patch: ProductPatch): Promise<Product> {
+  return db.transaction(async (tx) => {
+    if (patch.name && (await nameTaken(tx, patch.name, id))) {
+      throw new AppError(409, 'name_taken', 'Já existe um produto com este nome.');
+    }
+    if (!(await updateProduct(tx, id, patch))) throw productNotFound();
+    await writeAudit(tx, { actorUserId: actorId, action: 'product.updated', target: id, details: patch });
+    return (await findProduct(tx, id))!;
+  });
+}
+
+export async function moveStock(db: Db, actorId: string, id: string, input: StockMoveInput): Promise<Product> {
+  return db.transaction(async (tx) => {
+    await lockProduct(tx, id);
+    const product = await findProduct(tx, id);
+    if (!product) throw productNotFound();
+    if (product.stock + input.quantity < 0) {
+      throw new AppError(409, 'negative_stock', 'O estoque não pode ficar negativo.');
+    }
+    await insertMovement(tx, { productId: id, quantity: input.quantity, kind: input.kind, note: input.note, createdBy: actorId });
+    await writeAudit(tx, {
+      actorUserId: actorId,
+      action: 'product.stock_moved',
+      target: id,
+      details: { kind: input.kind, quantity: input.quantity },
+    });
+    return (await findProduct(tx, id))!;
+  });
+}
+
+/** Venda de produtos: confere e baixa o estoque e lança o recebimento no caixa, tudo junto. */
+export async function sellProducts(db: Db, actorId: string, input: SaleInput): Promise<Payment> {
+  return db.transaction(async (tx) => {
+    const lines: { product: Product; quantity: number }[] = [];
+    for (const item of input.items) {
+      await lockProduct(tx, item.productId);
+      const product = await findProduct(tx, item.productId);
+      if (!product) throw productNotFound();
+      if (!product.active) throw new AppError(400, 'validation', `O produto ${product.name} está desativado.`);
+      if (product.stock < item.quantity) {
+        throw new AppError(409, 'insufficient_stock', `Estoque insuficiente de ${product.name} (restam ${product.stock}).`);
+      }
+      lines.push({ product, quantity: item.quantity });
+    }
+    if (input.clientId) {
+      const { rows } = await tx.query('SELECT 1 FROM clients WHERE id = $1', [input.clientId]);
+      if (rows.length === 0) throw notFound('Cliente');
+    }
+    const payment = await insertPayment(tx, {
+      date: input.date,
+      amountCents: lines.reduce((sum, l) => sum + l.product.priceCents * l.quantity, 0),
+      method: input.method,
+      description: `Venda: ${lines.map((l) => `${l.product.name} ×${l.quantity}`).join(', ')}`,
+      clientId: input.clientId ?? null,
+      appointmentId: null,
+      professionalId: null,
+      commissionPct: null,
+      createdBy: actorId,
+    });
+    for (const l of lines) {
+      await insertMovement(tx, {
+        productId: l.product.id,
+        quantity: -l.quantity,
+        kind: 'venda',
+        paymentId: payment.id,
+        createdBy: actorId,
+      });
+    }
+    await writeAudit(tx, {
+      actorUserId: actorId,
+      action: 'product.sold',
+      target: payment.id,
+      details: { items: input.items, amountCents: payment.amountCents },
+    });
+    return payment;
+  });
+}

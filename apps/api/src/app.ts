@@ -14,6 +14,7 @@ import { registerCatalogRoutes } from './modules/catalog/catalog.routes';
 import { registerClinicalRoutes } from './modules/clinical/clinical.routes';
 import { registerClientRoutes } from './modules/clients/clients.routes';
 import { registerFinanceRoutes } from './modules/finance/finance.routes';
+import { registerInventoryRoutes } from './modules/inventory/inventory.routes';
 import { registerPermissionRoutes } from './modules/permissions/permissions.routes';
 import { registerScheduleRoutes } from './modules/schedule/schedule.routes';
 import { registerUserRoutes } from './modules/users/users.routes';
@@ -51,6 +52,7 @@ export async function buildApp({
   registerScheduleRoutes(app, ctx);
   registerClinicalRoutes(app, ctx);
   registerFinanceRoutes(app, ctx);
+  registerInventoryRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;
