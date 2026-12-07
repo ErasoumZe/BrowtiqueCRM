@@ -1,0 +1,241 @@
+import { z } from 'zod';
+import { clientInputSchema } from './clients';
+
+export const TIME_ZONE = 'America/Sao_Paulo';
+
+export const WEEKDAY_LABELS = [
+  'Domingo',
+  'Segunda',
+  'Terça',
+  'Quarta',
+  'Quinta',
+  'Sexta',
+  'Sábado',
+] as const;
+
+const partsFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+function localParts(ms: number) {
+  const p: Record<string, string> = {};
+  for (const part of partsFormat.formatToParts(new Date(ms))) p[part.type] = part.value;
+  return p as Record<'year' | 'month' | 'day' | 'hour' | 'minute' | 'second', string>;
+}
+
+/** O horário de parede de São Paulo naquele instante, lido como se fosse UTC. */
+function localAsUtc(ms: number): number {
+  const p = localParts(ms);
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+}
+
+export function weekdayOf(date: string): number {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay();
+}
+
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10);
+}
+
+export const toMinutes = (time: string): number => {
+  const [h, m] = time.split(':').map(Number);
+  return h! * 60 + m!;
+};
+
+export const fromMinutes = (minutes: number): string =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/** Data e hora de São Paulo → instante UTC. Não supõe offset fixo. */
+export function spToUtc(date: string, time: string): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  const [h, mi] = time.split(':').map(Number);
+  const guess = Date.UTC(y!, m! - 1, d!, h!, mi!);
+  let utc = guess - (localAsUtc(guess) - guess);
+  const recheck = localAsUtc(utc) - utc;
+  if (guess - recheck !== utc) utc = guess - recheck;
+  return new Date(utc);
+}
+
+export function utcToSp(input: Date | string): { date: string; time: string; weekday: number } {
+  const p = localParts(new Date(input).getTime());
+  const date = `${p.year}-${p.month}-${p.day}`;
+  return { date, time: `${p.hour}:${p.minute}`, weekday: weekdayOf(date) };
+}
+
+/** Hoje em São Paulo, no formato YYYY-MM-DD. */
+export const todaySp = (): string => utcToSp(new Date()).date;
+
+export function parsePriceToCents(raw: string): number | null {
+  let s = raw.replace(/R\$/gi, '').replace(/\s/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  return Math.round(Number(s) * 100);
+}
+
+const priceFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+export const formatPrice = (cents: number): string => priceFormat.format(cents / 100);
+
+const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.');
+const timeField = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora inválida.');
+const endAfterStart = { message: 'O fim precisa ser depois do início.', path: ['end'] };
+const notEmpty = (v: object) => Object.values(v).some((x) => x !== undefined);
+
+const durationMin = z
+  .number()
+  .int()
+  .min(5, 'Duração entre 5 e 600 minutos.')
+  .max(600, 'Duração entre 5 e 600 minutos.');
+const priceCents = z.number().int().min(0, 'Preço inválido.');
+const serviceName = z.string().trim().min(2, 'Informe o nome do serviço.').max(80);
+
+export const serviceSchema = z.object({
+  name: serviceName,
+  durationMin,
+  priceCents,
+  active: z.boolean().optional(),
+});
+export type ServiceInput = z.infer<typeof serviceSchema>;
+
+export const servicePatchSchema = z
+  .object({
+    name: serviceName.optional(),
+    durationMin: durationMin.optional(),
+    priceCents: priceCents.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine(notEmpty, 'Nada para alterar.');
+export type ServicePatch = z.infer<typeof servicePatchSchema>;
+
+const professionalName = z.string().trim().min(2, 'Informe o nome.').max(80);
+const serviceIds = z.array(z.uuid('Serviço inválido.')).max(100);
+
+export const professionalSchema = z.object({
+  name: professionalName,
+  serviceIds,
+  active: z.boolean().optional(),
+});
+export type ProfessionalInput = z.infer<typeof professionalSchema>;
+
+export const professionalPatchSchema = z
+  .object({
+    name: professionalName.optional(),
+    serviceIds: serviceIds.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine(notEmpty, 'Nada para alterar.');
+export type ProfessionalPatch = z.infer<typeof professionalPatchSchema>;
+
+export const weeklyHoursSchema = z
+  .array(
+    z
+      .object({ weekday: z.number().int().min(0).max(6), start: timeField, end: timeField })
+      .refine((v) => toMinutes(v.end) > toMinutes(v.start), endAfterStart),
+  )
+  .max(7)
+  .refine(
+    (rows) => new Set(rows.map((r) => r.weekday)).size === rows.length,
+    'Cada dia aparece uma vez só.',
+  );
+export type WeeklyHours = z.infer<typeof weeklyHoursSchema>[number];
+
+export const blockSchema = z
+  .object({
+    professionalId: z.uuid('Profissional inválida.'),
+    date: dateField,
+    start: timeField,
+    end: timeField,
+    reason: z.string().trim().max(120).default(''),
+  })
+  .refine((v) => toMinutes(v.end) > toMinutes(v.start), endAfterStart);
+export type BlockInput = z.infer<typeof blockSchema>;
+
+export const APPOINTMENT_STATUSES = [
+  'agendado',
+  'confirmado',
+  'atendido',
+  'faltou',
+  'cancelado',
+] as const;
+export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
+
+export const STATUS_LABELS: Record<AppointmentStatus, string> = {
+  agendado: 'Agendado',
+  confirmado: 'Confirmado',
+  atendido: 'Atendido',
+  faltou: 'Faltou',
+  cancelado: 'Cancelado',
+};
+
+export const appointmentCreateSchema = z
+  .object({
+    clientId: z.uuid('Cliente inválida.').optional(),
+    newClient: clientInputSchema.pick({ name: true, phone: true }).optional(),
+    professionalId: z.uuid('Escolha a profissional.'),
+    serviceId: z.uuid('Escolha o serviço.'),
+    date: dateField,
+    time: timeField,
+    endTime: timeField.optional(),
+  })
+  .refine((v) => Boolean(v.clientId || v.newClient), 'Escolha a cliente.');
+export type AppointmentCreate = z.infer<typeof appointmentCreateSchema>;
+
+export const appointmentPatchSchema = z
+  .object({
+    professionalId: z.uuid('Escolha a profissional.').optional(),
+    serviceId: z.uuid('Escolha o serviço.').optional(),
+    date: dateField.optional(),
+    time: timeField.optional(),
+    endTime: timeField.optional(),
+    status: z.enum(APPOINTMENT_STATUSES).optional(),
+  })
+  .refine(notEmpty, 'Nada para alterar.');
+export type AppointmentPatch = z.infer<typeof appointmentPatchSchema>;
+
+export interface Service {
+  id: string;
+  name: string;
+  durationMin: number;
+  priceCents: number;
+  active: boolean;
+}
+
+export interface Professional {
+  id: string;
+  name: string;
+  active: boolean;
+  serviceIds: string[];
+}
+
+export interface HoursView {
+  studio: WeeklyHours[];
+  professionals: Record<string, WeeklyHours[]>;
+}
+
+export interface Block {
+  id: string;
+  professionalId: string;
+  date: string;
+  start: string;
+  end: string;
+  reason: string;
+}
+
+export interface Appointment {
+  id: string;
+  client: { id: string; name: string; phone: string };
+  professional: { id: string; name: string };
+  service: { id: string; name: string };
+  date: string;
+  start: string;
+  end: string;
+  status: AppointmentStatus;
+}
