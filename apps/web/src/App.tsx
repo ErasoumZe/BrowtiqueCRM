@@ -11,7 +11,7 @@ import { UsersPage } from './pages/UsersPage';
 
 function AdminOnly({ children }: { children: ReactNode }) {
   const { me } = useAuth();
-  if (me?.role !== 'admin') return <p className="text-stone-600">Você não tem acesso a esta tela.</p>;
+  if (me?.role !== 'admin') return <p className="text-preto/70">Você não tem acesso a esta tela.</p>;
   return <>{children}</>;
 }
 

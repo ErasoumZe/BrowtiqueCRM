@@ -2,16 +2,16 @@ import type { Role, UserSummary } from '@browtique/shared';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
-import { Alert, Button, Field } from '../components/ui';
+import { Alert, Button, Field, PageTitle } from '../components/ui';
 
 function InviteBox({ url, onClose }: { url: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="mb-6 rounded-xl bg-white p-4 ring-1 ring-cacau">
+    <div className="mb-6 rounded-xl bg-white p-4 ring-1 ring-dourado">
       <p className="text-sm font-medium">
         Envie este link para a pessoa criar a senha. Ele vale por 72 horas.
       </p>
-      <p data-testid="invite-url" className="mt-2 break-all rounded bg-creme p-2 font-mono text-xs">
+      <p data-testid="invite-url" className="mt-2 break-all rounded bg-offwhite p-2 font-mono text-xs">
         {url}
       </p>
       <div className="mt-3 flex gap-2">
@@ -88,11 +88,11 @@ export function UsersPage() {
 
   return (
     <section className="max-w-4xl">
-      <h1 className="mb-6 font-serif text-3xl text-cacau-escuro">Usuárias</h1>
+      <PageTitle>Usuárias</PageTitle>
       {error && <Alert>{error}</Alert>}
       {inviteUrl && <InviteBox url={inviteUrl} onClose={() => setInviteUrl(null)} />}
 
-      <form onSubmit={onCreate} className="mb-8 rounded-xl bg-white p-4 ring-1 ring-areia">
+      <form onSubmit={onCreate} className="mb-8 rounded-xl bg-white p-4 ring-1 ring-linha">
         <h2 className="mb-3 font-medium">Nova usuária</h2>
         <div className="grid gap-x-4 sm:grid-cols-3">
           <Field label="Nome" required value={name} onChange={(e) => setName(e.target.value)} />
@@ -104,11 +104,11 @@ export function UsersPage() {
             onChange={(e) => setEmail(e.target.value)}
           />
           <label className="mb-4 block text-sm">
-            <span className="mb-1 block font-medium text-stone-700">Perfil</span>
+            <span className="mb-1 block font-medium text-preto/80">Perfil</span>
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as Role)}
-              className="w-full rounded-lg border border-areia bg-white px-3 py-2"
+              className="w-full rounded-lg border border-linha bg-white px-3 py-2 outline-none focus:border-dourado focus:ring-2 focus:ring-dourado/30"
             >
               <option value="user">Usuária</option>
               <option value="admin">Admin</option>
@@ -120,14 +120,14 @@ export function UsersPage() {
         </Button>
       </form>
 
-      <ul className="divide-y divide-areia rounded-xl bg-white ring-1 ring-areia">
+      <ul className="divide-y divide-linha rounded-xl bg-white ring-1 ring-linha">
         {users.map((u) => (
           <li key={u.id} className="flex flex-wrap items-center gap-3 p-4">
             <div className="min-w-48 flex-1">
-              <p className={`font-medium ${u.active ? '' : 'text-stone-400 line-through'}`}>
+              <p className={`font-medium ${u.active ? '' : 'text-preto/40 line-through'}`}>
                 {u.name}
               </p>
-              <p className="text-sm text-stone-500">
+              <p className="text-sm text-preto/60">
                 {u.email} · {u.role === 'admin' ? 'Admin' : 'Usuária'}
                 {!u.hasPassword && ' · aguardando criar senha'}
                 {!u.active && ' · desativada'}

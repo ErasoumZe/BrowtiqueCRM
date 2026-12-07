@@ -1,5 +1,6 @@
 import type { Screen } from '@browtique/shared';
 import { useAuth } from '../auth';
+import { PageTitle } from '../components/ui';
 
 export function ComingSoonPage({
   screen,
@@ -12,12 +13,12 @@ export function ComingSoonPage({
 }) {
   const { me } = useAuth();
   if (!me?.screens.includes(screen)) {
-    return <p className="text-stone-600">Você não tem acesso a esta tela.</p>;
+    return <p className="text-preto/70">Você não tem acesso a esta tela.</p>;
   }
   return (
     <section>
-      <h1 className="font-serif text-3xl text-cacau-escuro">{title}</h1>
-      <p className="mt-4 text-stone-600">Esta tela chega na etapa {etapa}.</p>
+      <PageTitle>{title}</PageTitle>
+      <p className="text-preto/70">Esta tela chega na etapa {etapa}.</p>
     </section>
   );
 }

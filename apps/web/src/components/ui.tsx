@@ -1,11 +1,27 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
 
+export function Wordmark({ className = '' }: { className?: string }) {
+  return (
+    <p className={`font-serif text-2xl font-semibold tracking-wide ${className}`}>Browtique</p>
+  );
+}
+
+export function PageTitle({ children }: { children: ReactNode }) {
+  return (
+    <div className="mb-6">
+      <h1 className="text-4xl font-semibold text-preto">{children}</h1>
+      <span className="mt-2 block h-px w-12 bg-dourado" />
+    </div>
+  );
+}
+
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-sm ring-1 ring-areia">
-        <p className="font-serif text-2xl text-cacau">Browtique</p>
-        <h1 className="mt-1 mb-6 text-lg font-medium">{title}</h1>
+    <main className="flex min-h-dvh items-center justify-center bg-preto p-4">
+      <div className="w-full max-w-sm rounded-2xl bg-offwhite p-8 shadow-xl ring-1 ring-dourado/40">
+        <Wordmark className="text-center text-3xl text-bordo" />
+        <span className="mx-auto mt-2 block h-px w-12 bg-dourado" />
+        <h1 className="mt-4 mb-6 text-center text-xl text-preto">{title}</h1>
         {children}
       </div>
     </main>
@@ -18,9 +34,9 @@ export function Field({
 }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="mb-4 block text-sm">
-      <span className="mb-1 block font-medium text-stone-700">{label}</span>
+      <span className="mb-1 block font-medium text-preto/80">{label}</span>
       <input
-        className="w-full rounded-lg border border-areia bg-white px-3 py-2 outline-none focus:border-cacau focus:ring-2 focus:ring-cacau/20"
+        className="w-full rounded-lg border border-linha bg-white px-3 py-2 outline-none focus:border-dourado focus:ring-2 focus:ring-dourado/30"
         {...props}
       />
     </label>
@@ -34,11 +50,11 @@ export function Button({
 }: { variant?: 'primary' | 'ghost' } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const styles =
     variant === 'primary'
-      ? 'bg-cacau text-white hover:bg-cacau-escuro'
-      : 'text-cacau ring-1 ring-areia hover:bg-areia/50';
+      ? 'bg-bordo text-offwhite hover:bg-bordo-escuro'
+      : 'text-bordo ring-1 ring-linha hover:bg-linha/50 hover:ring-dourado';
   return (
     <button
-      className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${styles} ${className}`}
+      className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dourado disabled:opacity-50 ${styles} ${className}`}
       {...props}
     />
   );
@@ -46,7 +62,7 @@ export function Button({
 
 export function Alert({ children }: { children: ReactNode }) {
   return (
-    <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+    <p role="alert" className="mb-4 rounded-lg bg-bordo/10 px-3 py-2 text-sm text-bordo-escuro">
       {children}
     </p>
   );

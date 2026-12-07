@@ -1,7 +1,7 @@
 import type { PermissionsView, Screen } from '@browtique/shared';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../api';
-import { Alert } from '../components/ui';
+import { Alert, PageTitle } from '../components/ui';
 
 function Switch({
   checked,
@@ -23,7 +23,7 @@ function Switch({
       disabled={disabled}
       onClick={onChange}
       className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-50 ${
-        checked ? 'bg-cacau' : 'bg-stone-300'
+        checked ? 'bg-bordo ring-1 ring-dourado' : 'bg-linha'
       }`}
     >
       <span
@@ -64,26 +64,26 @@ export function PermissionsPage() {
     }
   }
 
-  if (!view) return error ? <Alert>{error}</Alert> : <p className="text-stone-500">Carregando…</p>;
+  if (!view) return error ? <Alert>{error}</Alert> : <p className="text-preto/60">Carregando…</p>;
 
   const users = view.users.filter((u) => u.role === 'user' && u.active);
   const admins = view.users.filter((u) => u.role === 'admin' && u.active);
 
   return (
     <section>
-      <h1 className="mb-2 font-serif text-3xl text-cacau-escuro">Permissões</h1>
-      <p className="mb-6 text-sm text-stone-600">
+      <PageTitle>Permissões</PageTitle>
+      <p className="mb-6 text-sm text-preto/70">
         Ligue as telas que cada pessoa pode ver. Administradoras ({admins.map((a) => a.name).join(', ')})
         veem tudo.
       </p>
       {error && <Alert>{error}</Alert>}
       {users.length === 0 ? (
-        <p className="text-stone-600">Nenhuma usuária ativa além das administradoras.</p>
+        <p className="text-preto/70">Nenhuma usuária ativa além das administradoras.</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-areia">
+        <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-linha">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-areia">
+              <tr className="border-b border-linha bg-preto text-offwhite">
                 <th className="p-4 text-left font-medium">Tela</th>
                 {users.map((u) => (
                   <th key={u.id} className="p-4 text-center font-medium">
@@ -94,7 +94,7 @@ export function PermissionsPage() {
             </thead>
             <tbody>
               {view.screens.map((screen) => (
-                <tr key={screen.id} className="border-b border-areia last:border-0">
+                <tr key={screen.id} className="border-b border-linha last:border-0">
                   <td className="p-4">{screen.label}</td>
                   {users.map((u) => {
                     const on = u.screens.includes(screen.id);

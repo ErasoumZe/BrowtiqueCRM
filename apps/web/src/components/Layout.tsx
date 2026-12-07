@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
 import { buildMenu } from '../menu';
+import { Wordmark } from './ui';
 
 export function Layout() {
   const { me, loading, refresh, logout } = useAuth();
@@ -12,25 +13,27 @@ export function Layout() {
     void refresh();
   }, [location.pathname, refresh]);
 
-  if (loading) return <p className="p-8 text-stone-500">Carregando…</p>;
+  if (loading) return <p className="p-8 text-preto/60">Carregando…</p>;
   if (!me) return <Navigate to="/login" replace />;
 
   return (
     <div className="min-h-dvh md:flex">
-      <nav className="border-b border-areia bg-white md:min-h-dvh md:w-56 md:border-r md:border-b-0">
-        <div className="flex items-center justify-between p-4 md:block">
-          <p className="font-serif text-xl text-cacau">Browtique</p>
-          <p className="text-xs text-stone-500 md:mt-1">{me.name}</p>
+      <nav className="bg-preto text-offwhite md:min-h-dvh md:w-60">
+        <div className="flex items-center justify-between p-4 md:block md:p-6">
+          <Wordmark className="text-dourado" />
+          <p className="text-xs text-offwhite/60 md:mt-1">{me.name}</p>
         </div>
-        <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:pb-0">
+        <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:px-3 md:pb-0">
           {buildMenu(me).map((item) => (
             <li key={item.to}>
               <NavLink
                 to={item.to}
                 end={item.to === '/'}
                 className={({ isActive }) =>
-                  `block whitespace-nowrap rounded-lg px-3 py-2 text-sm ${
-                    isActive ? 'bg-areia font-medium text-cacau-escuro' : 'hover:bg-areia/50'
+                  `block whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${
+                    isActive
+                      ? 'bg-bordo font-medium text-offwhite shadow-[inset_2px_0_0_var(--color-dourado)]'
+                      : 'text-offwhite/80 hover:bg-offwhite/10 hover:text-offwhite'
                   }`
                 }
               >
@@ -41,14 +44,14 @@ export function Layout() {
           <li>
             <button
               onClick={() => void logout()}
-              className="block w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm text-stone-500 hover:bg-areia/50"
+              className="block w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm text-offwhite/50 hover:bg-offwhite/10 hover:text-offwhite"
             >
               Sair
             </button>
           </li>
         </ul>
       </nav>
-      <main className="flex-1 p-4 md:p-8">
+      <main className="flex-1 p-4 md:p-10">
         <Outlet />
       </main>
     </div>

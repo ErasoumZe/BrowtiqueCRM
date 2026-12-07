@@ -1,12 +1,24 @@
 @import "tailwindcss";
 
+/* Identidade Browtique: offwhite, bordô, preto e dourado. */
 @theme {
-  --color-cacau: #6b4430;
-  --color-cacau-escuro: #4e3022;
-  --color-creme: #faf6f1;
-  --color-areia: #eadfd3;
+  --color-offwhite: #f8f4ee;
+  --color-linha: #e7ddd0;
+  --color-bordo: #6d1a2a;
+  --color-bordo-escuro: #4f1220;
+  --color-preto: #161314;
+  --color-dourado: #b8955a;
+  --color-dourado-claro: #d9c39a;
+
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-serif: "Cormorant Garamond", Georgia, serif;
 }
 
 body {
-  @apply bg-creme text-stone-800 antialiased;
+  @apply bg-offwhite font-sans text-preto antialiased;
+}
+
+h1,
+h2 {
+  @apply font-serif;
 }
