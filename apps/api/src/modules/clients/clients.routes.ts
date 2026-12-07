@@ -1,0 +1,66 @@
+import { clientInputSchema, clientPatchSchema, importRowsSchema } from '@browtique/shared';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { Ctx } from '../../context';
+import { requireAdmin, requireScreen } from '../auth/guards';
+import { findSimilar, searchClients } from './clients.repo';
+import {
+  createClient,
+  editClient,
+  getClient,
+  previewImport,
+  removeClientData,
+  runImport,
+} from './clients.service';
+
+const idParams = z.object({ id: z.uuid('Cliente inválida.') });
+const listQuery = z.object({
+  q: z.string().max(100).default(''),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+const similarQuery = z.object({ name: z.string().max(120).default('') });
+
+export function registerClientRoutes(app: FastifyInstance, { db }: Ctx): void {
+  app.get('/api/clients', async (req) => {
+    requireScreen(req, 'clientes');
+    const { q, offset } = listQuery.parse(req.query);
+    return searchClients(db, q, offset);
+  });
+
+  app.get('/api/clients/similar', async (req) => {
+    requireScreen(req, 'clientes');
+    return findSimilar(db, similarQuery.parse(req.query).name);
+  });
+
+  app.post('/api/clients', async (req, reply) => {
+    const user = requireScreen(req, 'clientes');
+    const client = await createClient(db, user.id, clientInputSchema.parse(req.body));
+    return reply.status(201).send(client);
+  });
+
+  app.get('/api/clients/:id', async (req) => {
+    requireScreen(req, 'clientes');
+    return getClient(db, idParams.parse(req.params).id);
+  });
+
+  app.patch('/api/clients/:id', async (req) => {
+    const user = requireScreen(req, 'clientes');
+    const { id } = idParams.parse(req.params);
+    return editClient(db, user.id, id, clientPatchSchema.parse(req.body));
+  });
+
+  app.post('/api/clients/:id/anonymize', async (req) => {
+    const admin = requireAdmin(req);
+    return removeClientData(db, admin.id, idParams.parse(req.params).id);
+  });
+
+  app.post('/api/clients/import/preview', async (req) => {
+    requireAdmin(req);
+    return previewImport(db, importRowsSchema.parse(req.body));
+  });
+
+  app.post('/api/clients/import', async (req) => {
+    const admin = requireAdmin(req);
+    return runImport(db, admin.id, importRowsSchema.parse(req.body));
+  });
+}

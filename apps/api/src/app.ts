@@ -5,6 +5,7 @@ import Fastify from 'fastify';
 import type { Config } from './config';
 import type { Ctx } from './context';
 import { registerAuthRoutes } from './modules/auth/auth.routes';
+import { registerClientRoutes } from './modules/clients/clients.routes';
 import { installAuth } from './modules/auth/guards';
 import { registerPermissionRoutes } from './modules/permissions/permissions.routes';
 import { registerUserRoutes } from './modules/users/users.routes';
@@ -35,6 +36,7 @@ export async function buildApp({
   registerAuthRoutes(app, ctx);
   registerUserRoutes(app, ctx);
   registerPermissionRoutes(app, ctx);
+  registerClientRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;
