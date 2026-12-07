@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { normalizePhone, type MessageStatus, type MessageType, type WaProvider } from '@browtique/shared';
+import {
+  normalizePhone,
+  type MessageStatus,
+  type MessageType,
+  type WaProvider,
+  type WhatsAppConnection,
+} from '@browtique/shared';
 
 /** Evento recebido do provedor, já no formato do sistema. */
 export type InboundEvent =
@@ -16,12 +22,32 @@ export type InboundEvent =
     }
   | { kind: 'status'; providerMessageId: string; status: MessageStatus };
 
+/**
+ * Conexão que fica ligada o tempo todo (Baileys): em vez de webhook, ela empurra os eventos.
+ * Quem usa webhook (Meta, Evolution) não tem esta parte.
+ */
+export interface LiveConnection {
+  /** Liga a conexão. `sink` recebe mensagens e status; `onChange` avisa quando o estado muda (QR, conectado...). */
+  start(sink: (events: InboundEvent[]) => Promise<void>, onChange: () => void): Promise<void>;
+  stop(): Promise<void>;
+  /** Pede um QR Code novo para conectar um celular. */
+  connect(): Promise<void>;
+  /** Desconecta o celular e apaga a sessão salva. */
+  logout(): Promise<void>;
+  info(): WhatsAppConnection;
+}
+
 /** O que o sistema precisa de qualquer conexão com o WhatsApp. */
 export interface WhatsAppProvider {
   readonly name: WaProvider;
   sendText(phoneE164: string, text: string): Promise<{ providerMessageId: string }>;
   parseWebhook(body: unknown): InboundEvent[];
   status(): Promise<{ connected: boolean; detail: string }>;
+  live?: LiveConnection;
+  /** Meta: responde o desafio de verificação (GET) do webhook; null se o token não confere. */
+  verifyWebhook?(query: unknown): string | null;
+  /** Meta: confere a assinatura X-Hub-Signature-256 do corpo cru. */
+  verifySignature?(rawBody: Buffer, signature: unknown): boolean;
 }
 
 export class ProviderError extends Error {}

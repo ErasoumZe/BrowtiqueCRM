@@ -92,11 +92,12 @@ interface MessageRow {
   sent_by_name: string | null;
   via_phone: boolean;
   created_at: Date;
+  delivered_at: Date | null;
 }
 
 const MESSAGE_SELECT = `
   SELECT m.id, m.conversation_id, m.direction, m.type, m.body, m.status,
-         u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at
+         u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at
     FROM messages m LEFT JOIN users u ON u.id = m.sent_by`;
 
 const toMessage = (r: MessageRow): ChatMessage => ({
@@ -109,6 +110,7 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   sentBy: r.sent_by_id ? { id: r.sent_by_id, name: r.sent_by_name ?? '' } : null,
   viaPhone: r.via_phone,
   createdAt: new Date(r.created_at).toISOString(),
+  deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : null,
 });
 
 export async function listMessages(db: Db, conversationId: string, before: string | null): Promise<ChatMessage[]> {
@@ -184,7 +186,8 @@ export async function setMessageSent(db: Db, id: string, providerMessageId: stri
 export async function advanceStatus(db: Db, providerMessageId: string, status: MessageStatus): Promise<string | null> {
   const order = "ARRAY['pendente','enviada','entregue','lida','falhou']";
   const { rows } = await db.query<{ conversation_id: string }>(
-    `UPDATE messages SET status = $2
+    `UPDATE messages SET status = $2,
+        delivered_at = CASE WHEN $2::text IN ('entregue', 'lida') THEN COALESCE(delivered_at, now()) ELSE delivered_at END
       WHERE provider_message_id = $1 AND array_position(${order}, status) < array_position(${order}, $2::text)
       RETURNING conversation_id`,
     [providerMessageId, status],

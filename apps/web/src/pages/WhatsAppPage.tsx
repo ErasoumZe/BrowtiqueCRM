@@ -1,7 +1,9 @@
 import {
+  deliverySeconds,
   formatPhone,
   type ChatMessage,
   type Conversation,
+  type WhatsAppConnection,
   type WhatsAppEvent,
   type WhatsAppStatus,
 } from '@browtique/shared';
@@ -12,6 +14,7 @@ import {
   ChevronLeft,
   Clock,
   FlaskConical,
+  Loader2,
   MessageCircle,
   Plus,
   SendHorizontal,
@@ -136,6 +139,9 @@ function Bubble({ m }: { m: ChatMessage }) {
           {out && m.sentBy && <span>{m.sentBy.name.split(' ')[0]} ·</span>}
           {hourOf(m.createdAt)}
           {out && <StatusIcon status={m.status} />}
+          {out && m.sentBy && deliverySeconds(m) && (
+            <span title="Tempo até chegar no celular da cliente">· {deliverySeconds(m)}</span>
+          )}
         </p>
         {m.status === 'falhou' && <p className="mt-0.5 text-right text-[11px] font-medium">Não enviada</p>}
       </div>
@@ -175,7 +181,7 @@ function Thread({ conversation, onChanged }: { conversation: Conversation; onCha
   }, [id, conversation.unreadCount, onChanged]);
 
   useWhatsAppEvents((e) => {
-    if (e.conversationId === id && e.type === 'message') void load();
+    if (e.type === 'message' && e.conversationId === id) void load();
   });
 
   useEffect(() => {
@@ -385,6 +391,108 @@ function SimulatorDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+const PROVIDER_LABEL: Record<WhatsAppStatus['provider'], string> = {
+  simulador: 'Modo de teste',
+  baileys: 'Conexão direta',
+  evolution: 'Evolution API',
+  meta: 'API oficial',
+};
+
+/** Conectar o celular pelo QR Code (só administradora). */
+function ConnectionDialog({ onClose }: { onClose: () => void }) {
+  const [info, setInfo] = useState<WhatsAppConnection | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+
+  const load = useCallback(() => {
+    api<WhatsAppConnection>('/whatsapp/connection').then(setInfo, (err) => setError(errorMessage(err)));
+  }, []);
+  useEffect(load, [load]);
+  useWhatsAppEvents((e) => {
+    if (e.type === 'connection') load();
+  });
+
+  async function run(path: 'start' | 'logout') {
+    setBusy(true);
+    setError(null);
+    try {
+      setInfo(await api<WhatsAppConnection>(`/whatsapp/connection/${path}`, { method: 'POST' }));
+      setConfirmLogout(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Celular do WhatsApp" onClose={onClose}>
+      {error && <Alert>{error}</Alert>}
+      {!info && !error && <p className="py-8 text-center text-sm text-tinta/45">Carregando…</p>}
+
+      {info?.state === 'desconectado' && (
+        <div>
+          <p className="mb-4 text-[15px] text-tinta/75">{info.detail}</p>
+          <Alert tone="info">
+            Conexão não oficial: use um chip de teste. O WhatsApp pode bloquear o número que usar este tipo de conexão.
+          </Alert>
+          <Button size="lg" className="w-full" disabled={busy} onClick={() => void run('start')}>
+            Gerar QR Code
+          </Button>
+        </div>
+      )}
+
+      {info?.state === 'conectando' && (
+        <p className="flex items-center justify-center gap-2 py-10 text-tinta/60">
+          <Loader2 className="size-5 animate-spin text-bordo" /> {info.detail}
+        </p>
+      )}
+
+      {info?.state === 'aguardando_qr' && info.qr && (
+        <div className="text-center">
+          <img src={info.qr} alt="QR Code para conectar o WhatsApp" className="mx-auto size-64 rounded-2xl bg-white p-2 ring-1 ring-linha" />
+          <ol className="mx-auto mt-5 max-w-xs space-y-1.5 text-left text-sm text-tinta/70">
+            <li>1. Abra o WhatsApp no celular do chip de teste</li>
+            <li>2. Toque em ⋮ ou Configurações › Aparelhos conectados</li>
+            <li>3. Toque em Conectar aparelho e aponte para este código</li>
+          </ol>
+          <p className="mt-4 text-xs text-tinta/45">O código muda sozinho a cada poucos segundos.</p>
+        </div>
+      )}
+
+      {info?.state === 'conectado' && (
+        <div>
+          <div className="mb-5 flex items-center gap-3 rounded-2xl bg-fundo px-4 py-4">
+            <span className="flex size-10 items-center justify-center rounded-full bg-bordo text-white">
+              <Check className="size-5" strokeWidth={2.4} />
+            </span>
+            <span>
+              <span className="block font-medium">Conectado</span>
+              <span className="block text-sm text-tinta/55">{info.phone ? formatPhone(info.phone) : 'Número conectado'}</span>
+            </span>
+          </div>
+          {confirmLogout ? (
+            <div className="space-y-2">
+              <p className="text-sm text-tinta/70">O sistema para de receber e enviar mensagens até conectar de novo.</p>
+              <Button size="lg" className="w-full" disabled={busy} onClick={() => void run('logout')}>
+                Sim, desconectar
+              </Button>
+              <Button variant="ghost" size="lg" className="w-full" onClick={() => setConfirmLogout(false)}>
+                Cancelar
+              </Button>
+            </div>
+          ) : (
+            <Button variant="quiet" className="w-full" onClick={() => setConfirmLogout(true)}>
+              Desconectar celular
+            </Button>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function WhatsAppPage() {
   const { id } = useParams();
   const { me } = useAuth();
@@ -393,7 +501,7 @@ export function WhatsAppPage() {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('todas');
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'new' | 'sim' | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'sim' | 'connection' | null>(null);
   const [selected, setSelected] = useState<Conversation | null>(null);
 
   const load = useCallback(async () => {
@@ -427,11 +535,14 @@ export function WhatsAppPage() {
   useEffect(() => {
     void loadSelected();
   }, [loadSelected]);
-  useEffect(() => {
+  const loadStatus = useCallback(() => {
     api<WhatsAppStatus>('/whatsapp/status').then(setStatus, () => {});
   }, []);
+  useEffect(loadStatus, [loadStatus]);
 
-  useWhatsAppEvents(refresh);
+  useWhatsAppEvents((e) => (e.type === 'connection' ? loadStatus() : refresh()));
+  const isAdmin = me?.role === 'admin';
+  const usesQr = status?.provider === 'baileys';
 
   const unread = conversations?.reduce((sum, c) => sum + c.unreadCount, 0) ?? 0;
 
@@ -442,14 +553,20 @@ export function WhatsAppPage() {
       <PageTitle
         subtitle={
           conversations
-            ? [status?.provider === 'simulador' ? 'Modo de teste' : null, unread ? `${unread} não ${unread === 1 ? 'lida' : 'lidas'}` : 'Tudo respondido']
+            ? [status ? PROVIDER_LABEL[status.provider] : null, unread ? `${unread} não ${unread === 1 ? 'lida' : 'lidas'}` : 'Tudo respondido']
                 .filter(Boolean)
                 .join(' · ')
             : undefined
         }
         actions={
           <>
-            {status?.provider === 'simulador' && me?.role === 'admin' && (
+            {usesQr && isAdmin && (
+              <Button variant="ghost" onClick={() => setDialog('connection')}>
+                <Smartphone className="size-4" strokeWidth={2} />
+                Celular
+              </Button>
+            )}
+            {status?.provider === 'simulador' && isAdmin && (
               <Button variant="ghost" onClick={() => setDialog('sim')}>
                 <FlaskConical className="size-4" strokeWidth={2} />
                 Simular recebida
@@ -465,7 +582,16 @@ export function WhatsAppPage() {
         WhatsApp
       </PageTitle>
 
-      {status && !status.connected && <Alert>WhatsApp desconectado: {status.detail}</Alert>}
+      {status && !status.connected && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-bordo/[0.07] px-4 py-3 text-sm text-bordo" role="alert">
+          <span className="min-w-0 flex-1">WhatsApp desconectado. {status.detail}</span>
+          {usesQr && isAdmin && (
+            <Button size="md" onClick={() => setDialog('connection')}>
+              Conectar celular
+            </Button>
+          )}
+        </div>
+      )}
       {error && <Alert>{error}</Alert>}
       </div>
 
@@ -510,6 +636,7 @@ export function WhatsAppPage() {
 
       {dialog === 'new' && <NewConversationDialog onClose={() => setDialog(null)} />}
       {dialog === 'sim' && <SimulatorDialog onClose={() => setDialog(null)} />}
+      {dialog === 'connection' && <ConnectionDialog onClose={() => setDialog(null)} />}
     </section>
   );
 }

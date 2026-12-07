@@ -1,0 +1,260 @@
+import { existsSync } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import type { WhatsAppConnection } from '@browtique/shared';
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  useMultiFileAuthState,
+  type AuthenticationState,
+} from 'baileys';
+import QRCode from 'qrcode';
+import { obj, phoneFromJid, readMessage, STATUS_MAP } from './baileys-format';
+import { ProviderError, type InboundEvent, type LiveConnection, type WhatsAppProvider } from './provider';
+
+type ILogger = NonNullable<Parameters<typeof makeWASocket>[0]['logger']>;
+
+/** O pedaço do socket do Baileys que o sistema usa (permite testar com um socket falso). */
+export interface SocketLike {
+  ev: { on(event: string, handler: (data: never) => void): void };
+  user?: { id: string } | null;
+  sendMessage(jid: string, content: { text: string }): Promise<{ key: { id?: string | null } } | undefined>;
+  onWhatsApp(...numbers: string[]): Promise<{ jid: string; exists: boolean }[] | undefined>;
+  logout(): Promise<void>;
+  end(error: Error | undefined): void;
+  signalRepository?: { lidMapping?: { getPNForLID(lid: string): Promise<string | null> } };
+}
+
+export type MakeSocket = (auth: AuthenticationState, logger: ILogger) => SocketLike;
+
+export interface BaileysOptions {
+  /** Pasta onde a sessão do celular fica salva (sobrevive a reinícios do servidor). */
+  authDir: string;
+  makeSocket?: MakeSocket;
+  log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
+}
+
+/** Baileys só precisa de avisos e erros; o resto vira silêncio. */
+function quietLogger(log: NonNullable<BaileysOptions['log']>): ILogger {
+  const noop = () => {};
+  const logger: ILogger = {
+    level: 'warn',
+    child: () => logger,
+    trace: noop,
+    debug: noop,
+    info: noop,
+    warn: (o, msg) => log('warn', `[whatsapp] ${msg ?? JSON.stringify(o)}`),
+    error: (o, msg) => log('error', `[whatsapp] ${msg ?? JSON.stringify(o)}`),
+  };
+  return logger;
+}
+
+const defaultMakeSocket: MakeSocket = (auth, logger) =>
+  makeWASocket({
+    auth,
+    logger,
+    browser: Browsers.macOS('Browtique CRM'),
+    // Não aparecer "online" o tempo todo: o celular continua recebendo as notificações.
+    markOnlineOnConnect: false,
+    // Só o histórico recente (necessário para o Baileys mapear número ↔ LID); o sistema não importa conversas antigas.
+    syncFullHistory: false,
+    // A mensagem enviada pelo sistema já está salva; não precisa voltar como evento.
+    emitOwnEvents: false,
+    generateHighQualityLinkPreview: false,
+  }) as unknown as SocketLike;
+
+/** Converte as mensagens do evento "messages.upsert" para o formato do sistema. */
+export async function toInboundMessages(
+  messages: unknown[],
+  lidToPn: (lid: string) => Promise<string | null>,
+): Promise<InboundEvent[]> {
+  const out: InboundEvent[] = [];
+  for (const raw of messages) {
+    const m = obj(raw);
+    const key = obj(m.key);
+    const id = key.id;
+    if (typeof id !== 'string') continue;
+    // Contas novas do WhatsApp chegam com um identificador (LID) no lugar do número.
+    let jid = String(key.remoteJid ?? '');
+    if (jid.endsWith('@lid')) jid = String(key.remoteJidAlt ?? (await lidToPn(jid)) ?? '');
+    const phone = phoneFromJid(jid);
+    const content = readMessage(m.message);
+    if (!phone || !content) continue;
+    const ts = Number(m.messageTimestamp);
+    out.push({
+      kind: 'message',
+      phone,
+      contactName: typeof m.pushName === 'string' && m.pushName ? m.pushName : null,
+      providerMessageId: id,
+      type: content.type,
+      text: content.text,
+      fromMe: key.fromMe === true,
+      at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000) : new Date(),
+    });
+  }
+  return out;
+}
+
+/** Converte "messages.update" (confirmações de entrega e leitura). */
+export function toStatusEvents(updates: unknown[]): InboundEvent[] {
+  return updates.flatMap((raw): InboundEvent[] => {
+    const u = obj(raw);
+    const id = obj(u.key).id;
+    const status = STATUS_MAP[String(obj(u.update).status ?? '')];
+    return typeof id === 'string' && status ? [{ kind: 'status', providerMessageId: id, status }] : [];
+  });
+}
+
+/**
+ * Conexão direta com o WhatsApp (Baileys), sem serviço intermediário.
+ * NÃO é oficial: usar só com chip de teste até decidirem assumir o risco de banimento.
+ */
+export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
+  const log = o.log ?? ((level, msg) => console[level](msg));
+  const makeSocket = o.makeSocket ?? defaultMakeSocket;
+  const logger = quietLogger(log);
+
+  let sock: SocketLike | null = null;
+  let info: WhatsAppConnection = {
+    state: 'desconectado',
+    qr: null,
+    phone: null,
+    detail: 'Nenhum celular conectado. A administradora conecta lendo o QR Code.',
+  };
+  let sink: (events: InboundEvent[]) => Promise<void> = async () => {};
+  let onChange: () => void = () => {};
+  let stopped = false;
+  let retries = 0;
+  let retryTimer: NodeJS.Timeout | null = null;
+  const jidCache = new Map<string, string>();
+
+  const set = (patch: Partial<WhatsAppConnection>) => {
+    info = { ...info, ...patch };
+    onChange();
+  };
+
+  const deliver = async (events: InboundEvent[]) => {
+    if (events.length === 0) return;
+    try {
+      await sink(events);
+    } catch (err) {
+      log('error', `[whatsapp] falha ao salvar evento: ${(err as Error).message}`);
+    }
+  };
+
+  async function open() {
+    if (stopped || sock) return;
+    await mkdir(o.authDir, { recursive: true });
+    const { state, saveCreds } = await useMultiFileAuthState(o.authDir);
+    set({ state: 'conectando', detail: 'Conectando ao WhatsApp…' });
+    const s = makeSocket(state, logger);
+    sock = s;
+    const on = <T>(event: string, handler: (data: T) => void | Promise<void>) =>
+      s.ev.on(event, handler as (data: never) => void);
+
+    on('creds.update', () => void saveCreds());
+
+    on<{ connection?: string; qr?: string; lastDisconnect?: { error?: unknown } }>('connection.update', async (u) => {
+      if (sock !== s) return;
+      if (u.qr) {
+        const qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 300 });
+        set({ state: 'aguardando_qr', qr, detail: 'Abra o WhatsApp no celular › Aparelhos conectados › Conectar aparelho.' });
+      }
+      if (u.connection === 'open') {
+        retries = 0;
+        const phone = phoneFromJid(`${(s.user?.id ?? '').split(':')[0]?.split('@')[0]}@s.whatsapp.net`);
+        set({ state: 'conectado', qr: null, phone, detail: 'WhatsApp conectado.' });
+      }
+      if (u.connection === 'close') {
+        sock = null;
+        const code = obj(obj(u.lastDisconnect?.error).output).statusCode as number | undefined;
+        if (code === DisconnectReason.loggedOut) {
+          await rm(o.authDir, { recursive: true, force: true });
+          jidCache.clear();
+          set({
+            state: 'desconectado',
+            qr: null,
+            phone: null,
+            detail: 'O celular desconectou o sistema. Conecte de novo lendo o QR Code.',
+          });
+        } else if (info.state === 'aguardando_qr' && code === DisconnectReason.timedOut) {
+          set({ state: 'desconectado', qr: null, detail: 'O QR Code expirou. Clique em conectar para gerar outro.' });
+        } else if (!stopped) {
+          // Queda de rede ou reinício pedido pelo WhatsApp: tenta de novo, esperando um pouco mais a cada vez.
+          const wait = code === DisconnectReason.restartRequired ? 0 : Math.min(30_000, 1000 * 2 ** retries++);
+          set({ state: 'conectando', qr: null, detail: 'Conexão caiu. Reconectando…' });
+          retryTimer = setTimeout(() => void open().catch((err) => log('error', `[whatsapp] ${String(err)}`)), wait);
+        }
+      }
+    });
+
+    on<{ messages: unknown[] }>('messages.upsert', async ({ messages }) => {
+      const lidToPn = async (lid: string) => (await s.signalRepository?.lidMapping?.getPNForLID(lid)) ?? null;
+      await deliver(await toInboundMessages(messages, lidToPn));
+    });
+
+    on<unknown[]>('messages.update', async (updates) => {
+      await deliver(toStatusEvents(updates));
+    });
+  }
+
+  /** Acha o JID certo do número (resolve celulares antigos cadastrados sem o 9). */
+  async function jidFor(s: SocketLike, phoneE164: string): Promise<string> {
+    const cached = jidCache.get(phoneE164);
+    if (cached) return cached;
+    const digits = phoneE164.replace(/\D/g, '');
+    const [found] = (await s.onWhatsApp(digits)) ?? [];
+    if (!found?.exists) throw new ProviderError('Este número não tem WhatsApp.');
+    jidCache.set(phoneE164, found.jid);
+    return found.jid;
+  }
+
+  const live: LiveConnection = {
+    async start(newSink, newOnChange) {
+      sink = newSink;
+      onChange = newOnChange;
+      stopped = false;
+      // Só reconecta sozinho se já existe um celular conectado antes.
+      if (existsSync(path.join(o.authDir, 'creds.json'))) await open();
+    },
+    async stop() {
+      stopped = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      const s = sock;
+      sock = null;
+      s?.end(undefined);
+    },
+    async connect() {
+      stopped = false;
+      if (!sock) await open();
+    },
+    async logout() {
+      const s = sock;
+      sock = null;
+      if (retryTimer) clearTimeout(retryTimer);
+      await s?.logout().catch(() => {});
+      s?.end(undefined);
+      await rm(o.authDir, { recursive: true, force: true });
+      jidCache.clear();
+      set({ state: 'desconectado', qr: null, phone: null, detail: 'Celular desconectado.' });
+    },
+    info: () => info,
+  };
+
+  return {
+    name: 'baileys',
+    live,
+    async sendText(phoneE164, text) {
+      const s = sock;
+      if (!s || info.state !== 'conectado') throw new ProviderError('WhatsApp desconectado.');
+      const sent = await s.sendMessage(await jidFor(s, phoneE164), { text });
+      const id = sent?.key.id;
+      if (!id) throw new ProviderError('O WhatsApp não confirmou o envio.');
+      return { providerMessageId: id };
+    },
+    parseWebhook: () => [],
+    async status() {
+      return { connected: info.state === 'conectado', detail: info.detail };
+    },
+  };
+}

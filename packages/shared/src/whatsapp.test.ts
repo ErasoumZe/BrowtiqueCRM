@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCREEN_LABELS, SCREENS } from './screens';
-import { sendMessageSchema, simulateIncomingSchema, startConversationSchema, STATUS_RANK } from './whatsapp';
+import { deliverySeconds, sendMessageSchema, simulateIncomingSchema, startConversationSchema, STATUS_RANK } from './whatsapp';
 
 describe('WhatsApp', () => {
   it('tem tela própria de permissão', () => {
@@ -19,5 +19,12 @@ describe('WhatsApp', () => {
 
   it('status só avança', () => {
     expect(STATUS_RANK.lida).toBeGreaterThan(STATUS_RANK.entregue);
+  });
+
+  it('mostra o tempo até a entrega', () => {
+    const createdAt = '2026-12-07T15:00:00.000Z';
+    expect(deliverySeconds({ createdAt, deliveredAt: '2026-12-07T15:00:00.840Z' })).toBe('0,8 s');
+    expect(deliverySeconds({ createdAt, deliveredAt: '2026-12-07T15:00:12.000Z' })).toBe('12,0 s');
+    expect(deliverySeconds({ createdAt, deliveredAt: null })).toBeNull();
   });
 });

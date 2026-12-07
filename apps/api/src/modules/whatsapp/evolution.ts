@@ -1,4 +1,4 @@
-import { normalizePhone, type MessageStatus, type MessageType } from '@browtique/shared';
+import { obj, phoneFromJid, readMessage, STATUS_MAP } from './baileys-format';
 import { ProviderError, type InboundEvent, type WhatsAppProvider } from './provider';
 
 export interface EvolutionOptions {
@@ -6,41 +6,6 @@ export interface EvolutionOptions {
   apiKey: string;
   instance: string;
   fetchImpl?: typeof fetch;
-}
-
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {});
-
-/** Tipo e texto a partir do objeto "message" do Baileys. */
-function readMessage(message: Json): { type: MessageType; text: string } {
-  if (typeof message.conversation === 'string') return { type: 'texto', text: message.conversation };
-  if (message.extendedTextMessage) return { type: 'texto', text: String(obj(message.extendedTextMessage).text ?? '') };
-  if (message.imageMessage) return { type: 'imagem', text: String(obj(message.imageMessage).caption ?? '') };
-  if (message.videoMessage) return { type: 'video', text: String(obj(message.videoMessage).caption ?? '') };
-  if (message.audioMessage) return { type: 'audio', text: '' };
-  if (message.documentMessage) return { type: 'documento', text: String(obj(message.documentMessage).fileName ?? '') };
-  if (message.stickerMessage) return { type: 'figurinha', text: '' };
-  return { type: 'outro', text: '' };
-}
-
-const STATUS_MAP: Record<string, MessageStatus> = {
-  SERVER_ACK: 'enviada',
-  DELIVERY_ACK: 'entregue',
-  READ: 'lida',
-  PLAYED: 'lida',
-  ERROR: 'falhou',
-  '2': 'enviada',
-  '3': 'entregue',
-  '4': 'lida',
-  '5': 'lida',
-  '0': 'falhou',
-};
-
-/** Telefone a partir do JID; grupos e status do WhatsApp são ignorados. */
-function phoneFromJid(jid: unknown): string | null {
-  const value = String(jid ?? '');
-  if (!value.endsWith('@s.whatsapp.net')) return null;
-  return normalizePhone(`+${value.split('@')[0]}`);
 }
 
 /**
@@ -79,10 +44,11 @@ export function createEvolutionProvider(o: EvolutionOptions): WhatsAppProvider {
         const data = obj(raw);
         if (event === 'messages.upsert') {
           const key = obj(data.key);
-          const phone = phoneFromJid(key.remoteJid);
+          const phone = phoneFromJid(String(key.remoteJid ?? '').endsWith('@lid') ? key.remoteJidAlt : key.remoteJid);
           const id = key.id;
-          if (!phone || typeof id !== 'string') continue;
-          const { type, text } = readMessage(obj(data.message));
+          const content = readMessage(data.message);
+          if (!phone || typeof id !== 'string' || !content) continue;
+          const { type, text } = content;
           const ts = Number(data.messageTimestamp);
           out.push({
             kind: 'message',

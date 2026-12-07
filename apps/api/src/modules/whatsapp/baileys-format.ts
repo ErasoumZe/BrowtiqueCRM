@@ -1,0 +1,62 @@
+import { normalizePhone, type MessageStatus, type MessageType } from '@browtique/shared';
+
+type Json = Record<string, unknown>;
+export const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {});
+
+/** Tira os "envelopes" (mensagem temporária, ver uma vez, editada) e devolve o conteúdo real. */
+function unwrap(message: Json): Json {
+  let m = message;
+  for (let i = 0; i < 4; i++) {
+    const inner =
+      obj(m.ephemeralMessage).message ??
+      obj(m.viewOnceMessage).message ??
+      obj(m.viewOnceMessageV2).message ??
+      obj(m.documentWithCaptionMessage).message ??
+      obj(m.editedMessage).message;
+    if (!inner) break;
+    m = obj(inner);
+  }
+  return m;
+}
+
+/**
+ * Tipo e texto a partir do objeto "message" do Baileys.
+ * Devolve null para o que não é mensagem de conversa (reação, apagar, enquete, avisos internos).
+ */
+export function readMessage(raw: unknown): { type: MessageType; text: string } | null {
+  const message = unwrap(obj(raw));
+  if (Object.keys(message).length === 0) return null;
+  if (message.protocolMessage || message.reactionMessage || message.pollUpdateMessage) return null;
+  if (typeof message.conversation === 'string') return { type: 'texto', text: message.conversation };
+  if (message.extendedTextMessage) return { type: 'texto', text: String(obj(message.extendedTextMessage).text ?? '') };
+  if (message.imageMessage) return { type: 'imagem', text: String(obj(message.imageMessage).caption ?? '') };
+  if (message.videoMessage) return { type: 'video', text: String(obj(message.videoMessage).caption ?? '') };
+  if (message.audioMessage) return { type: 'audio', text: '' };
+  if (message.documentMessage) return { type: 'documento', text: String(obj(message.documentMessage).fileName ?? '') };
+  if (message.stickerMessage) return { type: 'figurinha', text: '' };
+  // Só a chave de criptografia, sem conteúdo: não é mensagem.
+  const keys = Object.keys(message).filter((k) => k !== 'messageContextInfo' && k !== 'senderKeyDistributionMessage');
+  if (keys.length === 0) return null;
+  return { type: 'outro', text: '' };
+}
+
+/** Status de entrega do WhatsApp (numérico ou em texto) para o do sistema. */
+export const STATUS_MAP: Record<string, MessageStatus> = {
+  SERVER_ACK: 'enviada',
+  DELIVERY_ACK: 'entregue',
+  READ: 'lida',
+  PLAYED: 'lida',
+  ERROR: 'falhou',
+  '2': 'enviada',
+  '3': 'entregue',
+  '4': 'lida',
+  '5': 'lida',
+  '0': 'falhou',
+};
+
+/** Telefone a partir do JID de pessoa; grupos, canais e status do WhatsApp ficam de fora. */
+export function phoneFromJid(jid: unknown): string | null {
+  const value = String(jid ?? '');
+  if (!value.endsWith('@s.whatsapp.net')) return null;
+  return normalizePhone(`+${value.split('@')[0]!.split(':')[0]}`);
+}

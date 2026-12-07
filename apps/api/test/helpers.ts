@@ -7,7 +7,7 @@ import { migrate } from '../src/db/migrate';
 import { hashPassword } from '../src/modules/auth/password';
 import { createLocalStorage } from '../src/storage/storage';
 import { EventHub } from '../src/modules/whatsapp/events';
-import { createSimulatorProvider } from '../src/modules/whatsapp/provider';
+import { createSimulatorProvider, type WhatsAppProvider } from '../src/modules/whatsapp/provider';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -18,7 +18,13 @@ export const testConfig: Config = {
   sessionDays: 30,
   inviteHours: 72,
   webDistDir: null,
-  whatsapp: { provider: 'simulador', webhookSecret: 'segredo-de-teste', evolution: null },
+  whatsapp: {
+    provider: 'simulador',
+    webhookSecret: 'segredo-de-teste',
+    evolution: null,
+    baileysAuthDir: path.join(tmpdir(), 'browtique-wa-test'),
+    meta: null,
+  },
 };
 
 // Um banco por arquivo de teste: subir o PGlite é a parte cara, limpar as tabelas é barato.
@@ -40,13 +46,13 @@ async function cleanDb(): Promise<Db> {
   return { ...sharedDb, close: async () => {} };
 }
 
-export async function makeTestApp(config: Config = testConfig) {
+export async function makeTestApp(config: Config = testConfig, provider?: WhatsAppProvider) {
   const db = await cleanDb();
   const uploadsDir = await mkdtemp(path.join(tmpdir(), 'browtique-uploads-'));
   const storage = createLocalStorage(uploadsDir);
   const whatsapp = createSimulatorProvider();
   const events = new EventHub();
-  const app = await buildApp({ db, config, storage, whatsapp, events });
+  const app = await buildApp({ db, config, storage, whatsapp: provider ?? whatsapp, events });
   app.addHook('onClose', async () => {
     await rm(uploadsDir, { recursive: true, force: true });
   });

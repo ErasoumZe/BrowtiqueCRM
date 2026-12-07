@@ -1,15 +1,18 @@
 import { timingSafeEqual } from 'node:crypto';
+import { Readable } from 'node:stream';
 import {
   assignSchema,
   sendMessageSchema,
   simulateIncomingSchema,
   startConversationSchema,
+  type WhatsAppConnection,
   type WhatsAppStatus,
 } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { AppError } from '../../http/errors';
+import { writeAudit } from '../audit/audit.repo';
 import { requireAdmin, requireScreen } from '../auth/guards';
 import { listConversations, listMessages } from './whatsapp.repo';
 import {
@@ -29,6 +32,7 @@ const listQuery = z.object({
 });
 const messagesQuery = z.object({ before: z.iso.datetime().optional() });
 const statusBody = z.object({ status: z.enum(['aberta', 'encerrada']) });
+const WEBHOOK_LIMIT = 10 * 1024 * 1024;
 
 function sameSecret(given: string, expected: string): boolean {
   const a = Buffer.from(given);
@@ -37,14 +41,75 @@ function sameSecret(given: string, expected: string): boolean {
 }
 
 export function registerWhatsAppRoutes(app: FastifyInstance, { db, config, whatsapp, events }: Ctx): void {
-  // Webhook do provedor: sem sessão, protegido pelo segredo na URL.
-  app.post('/api/whatsapp/webhook/:secret', { bodyLimit: 10 * 1024 * 1024 }, async (req) => {
-    const { secret } = req.params as { secret: string };
+  const checkSecret = (params: unknown) => {
+    const { secret } = params as { secret: string };
     if (!config.whatsapp.webhookSecret || !sameSecret(secret, config.whatsapp.webhookSecret)) {
       throw new AppError(404, 'not_found', 'Rota não encontrada.');
     }
-    const saved = await ingest(db, events, whatsapp.parseWebhook(req.body));
-    return { ok: true, saved };
+  };
+
+  // Meta: verificação da URL do webhook (responde o "desafio").
+  app.get('/api/whatsapp/webhook/:secret', async (req, reply) => {
+    checkSecret(req.params);
+    const challenge = whatsapp.verifyWebhook?.(req.query) ?? null;
+    if (challenge === null) throw new AppError(403, 'forbidden', 'Token de verificação inválido.');
+    return reply.type('text/plain').send(challenge);
+  });
+
+  // Webhook do provedor: sem sessão, protegido pelo segredo na URL (e, na Meta, pela assinatura).
+  app.post(
+    '/api/whatsapp/webhook/:secret',
+    {
+      bodyLimit: WEBHOOK_LIMIT,
+      // Guarda o corpo cru: a assinatura da Meta é calculada sobre os bytes exatos.
+      preParsing: async (req, _reply, payload) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of payload) {
+          size += (chunk as Buffer).length;
+          if (size > WEBHOOK_LIMIT) throw new AppError(413, 'too_large', 'Corpo grande demais.');
+          chunks.push(chunk as Buffer);
+        }
+        const raw = Buffer.concat(chunks);
+        (req as typeof req & { rawBody?: Buffer }).rawBody = raw;
+        return Readable.from([raw]);
+      },
+    },
+    async (req) => {
+      checkSecret(req.params);
+      if (whatsapp.verifySignature) {
+        const raw = (req as typeof req & { rawBody?: Buffer }).rawBody ?? Buffer.alloc(0);
+        if (!whatsapp.verifySignature(raw, req.headers['x-hub-signature-256'])) {
+          throw new AppError(401, 'unauthorized', 'Assinatura inválida.');
+        }
+      }
+      const saved = await ingest(db, events, whatsapp.parseWebhook(req.body));
+      return { ok: true, saved };
+    },
+  );
+
+  // Conexão direta (QR Code): só a administradora vê e mexe.
+  const liveOr404 = () => {
+    if (!whatsapp.live) throw new AppError(404, 'not_found', 'Esta conexão não usa QR Code.');
+    return whatsapp.live;
+  };
+  app.get('/api/whatsapp/connection', async (req): Promise<WhatsAppConnection> => {
+    requireAdmin(req);
+    return liveOr404().info();
+  });
+  app.post('/api/whatsapp/connection/start', async (req) => {
+    const user = requireAdmin(req);
+    const live = liveOr404();
+    await live.connect();
+    await writeAudit(db, { actorUserId: user.id, action: 'whatsapp.connect', details: {} });
+    return live.info();
+  });
+  app.post('/api/whatsapp/connection/logout', async (req) => {
+    const user = requireAdmin(req);
+    const live = liveOr404();
+    await live.logout();
+    await writeAudit(db, { actorUserId: user.id, action: 'whatsapp.logout', details: {} });
+    return live.info();
   });
 
   app.get('/api/whatsapp/status', async (req): Promise<WhatsAppStatus> => {
@@ -57,6 +122,22 @@ export function registerWhatsAppRoutes(app: FastifyInstance, { db, config, whats
   app.addHook('onClose', async () => {
     for (const s of streams) s.end();
   });
+
+  // Conexão direta: liga junto com o servidor e desliga com ele.
+  if (whatsapp.live) {
+    const live = whatsapp.live;
+    app.addHook('onReady', async () => {
+      await live.start(
+        async (inbound) => {
+          await ingest(db, events, inbound);
+        },
+        () => events.emit({ type: 'connection' }),
+      );
+    });
+    app.addHook('onClose', async () => {
+      await live.stop();
+    });
+  }
 
   app.get('/api/whatsapp/events', async (req, reply) => {
     requireScreen(req, 'whatsapp');

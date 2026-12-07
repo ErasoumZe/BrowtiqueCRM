@@ -12,7 +12,21 @@ export interface Config {
     /** Segredo na URL do webhook; sem ele, o webhook fica desligado. */
     webhookSecret: string | null;
     evolution: { url: string; apiKey: string; instance: string } | null;
+    /** Pasta da sessão do celular na conexão direta (Baileys). */
+    baileysAuthDir: string;
+    meta: MetaConfig | null;
   };
+}
+
+export interface MetaConfig {
+  /** Token de acesso do usuário do sistema (Meta Business). */
+  accessToken: string;
+  phoneNumberId: string;
+  /** Token que a Meta envia ao verificar a URL do webhook. */
+  verifyToken: string;
+  /** Segredo do app: confere a assinatura X-Hub-Signature-256 de cada webhook. */
+  appSecret: string;
+  graphVersion: string;
 }
 
 function whatsappConfig(env: NodeJS.ProcessEnv): Config['whatsapp'] {
@@ -25,8 +39,32 @@ function whatsappConfig(env: NodeJS.ProcessEnv): Config['whatsapp'] {
   if (provider === 'evolution' && !evolution) {
     throw new Error('Para usar a Evolution API, defina EVOLUTION_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE.');
   }
-  if (provider === 'meta') throw new Error('O conector da API oficial da Meta ainda não foi construído.');
-  return { provider, webhookSecret: env.WHATSAPP_WEBHOOK_SECRET || null, evolution };
+  const meta =
+    env.META_ACCESS_TOKEN && env.META_PHONE_NUMBER_ID && env.META_VERIFY_TOKEN && env.META_APP_SECRET
+      ? {
+          accessToken: env.META_ACCESS_TOKEN,
+          phoneNumberId: env.META_PHONE_NUMBER_ID,
+          verifyToken: env.META_VERIFY_TOKEN,
+          appSecret: env.META_APP_SECRET,
+          graphVersion: env.META_GRAPH_VERSION || 'v23.0',
+        }
+      : null;
+  if (provider === 'meta' && !meta) {
+    throw new Error(
+      'Para usar a API oficial da Meta, defina META_ACCESS_TOKEN, META_PHONE_NUMBER_ID, META_VERIFY_TOKEN e META_APP_SECRET.',
+    );
+  }
+  const webhookSecret = env.WHATSAPP_WEBHOOK_SECRET || null;
+  if (provider === 'meta' && !webhookSecret) {
+    throw new Error('Para usar a API oficial da Meta, defina também WHATSAPP_WEBHOOK_SECRET (vai na URL do webhook).');
+  }
+  return {
+    provider,
+    webhookSecret,
+    evolution,
+    baileysAuthDir: path.resolve(env.WHATSAPP_AUTH_DIR ?? './.data/whatsapp-auth'),
+    meta,
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

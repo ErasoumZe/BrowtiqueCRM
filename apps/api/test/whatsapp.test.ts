@@ -116,6 +116,9 @@ describe('atendimento', () => {
     await webhook([{ kind: 'status', providerMessageId: pid, status: 'entregue' }]);
     const msgs = (await call(app, 'GET', `/api/whatsapp/conversations/${id}/messages`, julya)).json();
     expect(msgs.at(-1).status).toBe('lida');
+    // A hora da entrega fica registrada para medir a velocidade da conexão.
+    expect(msgs.at(-1).deliveredAt).not.toBeNull();
+    expect(msgs[0].deliveredAt).toBeNull();
   });
 
   it('marcar como lida, filtrar minhas, encerrar e reabrir com mensagem nova', async () => {
@@ -152,6 +155,12 @@ describe('permissões', () => {
     expect((await conversations(semWhats)).statusCode).toBe(403);
     expect((await call(app, 'GET', '/api/whatsapp/events', semWhats)).statusCode).toBe(403);
     expect((await call(app, 'GET', '/api/whatsapp/status', julya)).json()).toMatchObject({ provider: 'simulador', connected: true });
+  });
+
+  it('conexão por QR Code: só admin, e só quando a conexão usa QR Code', async () => {
+    expect((await call(app, 'GET', '/api/whatsapp/connection', julya)).statusCode).toBe(403);
+    expect((await call(app, 'GET', '/api/whatsapp/connection', admin)).statusCode).toBe(404);
+    expect((await call(app, 'POST', '/api/whatsapp/connection/start', admin, {})).statusCode).toBe(404);
   });
 
   it('simulador de mensagem recebida é só para admin', async () => {

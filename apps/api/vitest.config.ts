@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  // Subir o PGlite em vários arquivos ao mesmo tempo é pesado: os limites são folgados.
-  test: { testTimeout: 60_000, hookTimeout: 60_000 },
+  // Cada arquivo sobe o próprio PGlite (pesado em memória): limites folgados e no máximo 4 ao mesmo tempo.
+  test: { testTimeout: 60_000, hookTimeout: 60_000, maxWorkers: 4 },
 });

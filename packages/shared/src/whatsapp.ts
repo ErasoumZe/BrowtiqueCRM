@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { normalizePhone } from './clients';
 
-export const WA_PROVIDERS = ['simulador', 'evolution', 'meta'] as const;
+export const WA_PROVIDERS = ['simulador', 'baileys', 'evolution', 'meta'] as const;
 export type WaProvider = (typeof WA_PROVIDERS)[number];
 
 export const MESSAGE_TYPES = ['texto', 'imagem', 'audio', 'video', 'documento', 'figurinha', 'outro'] as const;
@@ -70,6 +70,28 @@ export interface ChatMessage {
   /** Enviada pelo app do celular, fora do sistema. */
   viaPhone: boolean;
   createdAt: string;
+  /** Quando o WhatsApp confirmou a entrega no celular da cliente (só mensagens do studio). */
+  deliveredAt: string | null;
+}
+
+/** Tempo entre o envio e a entrega, em segundos com uma casa: "0,8 s". */
+export function deliverySeconds(m: Pick<ChatMessage, 'createdAt' | 'deliveredAt'>): string | null {
+  if (!m.deliveredAt) return null;
+  const ms = Math.max(0, new Date(m.deliveredAt).getTime() - new Date(m.createdAt).getTime());
+  return `${(ms / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+}
+
+export const CONNECTION_STATES = ['desconectado', 'aguardando_qr', 'conectando', 'conectado'] as const;
+export type ConnectionState = (typeof CONNECTION_STATES)[number];
+
+/** Conexão direta (QR Code) com o WhatsApp. */
+export interface WhatsAppConnection {
+  state: ConnectionState;
+  /** QR Code como imagem (data URL) enquanto espera a leitura no celular. */
+  qr: string | null;
+  /** Número conectado, quando houver. */
+  phone: string | null;
+  detail: string;
 }
 
 export interface WhatsAppStatus {
@@ -79,7 +101,6 @@ export interface WhatsAppStatus {
 }
 
 /** Evento de tempo real para as telas abertas. */
-export interface WhatsAppEvent {
-  type: 'message' | 'conversation';
-  conversationId: string;
-}
+export type WhatsAppEvent =
+  | { type: 'message' | 'conversation'; conversationId: string }
+  | { type: 'connection' };
