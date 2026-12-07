@@ -1,4 +1,6 @@
 import { PGlite, type Transaction } from '@electric-sql/pglite';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import pg from 'pg';
 
 export interface Db {
@@ -9,6 +11,8 @@ export interface Db {
 }
 
 export async function createPgliteDb(dataDir?: string): Promise<Db> {
+  // O PGlite só cria a última pasta do caminho; as anteriores precisam existir.
+  if (dataDir) await mkdir(path.dirname(path.resolve(dataDir)), { recursive: true });
   const pglite = await PGlite.create(dataDir);
 
   const wrapTx = (tx: Transaction): Db => ({

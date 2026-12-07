@@ -15,7 +15,7 @@ export const unauthorized = () => new AppError(401, 'unauthorized', 'Faça login
 export const forbidden = () => new AppError(403, 'forbidden', 'Você não tem acesso a esta tela.');
 export const notFound = (what: string) => new AppError(404, 'not_found', `${what} não encontrada.`);
 
-export function installErrorHandler(app: FastifyInstance): void {
+export function installErrorHandler(app: FastifyInstance, spaFallback = false): void {
   app.setErrorHandler((err: FastifyError | AppError | ZodError, req, reply) => {
     if (err instanceof AppError) {
       return reply.status(err.statusCode).send({ code: err.code, message: err.message });
@@ -39,6 +39,9 @@ export function installErrorHandler(app: FastifyInstance): void {
   });
 
   app.setNotFoundHandler((req, reply) => {
+    if (spaFallback && !req.url.startsWith('/api/') && req.method === 'GET') {
+      return reply.sendFile('index.html');
+    }
     return reply.status(404).send({ code: 'not_found', message: 'Rota não encontrada.' });
   });
 }

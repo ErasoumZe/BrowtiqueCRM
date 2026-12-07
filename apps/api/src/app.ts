@@ -1,5 +1,6 @@
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { Config } from './config';
 import type { Ctx } from './context';
@@ -24,7 +25,10 @@ export async function buildApp({
   app.removeContentTypeParser('text/plain');
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
-  installErrorHandler(app);
+  if (config.webDistDir) {
+    await app.register(fastifyStatic, { root: config.webDistDir });
+  }
+  installErrorHandler(app, Boolean(config.webDistDir));
 
   installAuth(app, db);
   const ctx: Ctx = { db, config };
