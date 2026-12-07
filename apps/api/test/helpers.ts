@@ -14,9 +14,27 @@ export const testConfig: Config = {
   webDistDir: null,
 };
 
+// Um banco por arquivo de teste: subir o PGlite é a parte cara, limpar as tabelas é barato.
+let sharedDb: Db | undefined;
+
+async function cleanDb(): Promise<Db> {
+  if (!sharedDb) {
+    sharedDb = await createPgliteDb();
+    await migrate(sharedDb);
+  }
+  const { rows } = await sharedDb.query<{ tablename: string }>(
+    `SELECT tablename FROM pg_tables
+      WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`,
+  );
+  await sharedDb.exec(
+    `TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`,
+  );
+  // close() vira no-op: o banco é reaproveitado pelo próximo teste do arquivo.
+  return { ...sharedDb, close: async () => {} };
+}
+
 export async function makeTestApp(config: Config = testConfig) {
-  const db = await createPgliteDb();
-  await migrate(db);
+  const db = await cleanDb();
   const app = await buildApp({ db, config });
   return { app, db };
 }
