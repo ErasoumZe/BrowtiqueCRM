@@ -40,7 +40,7 @@ Durante as fases 1 a 3, o WaSeller continua em uso para o atendimento no WhatsAp
 - **Frontend:** React + TypeScript (Vite), como PWA. Funciona no navegador do computador e pode ser instalado no celular.
 - **Backend:** Node.js + TypeScript (Fastify), com todas as regras de negócio.
 - **Banco:** PostgreSQL hospedado no Supabase e acessado **somente pelo backend**.
-- **Arquivos (fotos):** Supabase Storage pelo protocolo S3, em bucket privado. O acesso é feito por links assinados que expiram em 5 minutos, gerados pelo backend só para quem tem permissão.
+- **Arquivos (fotos):** Supabase Storage pelo protocolo S3, em bucket privado. As fotos nunca têm endereço público, nem temporário: a API entrega cada foto (`GET /api/photos/:id`) conferindo a sessão e a permissão `ficha_clinica` a cada pedido. Em desenvolvimento e nos testes, os arquivos ficam numa pasta local.
 - **Login:** feito no próprio backend, com e-mail, senha (hash argon2) e sessão em cookie httpOnly. O Supabase Auth **não** é usado.
 
 **Regra de portabilidade:** nenhum recurso exclusivo do Supabase (Auth, RLS, Edge Functions, Realtime, SDK do Supabase). Só Postgres padrão e S3. A migração futura para servidor próprio (Hostinger) deve se resumir a copiar o banco, copiar os arquivos e trocar variáveis de ambiente.
