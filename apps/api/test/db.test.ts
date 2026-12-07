@@ -1,0 +1,57 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createPgliteDb, type Db } from '../src/db/db';
+import { migrate } from '../src/db/migrate';
+
+let db: Db | undefined;
+
+afterEach(async () => {
+  await db?.close();
+  db = undefined;
+});
+
+async function freshDb() {
+  db = await createPgliteDb();
+  await migrate(db);
+  return db;
+}
+
+describe('migrate', () => {
+  it('cria as tabelas e pode rodar duas vezes', async () => {
+    const d = await freshDb();
+    await migrate(d);
+    const { rows } = await d.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables
+       WHERE table_schema = 'public' ORDER BY table_name`,
+    );
+    expect(rows.map((r) => r.table_name)).toEqual([
+      'audit_log',
+      'schema_migrations',
+      'sessions',
+      'user_permissions',
+      'user_tokens',
+      'users',
+    ]);
+  });
+
+  it('não deixa repetir e-mail com maiúsculas diferentes', async () => {
+    const d = await freshDb();
+    await d.query(`INSERT INTO users (name, email, role) VALUES ('A', 'a@b.com', 'user')`);
+    await expect(
+      d.query(`INSERT INTO users (name, email, role) VALUES ('B', 'A@B.com', 'user')`),
+    ).rejects.toThrow();
+  });
+});
+
+describe('transaction', () => {
+  it('desfaz tudo quando a função falha', async () => {
+    const d = await freshDb();
+    await expect(
+      d.transaction(async (tx) => {
+        await tx.query(`INSERT INTO users (name, email, role) VALUES ('A', 'a@b.com', 'user')`);
+        throw new Error('falhou');
+      }),
+    ).rejects.toThrow('falhou');
+    const { rows } = await d.query('SELECT 1 FROM users');
+    expect(rows).toHaveLength(0);
+  });
+});
