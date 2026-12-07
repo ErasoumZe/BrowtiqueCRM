@@ -133,6 +133,14 @@ export function ClientPage() {
           </dl>
           <div className="mt-6 flex flex-wrap gap-2">
             <Button onClick={() => { setSaved(false); setEditing(true); }}>Editar</Button>
+            {me?.screens.includes('ficha_clinica') && (
+              <Link
+                to={`/ficha-clinica/${client.id}`}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-bordo ring-1 ring-linha hover:ring-dourado"
+              >
+                Abrir ficha clínica
+              </Link>
+            )}
             {me?.role === 'admin' && (
               <Button variant="ghost" onClick={() => void removeData()}>
                 Remover dados (LGPD)

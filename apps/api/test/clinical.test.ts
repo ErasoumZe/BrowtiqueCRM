@@ -118,6 +118,13 @@ describe('anamnese', () => {
 });
 
 describe('acesso à ficha', () => {
+  it('quem tem só a ficha clínica consegue buscar a cliente', async () => {
+    await seedUser(db, { email: 'so-ficha@browtique.test', screens: ['ficha_clinica'] });
+    const soFicha = await loginAs(app, 'so-ficha@browtique.test');
+    const res = await call(app, 'GET', '/api/clients?q=ana', soFicha);
+    expect(res.json().items.map((c: { name: string }) => c.name)).toEqual(['Ana']);
+  });
+
   it('exige a permissão Ficha clínica e registra quem abriu', async () => {
     expect((await record(raissa)).statusCode).toBe(403);
     expect((await record(julya)).statusCode).toBe(200);

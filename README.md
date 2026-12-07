@@ -34,6 +34,9 @@ npm run e2e        # ponta a ponta (Playwright)
      - `NODE_ENV=production`
      - `APP_URL=https://<domínio do serviço>`
      - `WEB_DIST_DIR=../web/dist`
+     - Fotos da ficha clínica (bucket **privado** do Supabase Storage, aba "S3 Connection"):
+       `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`.
+       Sem essas variáveis, as fotos vão para a pasta `UPLOADS_DIR` (padrão `./.data/uploads`), o que só serve para desenvolvimento.
 3. Crie a primeira admin rodando, com as mesmas variáveis:
    `npm run create-admin -w @browtique/api -- "Loren" <email>`
    O comando imprime o link para ela criar a senha.

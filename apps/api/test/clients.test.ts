@@ -13,7 +13,7 @@ beforeEach(async () => {
   ({ app, db } = await makeTestApp());
   await seedUser(db, { email: 'loren@browtique.test', role: 'admin' });
   await seedUser(db, { email: 'julya@browtique.test', screens: ['clientes'] });
-  await seedUser(db, { email: 'raissa@browtique.test', screens: ['ficha_clinica'] });
+  await seedUser(db, { email: 'raissa@browtique.test', screens: ['servicos_horarios'] });
   await seedUser(db, { email: 'yara@browtique.test', screens: ['agenda'] });
   admin = await loginAs(app, 'loren@browtique.test');
   julya = await loginAs(app, 'julya@browtique.test');

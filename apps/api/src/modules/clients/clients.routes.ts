@@ -21,9 +21,9 @@ const listQuery = z.object({
 const similarQuery = z.object({ name: z.string().max(120).default('') });
 
 export function registerClientRoutes(app: FastifyInstance, { db, storage }: Ctx): void {
-  // A agenda também busca clientes para marcar horário.
+  // Agenda e ficha clínica também buscam clientes (para marcar horário e abrir a ficha).
   app.get('/api/clients', async (req) => {
-    requireAnyScreen(req, ['clientes', 'agenda']);
+    requireAnyScreen(req, ['clientes', 'agenda', 'ficha_clinica']);
     const { q, offset } = listQuery.parse(req.query);
     return searchClients(db, q, offset);
   });

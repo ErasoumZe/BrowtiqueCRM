@@ -39,6 +39,22 @@ export async function api<T>(
   return data as T;
 }
 
+/** Envia um formulário com arquivo (multipart). */
+export async function upload<T>(path: string, form: FormData): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', body: form });
+  } catch {
+    throw new ApiError(0, 'offline', 'Sem conexão. Verifique a internet e tente de novo.');
+  }
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const body = (data ?? {}) as Partial<ApiErrorBody>;
+    throw new ApiError(res.status, body.code ?? 'internal', body.message ?? 'Erro inesperado. Tente novamente.');
+  }
+  return data as T;
+}
+
 export function errorMessage(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Erro inesperado. Tente novamente.';
 }

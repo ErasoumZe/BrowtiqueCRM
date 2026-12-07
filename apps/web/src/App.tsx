@@ -8,7 +8,9 @@ import { AgendaPage } from './pages/AgendaPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { ClientPage } from './pages/ClientPage';
 import { ClientsPage } from './pages/ClientsPage';
-import { ComingSoonPage } from './pages/ComingSoonPage';
+import { AnamnesisTemplatePage } from './pages/AnamnesisTemplatePage';
+import { ClinicalPage } from './pages/ClinicalPage';
+import { ClinicalSearchPage } from './pages/ClinicalSearchPage';
 import { HomePage } from './pages/HomePage';
 import { ImportClientsPage } from './pages/ImportClientsPage';
 import { LoginPage } from './pages/LoginPage';
@@ -42,10 +44,9 @@ export function App() {
             <Route path="/clientes/importar" element={<AdminOnly><ImportClientsPage /></AdminOnly>} />
             <Route path="/clientes/:id" element={<ScreenOnly screen="clientes"><ClientPage /></ScreenOnly>} />
             <Route path="/agenda" element={<ScreenOnly screen="agenda"><AgendaPage /></ScreenOnly>} />
-            <Route
-              path="/ficha-clinica"
-              element={<ComingSoonPage screen="ficha_clinica" title="Ficha clínica" etapa={4} />}
-            />
+            <Route path="/ficha-clinica" element={<ScreenOnly screen="ficha_clinica"><ClinicalSearchPage /></ScreenOnly>} />
+            <Route path="/ficha-clinica/perguntas" element={<AdminOnly><AnamnesisTemplatePage /></AdminOnly>} />
+            <Route path="/ficha-clinica/:id" element={<ScreenOnly screen="ficha_clinica"><ClinicalPage /></ScreenOnly>} />
             <Route
               path="/servicos"
               element={<ScreenOnly screen="servicos_horarios"><ServicesPage /></ScreenOnly>}
