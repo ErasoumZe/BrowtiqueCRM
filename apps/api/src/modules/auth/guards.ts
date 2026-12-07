@@ -37,3 +37,10 @@ export function requireScreen(req: FastifyRequest, screen: Screen): Me {
   if (!user.screens.includes(screen)) throw forbidden();
   return user;
 }
+
+/** Libera quem tem pelo menos uma das telas. */
+export function requireAnyScreen(req: FastifyRequest, screens: Screen[]): Me {
+  const user = requireAuth(req);
+  if (!screens.some((s) => user.screens.includes(s))) throw forbidden();
+  return user;
+}

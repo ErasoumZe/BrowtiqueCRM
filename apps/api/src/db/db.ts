@@ -1,4 +1,5 @@
 import { PGlite, type Transaction } from '@electric-sql/pglite';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
@@ -13,7 +14,7 @@ export interface Db {
 export async function createPgliteDb(dataDir?: string): Promise<Db> {
   // O PGlite só cria a última pasta do caminho; as anteriores precisam existir.
   if (dataDir) await mkdir(path.dirname(path.resolve(dataDir)), { recursive: true });
-  const pglite = await PGlite.create(dataDir);
+  const pglite = await PGlite.create(dataDir, { extensions: { btree_gist } });
 
   const wrapTx = (tx: Transaction): Db => ({
     async query<T>(sql: string, params?: unknown[]) {

@@ -1,5 +1,5 @@
 import type { Role, Screen } from '@browtique/shared';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, InjectOptions } from 'fastify';
 import { buildApp } from '../src/app';
 import type { Config } from '../src/config';
 import { createPgliteDb, type Db } from '../src/db/db';
@@ -40,6 +40,19 @@ export async function makeTestApp(config: Config = testConfig) {
 }
 
 export const TEST_PASSWORD = 'senha-de-teste-123';
+
+/** Atalho tipado para app.inject com cookie e corpo JSON opcionais. */
+export function call(
+  app: FastifyInstance,
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+  url: string,
+  cookie?: string,
+  payload?: unknown,
+) {
+  const options: InjectOptions = { method, url, headers: cookie ? { cookie } : {} };
+  if (payload !== undefined) options.payload = payload as InjectOptions['payload'];
+  return app.inject(options);
+}
 
 export async function seedUser(
   db: Db,

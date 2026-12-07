@@ -24,10 +24,17 @@ describe('migrate', () => {
        WHERE table_schema = 'public' ORDER BY table_name`,
     );
     expect(rows.map((r) => r.table_name)).toEqual([
+      'appointments',
       'audit_log',
+      'blocks',
       'clients',
+      'professional_hours',
+      'professional_services',
+      'professionals',
       'schema_migrations',
+      'services',
       'sessions',
+      'studio_hours',
       'user_permissions',
       'user_tokens',
       'users',
