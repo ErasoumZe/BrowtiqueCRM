@@ -52,7 +52,9 @@ Durante as fases 1 a 3, o WaSeller continua em uso para o atendimento no WhatsAp
 
 **Backend organizado por módulo:** `auth`, `users` (usuárias e permissões), `clients`, `clinical` (ficha clínica e fotos), `catalog` (serviços e horários) e `schedule` (agenda). Cada módulo tem rotas, serviço (regras) e repositório (SQL) separados.
 
-**Hospedagem atual:** frontend em Cloudflare Pages ou Vercel; backend em Railway ou Render; banco e arquivos no Supabase.
+**Hospedagem atual:** um único serviço Node em Railway ou Render, que serve a API em `/api` e os arquivos já compilados do frontend no mesmo domínio. Banco e arquivos ficam no Supabase. Com frontend e API no mesmo domínio, o cookie de sessão (`SameSite=Lax`) funciona sem configuração de CORS.
+
+**Desenvolvimento e testes sem Supabase:** sem `DATABASE_URL`, o backend usa PGlite (Postgres real compilado para WebAssembly) gravando numa pasta local. Os testes de integração usam PGlite em memória.
 
 ## 4. Usuárias, perfis e permissões
 
@@ -174,7 +176,7 @@ Regras da grade:
 ## 10. Testes
 
 - **Unitários (Vitest):** normalização de telefone, validação de CPF, cálculo de fim do horário, regras de jornada e bloqueio.
-- **Integração (Vitest + Postgres real):** rotas da API, conflito de horário (incluindo duas gravações simultâneas), permissões (cada rota testada com a tela desligada deve responder 403), importação e anonimização.
+- **Integração (Vitest + PGlite em memória):** rotas da API, conflito de horário (incluindo duas gravações simultâneas), permissões (cada rota testada com a tela desligada deve responder 403), importação e anonimização.
 - **Ponta a ponta (Playwright):** login, convite, marcar e remarcar horário, e Admin desligando uma tela de uma usuária.
 - **Ambientes:** teste e produção separados. Dados reais nunca vão para o ambiente de teste.
 
