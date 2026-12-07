@@ -1,0 +1,186 @@
+import { utcToSp, type Appointment, type AppointmentStatus, type Block } from '@browtique/shared';
+import type { Db } from '../../db/db';
+
+/** Período em UTC (ISO), fim exclusivo. */
+export interface Period {
+  from: string;
+  to: string;
+}
+
+interface AppointmentRow {
+  id: string;
+  starts_at: Date;
+  ends_at: Date;
+  status: AppointmentStatus;
+  client_id: string;
+  client_name: string;
+  client_phone: string;
+  professional_id: string;
+  professional_name: string;
+  service_id: string;
+  service_name: string;
+}
+
+const APPOINTMENT_SELECT = `
+  SELECT a.id, a.starts_at, a.ends_at, a.status,
+         c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
+         p.id AS professional_id, p.name AS professional_name,
+         s.id AS service_id, s.name AS service_name
+    FROM appointments a
+    JOIN clients c ON c.id = a.client_id
+    JOIN professionals p ON p.id = a.professional_id
+    JOIN services s ON s.id = a.service_id`;
+
+function toAppointment(r: AppointmentRow): Appointment {
+  const start = utcToSp(r.starts_at);
+  return {
+    id: r.id,
+    client: { id: r.client_id, name: r.client_name, phone: r.client_phone },
+    professional: { id: r.professional_id, name: r.professional_name },
+    service: { id: r.service_id, name: r.service_name },
+    date: start.date,
+    start: start.time,
+    end: utcToSp(r.ends_at).time,
+    status: r.status,
+  };
+}
+
+export async function listAppointments(db: Db, period: Period): Promise<Appointment[]> {
+  const { rows } = await db.query<AppointmentRow>(
+    `${APPOINTMENT_SELECT}
+      WHERE a.starts_at >= $1::timestamptz AND a.starts_at < $2::timestamptz
+      ORDER BY a.starts_at, lower(p.name)`,
+    [period.from, period.to],
+  );
+  return rows.map(toAppointment);
+}
+
+export async function listClientAppointments(db: Db, clientId: string): Promise<Appointment[]> {
+  const { rows } = await db.query<AppointmentRow>(
+    `${APPOINTMENT_SELECT} WHERE a.client_id = $1 ORDER BY a.starts_at DESC LIMIT 200`,
+    [clientId],
+  );
+  return rows.map(toAppointment);
+}
+
+export async function findAppointment(db: Db, id: string): Promise<Appointment | null> {
+  const { rows } = await db.query<AppointmentRow>(`${APPOINTMENT_SELECT} WHERE a.id = $1`, [id]);
+  return rows[0] ? toAppointment(rows[0]) : null;
+}
+
+/** Primeiro agendamento ativo da profissional que se sobrepõe ao período. */
+export async function findOverlappingAppointment(
+  db: Db,
+  professionalId: string,
+  period: Period,
+  exceptId: string | null,
+): Promise<{ starts_at: Date; ends_at: Date } | undefined> {
+  const { rows } = await db.query<{ starts_at: Date; ends_at: Date }>(
+    `SELECT starts_at, ends_at FROM appointments
+      WHERE professional_id = $1 AND status <> 'cancelado'
+        AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz
+        AND ($4::uuid IS NULL OR id <> $4::uuid)
+      ORDER BY starts_at LIMIT 1`,
+    [professionalId, period.from, period.to, exceptId],
+  );
+  return rows[0];
+}
+
+export async function findOverlappingBlock(
+  db: Db,
+  professionalId: string,
+  period: Period,
+): Promise<{ reason: string } | undefined> {
+  const { rows } = await db.query<{ reason: string }>(
+    `SELECT reason FROM blocks
+      WHERE professional_id = $1 AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz
+      ORDER BY starts_at LIMIT 1`,
+    [professionalId, period.from, period.to],
+  );
+  return rows[0];
+}
+
+export async function insertAppointment(
+  db: Db,
+  data: { clientId: string; professionalId: string; serviceId: string; period: Period; createdBy: string },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at, created_by)
+     VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6) RETURNING id`,
+    [data.clientId, data.professionalId, data.serviceId, data.period.from, data.period.to, data.createdBy],
+  );
+  return rows[0]!.id;
+}
+
+export async function updateAppointment(
+  db: Db,
+  id: string,
+  data: { professionalId?: string; serviceId?: string; period?: Period; status?: AppointmentStatus },
+): Promise<void> {
+  await db.query(
+    `UPDATE appointments SET
+        professional_id = COALESCE($2::uuid, professional_id),
+        service_id = COALESCE($3::uuid, service_id),
+        starts_at = COALESCE($4::timestamptz, starts_at),
+        ends_at = COALESCE($5::timestamptz, ends_at),
+        status = COALESCE($6::text, status),
+        updated_at = now()
+      WHERE id = $1`,
+    [
+      id,
+      data.professionalId ?? null,
+      data.serviceId ?? null,
+      data.period?.from ?? null,
+      data.period?.to ?? null,
+      data.status ?? null,
+    ],
+  );
+}
+
+interface BlockRow {
+  id: string;
+  professional_id: string;
+  starts_at: Date;
+  ends_at: Date;
+  reason: string;
+}
+
+const toBlock = (r: BlockRow): Block => {
+  const start = utcToSp(r.starts_at);
+  return {
+    id: r.id,
+    professionalId: r.professional_id,
+    date: start.date,
+    start: start.time,
+    end: utcToSp(r.ends_at).time,
+    reason: r.reason,
+  };
+};
+
+export async function listBlocks(db: Db, period: Period): Promise<Block[]> {
+  const { rows } = await db.query<BlockRow>(
+    `SELECT id, professional_id, starts_at, ends_at, reason FROM blocks
+      WHERE starts_at < $2::timestamptz AND ends_at > $1::timestamptz
+      ORDER BY starts_at`,
+    [period.from, period.to],
+  );
+  return rows.map(toBlock);
+}
+
+export async function insertBlock(
+  db: Db,
+  data: { professionalId: string; period: Period; reason: string; createdBy: string },
+): Promise<Block> {
+  const { rows } = await db.query<BlockRow>(
+    `INSERT INTO blocks (professional_id, starts_at, ends_at, reason, created_by)
+     VALUES ($1, $2::timestamptz, $3::timestamptz, $4, $5)
+     RETURNING id, professional_id, starts_at, ends_at, reason`,
+    [data.professionalId, data.period.from, data.period.to, data.reason, data.createdBy],
+  );
+  return toBlock(rows[0]!);
+}
+
+export async function deleteBlock(db: Db, id: string): Promise<boolean> {
+  const { rows } = await db.query('DELETE FROM blocks WHERE id = $1 RETURNING id', [id]);
+  return rows.length > 0;
+}

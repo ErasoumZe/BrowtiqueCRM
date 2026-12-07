@@ -9,6 +9,7 @@ import { registerCatalogRoutes } from './modules/catalog/catalog.routes';
 import { registerClientRoutes } from './modules/clients/clients.routes';
 import { installAuth } from './modules/auth/guards';
 import { registerPermissionRoutes } from './modules/permissions/permissions.routes';
+import { registerScheduleRoutes } from './modules/schedule/schedule.routes';
 import { registerUserRoutes } from './modules/users/users.routes';
 import type { Db } from './db/db';
 import { installErrorHandler } from './http/errors';
@@ -39,6 +40,7 @@ export async function buildApp({
   registerPermissionRoutes(app, ctx);
   registerClientRoutes(app, ctx);
   registerCatalogRoutes(app, ctx);
+  registerScheduleRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;

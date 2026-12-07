@@ -1,0 +1,255 @@
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Db } from '../src/db/db';
+import { call, loginAs, makeTestApp, seedUser } from './helpers';
+
+// 08/12/2026 é uma terça-feira (weekday 2).
+const TUESDAY = '2026-12-08';
+const WEDNESDAY = '2026-12-09';
+
+let app: FastifyInstance;
+let db: Db;
+let julya: string;
+let yaraId: string;
+let designId: string;
+let microId: string;
+let anaId: string;
+
+beforeEach(async () => {
+  ({ app, db } = await makeTestApp());
+  await seedUser(db, { email: 'loren@browtique.test', role: 'admin' });
+  await seedUser(db, { email: 'julya@browtique.test', screens: ['agenda', 'clientes'] });
+  const admin = await loginAs(app, 'loren@browtique.test');
+  julya = await loginAs(app, 'julya@browtique.test');
+
+  designId = (
+    await call(app, 'POST', '/api/services', admin, { name: 'Design', durationMin: 40, priceCents: 6000 })
+  ).json().id;
+  microId = (
+    await call(app, 'POST', '/api/services', admin, {
+      name: 'Micropigmentação',
+      durationMin: 120,
+      priceCents: 60000,
+    })
+  ).json().id;
+  yaraId = (
+    await call(app, 'POST', '/api/professionals', admin, { name: 'Yara', serviceIds: [designId] })
+  ).json().id;
+  await call(app, 'PUT', '/api/hours/studio', admin, [{ weekday: 2, start: '09:00', end: '19:00' }]);
+  await call(app, 'PUT', `/api/professionals/${yaraId}/hours`, admin, [
+    { weekday: 2, start: '09:00', end: '18:00' },
+  ]);
+  anaId = (
+    await call(app, 'POST', '/api/clients', admin, { name: 'Ana Souza', phone: '32991181088' })
+  ).json().id;
+});
+afterEach(async () => {
+  await app.close();
+  await db.close();
+});
+
+const book = (time: string, extra: Record<string, unknown> = {}) =>
+  call(app, 'POST', '/api/appointments', julya, {
+    clientId: anaId,
+    professionalId: yaraId,
+    serviceId: designId,
+    date: TUESDAY,
+    time,
+    ...extra,
+  });
+const patch = (id: string, body: Record<string, unknown>) =>
+  call(app, 'PATCH', `/api/appointments/${id}`, julya, body);
+
+describe('marcar horário', () => {
+  it('calcula o fim pela duração do serviço', async () => {
+    const res = await book('14:00');
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({
+      client: { id: anaId, name: 'Ana Souza', phone: '+5532991181088' },
+      professional: { id: yaraId, name: 'Yara' },
+      service: { id: designId, name: 'Design' },
+      date: TUESDAY,
+      start: '14:00',
+      end: '14:40',
+      status: 'agendado',
+    });
+  });
+
+  it('grava em UTC', async () => {
+    await book('14:00');
+    const { rows } = await db.query<{ s: string }>(
+      `SELECT to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS s FROM appointments`,
+    );
+    expect(rows[0]?.s).toBe('2026-12-08 17:00');
+  });
+
+  it('não deixa sobrepor e explica o conflito', async () => {
+    await book('14:00');
+    const res = await book('14:20');
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      code: 'slot_taken',
+      message: 'A Yara já tem cliente das 14:00 às 14:40.',
+    });
+  });
+
+  it('aceita horário encostado', async () => {
+    await book('14:00');
+    expect((await book('14:40')).statusCode).toBe(201);
+  });
+
+  it('o banco recusa sobreposição mesmo sem passar pelas regras', async () => {
+    await book('14:00');
+    await expect(
+      db.query(
+        `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at)
+         VALUES ($1, $2, $3, '2026-12-08T17:10:00Z', '2026-12-08T17:30:00Z')`,
+        [anaId, yaraId, designId],
+      ),
+    ).rejects.toMatchObject({ code: '23P01' });
+  });
+
+  it('duas marcações ao mesmo tempo: só uma passa', async () => {
+    const results = await Promise.all([book('10:00'), book('10:00')]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+  });
+
+  it('respeita a jornada da profissional', async () => {
+    const res = await book('17:30');
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      code: 'outside_hours',
+      message: 'Fora do horário da Yara (09:00 às 18:00).',
+    });
+  });
+
+  it('respeita o expediente do studio', async () => {
+    const res = await book('10:00', { date: WEDNESDAY });
+    expect(res.json()).toEqual({
+      code: 'studio_closed',
+      message: 'O studio está fechado neste horário.',
+    });
+  });
+
+  it('respeita bloqueios', async () => {
+    const block = await call(app, 'POST', '/api/blocks', julya, {
+      professionalId: yaraId,
+      date: TUESDAY,
+      start: '12:00',
+      end: '13:00',
+      reason: 'Almoço',
+    });
+    expect(block.statusCode).toBe(201);
+    const res = await book('12:30');
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toBe('A Yara tem um bloqueio neste horário (Almoço).');
+
+    await call(app, 'DELETE', `/api/blocks/${block.json().id}`, julya);
+    expect((await book('12:30')).statusCode).toBe(201);
+  });
+
+  it('só marca serviço que a profissional faz', async () => {
+    const res = await book('10:00', { serviceId: microId });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe('A Yara não faz Micropigmentação.');
+  });
+
+  it('cadastra cliente nova na hora', async () => {
+    const res = await book('10:00', { clientId: undefined, newClient: { name: 'Bia', phone: '32988887777' } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().client).toMatchObject({ name: 'Bia', phone: '+5532988887777' });
+  });
+});
+
+describe('remarcar e mudar situação', () => {
+  it('cancelar libera o horário', async () => {
+    const first = (await book('14:00')).json();
+    const cancel = await patch(first.id, { status: 'cancelado' });
+    expect(cancel.json().status).toBe('cancelado');
+    expect((await book('14:00')).statusCode).toBe(201);
+  });
+
+  it('reativar um cancelado num horário já ocupado é recusado', async () => {
+    const first = (await book('14:00')).json();
+    await patch(first.id, { status: 'cancelado' });
+    await book('14:00');
+    const res = await patch(first.id, { status: 'agendado' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('slot_taken');
+  });
+
+  it('remarcar revalida e mantém a duração', async () => {
+    const appt = (await book('14:00')).json();
+    expect((await patch(appt.id, { time: '17:40' })).statusCode).toBe(400);
+    const moved = await patch(appt.id, { time: '15:00' });
+    expect(moved.json()).toMatchObject({ start: '15:00', end: '15:40' });
+  });
+
+  it('remarcar não conflita consigo mesmo', async () => {
+    const appt = (await book('14:00')).json();
+    expect((await patch(appt.id, { time: '14:20' })).json().start).toBe('14:20');
+  });
+
+  it('mudar só a situação não revalida a jornada', async () => {
+    const appt = (await book('14:00')).json();
+    await db.query('DELETE FROM professional_hours');
+    const res = await patch(appt.id, { status: 'atendido' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe('atendido');
+  });
+});
+
+describe('consultas', () => {
+  it('lista o dia em ordem de horário', async () => {
+    await book('15:00');
+    await book('09:00');
+    const res = await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya);
+    expect(res.json().map((a: { start: string }) => a.start)).toEqual(['09:00', '15:00']);
+    const other = await call(app, 'GET', `/api/appointments?from=${WEDNESDAY}&to=${WEDNESDAY}`, julya);
+    expect(other.json()).toEqual([]);
+  });
+
+  it('histórico da cliente, do mais recente para o mais antigo', async () => {
+    await book('09:00');
+    const last = (await book('15:00')).json();
+    await patch(last.id, { status: 'faltou' });
+    const res = await call(app, 'GET', `/api/clients/${anaId}/appointments`, julya);
+    expect(res.json().map((a: { start: string; status: string }) => [a.start, a.status])).toEqual([
+      ['15:00', 'faltou'],
+      ['09:00', 'agendado'],
+    ]);
+  });
+
+  it('bloqueios aparecem no período', async () => {
+    await call(app, 'POST', '/api/blocks', julya, {
+      professionalId: yaraId,
+      date: TUESDAY,
+      start: '12:00',
+      end: '13:00',
+      reason: 'Almoço',
+    });
+    const res = await call(app, 'GET', `/api/blocks?from=${TUESDAY}&to=${TUESDAY}`, julya);
+    expect(res.json()).toEqual([
+      expect.objectContaining({ professionalId: yaraId, date: TUESDAY, start: '12:00', end: '13:00', reason: 'Almoço' }),
+    ]);
+  });
+});
+
+describe('permissões', () => {
+  it('a agenda exige a tela agenda', async () => {
+    await seedUser(db, { email: 'raissa@browtique.test', screens: ['clientes'] });
+    const raissa = await loginAs(app, 'raissa@browtique.test');
+    expect(
+      (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, raissa)).statusCode,
+    ).toBe(403);
+    expect((await call(app, 'POST', '/api/blocks', raissa, {})).statusCode).toBe(403);
+    // Quem tem Clientes vê o histórico da cliente.
+    expect((await call(app, 'GET', `/api/clients/${anaId}/appointments`, raissa)).statusCode).toBe(200);
+  });
+
+  it('limita o período consultado', async () => {
+    const res = await call(app, 'GET', '/api/appointments?from=2026-01-01&to=2026-12-31', julya);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe('Período máximo de 42 dias.');
+  });
+});

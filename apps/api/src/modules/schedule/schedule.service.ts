@@ -1,0 +1,233 @@
+import {
+  addDays,
+  fromMinutes,
+  spToUtc,
+  toMinutes,
+  utcToSp,
+  WEEKDAY_LABELS,
+  weekdayOf,
+  type Appointment,
+  type AppointmentCreate,
+  type AppointmentPatch,
+  type Block,
+  type BlockInput,
+} from '@browtique/shared';
+import type { Db } from '../../db/db';
+import { AppError, notFound } from '../../http/errors';
+import { writeAudit } from '../audit/audit.repo';
+import { findProfessional, findService, getHours } from '../catalog/catalog.repo';
+import { createClient, getClient } from '../clients/clients.service';
+import {
+  deleteBlock,
+  findAppointment,
+  findOverlappingAppointment,
+  findOverlappingBlock,
+  insertAppointment,
+  insertBlock,
+  updateAppointment,
+  type Period,
+} from './schedule.repo';
+
+export const MAX_PERIOD_DAYS = 42;
+
+/** Converte datas de São Paulo (inclusive) num período UTC. */
+export function periodFromDates(from: string, to: string): Period {
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+  if (days < 0) throw new AppError(400, 'validation', 'A data final é antes da inicial.');
+  if (days >= MAX_PERIOD_DAYS) {
+    throw new AppError(400, 'validation', `Período máximo de ${MAX_PERIOD_DAYS} dias.`);
+  }
+  return {
+    from: spToUtc(from, '00:00').toISOString(),
+    to: spToUtc(addDays(to, 1), '00:00').toISOString(),
+  };
+}
+
+const periodOf = (date: string, start: number, end: number): Period => ({
+  from: spToUtc(date, fromMinutes(start)).toISOString(),
+  to: spToUtc(date, fromMinutes(end)).toISOString(),
+});
+
+const slotTaken = (message: string) => new AppError(409, 'slot_taken', message);
+
+async function assertFree(db: Db, professionalName: string, professionalId: string, period: Period, exceptId: string | null) {
+  const conflict = await findOverlappingAppointment(db, professionalId, period, exceptId);
+  if (conflict) {
+    throw slotTaken(
+      `A ${professionalName} já tem cliente das ${utcToSp(conflict.starts_at).time} às ${utcToSp(conflict.ends_at).time}.`,
+    );
+  }
+}
+
+/** Grava contando com a trava do banco: se outra pessoa marcou no mesmo instante, explica. */
+async function guardRace<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if ((err as { code?: string }).code === '23P01') {
+      throw slotTaken('Este horário acabou de ser ocupado. Escolha outro.');
+    }
+    throw err;
+  }
+}
+
+interface SlotRequest {
+  professionalId: string;
+  serviceId: string;
+  date: string;
+  start: number;
+  end: number;
+}
+
+/** Aplica as regras da agenda e devolve o período em UTC. */
+async function validateSlot(db: Db, slot: SlotRequest, exceptId: string | null): Promise<Period> {
+  const professional = await findProfessional(db, slot.professionalId);
+  if (!professional || !professional.active) throw notFound('Profissional');
+  const service = await findService(db, slot.serviceId);
+  if (!service || !service.active) throw new AppError(404, 'not_found', 'Serviço não encontrado.');
+  if (!professional.serviceIds.includes(service.id)) {
+    throw new AppError(400, 'service_not_offered', `A ${professional.name} não faz ${service.name}.`);
+  }
+  if (slot.end <= slot.start) {
+    throw new AppError(400, 'validation', 'O fim precisa ser depois do início.');
+  }
+  if (slot.end > 24 * 60) {
+    throw new AppError(400, 'validation', 'O horário precisa terminar no mesmo dia.');
+  }
+
+  const weekday = weekdayOf(slot.date);
+  const hours = await getHours(db);
+  const studio = hours.studio.find((h) => h.weekday === weekday);
+  if (!studio || slot.start < toMinutes(studio.start) || slot.end > toMinutes(studio.end)) {
+    throw new AppError(400, 'studio_closed', 'O studio está fechado neste horário.');
+  }
+  const shift = hours.professionals[professional.id]?.find((h) => h.weekday === weekday);
+  if (!shift) {
+    throw new AppError(
+      400,
+      'outside_hours',
+      `A ${professional.name} não trabalha ${WEEKDAY_LABELS[weekday]!.toLowerCase()}.`,
+    );
+  }
+  if (slot.start < toMinutes(shift.start) || slot.end > toMinutes(shift.end)) {
+    throw new AppError(
+      400,
+      'outside_hours',
+      `Fora do horário da ${professional.name} (${shift.start} às ${shift.end}).`,
+    );
+  }
+
+  const period = periodOf(slot.date, slot.start, slot.end);
+  const block = await findOverlappingBlock(db, professional.id, period);
+  if (block) {
+    const reason = block.reason ? ` (${block.reason})` : '';
+    throw new AppError(409, 'blocked', `A ${professional.name} tem um bloqueio neste horário${reason}.`);
+  }
+  await assertFree(db, professional.name, professional.id, period, exceptId);
+  return period;
+}
+
+export async function bookAppointment(
+  db: Db,
+  actorId: string,
+  input: AppointmentCreate,
+): Promise<Appointment> {
+  return guardRace(() =>
+    db.transaction(async (tx) => {
+      const clientId = input.clientId
+        ? (await getClient(tx, input.clientId)).id
+        : (await createClient(tx, actorId, { ...input.newClient!, cpf: null })).id;
+      const service = await findService(tx, input.serviceId);
+      const start = toMinutes(input.time);
+      const end = input.endTime ? toMinutes(input.endTime) : start + (service?.durationMin ?? 0);
+      const period = await validateSlot(
+        tx,
+        { professionalId: input.professionalId, serviceId: input.serviceId, date: input.date, start, end },
+        null,
+      );
+      const id = await insertAppointment(tx, {
+        clientId,
+        professionalId: input.professionalId,
+        serviceId: input.serviceId,
+        period,
+        createdBy: actorId,
+      });
+      await writeAudit(tx, { actorUserId: actorId, action: 'appointment.created', target: id });
+      return (await findAppointment(tx, id))!;
+    }),
+  );
+}
+
+export async function changeAppointment(
+  db: Db,
+  actorId: string,
+  id: string,
+  patch: AppointmentPatch,
+): Promise<Appointment> {
+  return guardRace(() =>
+    db.transaction(async (tx) => {
+      const current = await findAppointment(tx, id);
+      if (!current) throw notFound('Agendamento');
+
+      const moving = ['professionalId', 'serviceId', 'date', 'time', 'endTime'].some(
+        (k) => patch[k as keyof AppointmentPatch] !== undefined,
+      );
+      let period: Period | undefined;
+      if (moving) {
+        const serviceId = patch.serviceId ?? current.service.id;
+        const start = toMinutes(patch.time ?? current.start);
+        let end: number;
+        if (patch.endTime) end = toMinutes(patch.endTime);
+        else if (patch.serviceId && patch.serviceId !== current.service.id) {
+          end = start + ((await findService(tx, serviceId))?.durationMin ?? 0);
+        } else end = start + (toMinutes(current.end) - toMinutes(current.start));
+        period = await validateSlot(
+          tx,
+          {
+            professionalId: patch.professionalId ?? current.professional.id,
+            serviceId,
+            date: patch.date ?? current.date,
+            start,
+            end,
+          },
+          id,
+        );
+      } else if (current.status === 'cancelado' && patch.status && patch.status !== 'cancelado') {
+        // Reativar um horário cancelado: o lugar pode ter sido ocupado nesse meio tempo.
+        const own = periodOf(current.date, toMinutes(current.start), toMinutes(current.end));
+        await assertFree(tx, current.professional.name, current.professional.id, own, id);
+      }
+
+      await updateAppointment(tx, id, {
+        professionalId: patch.professionalId,
+        serviceId: patch.serviceId,
+        period,
+        status: patch.status,
+      });
+      await writeAudit(tx, {
+        actorUserId: actorId,
+        action: 'appointment.updated',
+        target: id,
+        details: patch,
+      });
+      return (await findAppointment(tx, id))!;
+    }),
+  );
+}
+
+export async function createBlock(db: Db, actorId: string, input: BlockInput): Promise<Block> {
+  if (!(await findProfessional(db, input.professionalId))) throw notFound('Profissional');
+  const block = await insertBlock(db, {
+    professionalId: input.professionalId,
+    period: periodOf(input.date, toMinutes(input.start), toMinutes(input.end)),
+    reason: input.reason,
+    createdBy: actorId,
+  });
+  await writeAudit(db, { actorUserId: actorId, action: 'block.created', target: block.id });
+  return block;
+}
+
+export async function removeBlock(db: Db, actorId: string, id: string): Promise<void> {
+  if (!(await deleteBlock(db, id))) throw notFound('Bloqueio');
+  await writeAudit(db, { actorUserId: actorId, action: 'block.deleted', target: id });
+}
