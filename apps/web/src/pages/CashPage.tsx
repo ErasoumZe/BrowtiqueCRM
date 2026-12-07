@@ -9,10 +9,11 @@ import {
   type Expense,
   type Payment,
 } from '@browtique/shared';
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Minus, Plus, Trash2, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Landmark, Minus, Plus, Trash2, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
+import { PendingCharges, PixSettingsDialog } from '../components/payments/PixUi';
 import { formatLongDate, formatNumericDate } from '../catalog';
 import { CommissionsView } from '../components/finance/CommissionsView';
 import { ExpenseDialog, PaymentDialog } from '../components/finance/EntryDialogs';
@@ -109,6 +110,8 @@ export function CashPage() {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'payment' | 'expense' | null>(null);
   const [section, setSection] = useState<'movimento' | 'repasses'>('movimento');
+  // ?pix=1 abre direto o cadastro da chave (atalho vindo do WhatsApp).
+  const [pixOpen, setPixOpen] = useState(() => new URLSearchParams(window.location.search).has('pix'));
 
   const range = view === 'dia' ? { from: date, to: date, label: formatLongDate(date) } : monthRange(date);
 
@@ -156,6 +159,12 @@ export function CashPage() {
         subtitle={<span className="inline-block first-letter:uppercase">{range.label}</span>}
         actions={
           <>
+            {isAdmin && (
+              <Button variant="ghost" onClick={() => setPixOpen(true)}>
+                <Landmark className="size-4" strokeWidth={2} />
+                Chave Pix
+              </Button>
+            )}
             <Button variant="ghost" onClick={() => setDialog('expense')}>
               <Minus className="size-4" strokeWidth={2.4} />
               Nova despesa
@@ -169,6 +178,8 @@ export function CashPage() {
       >
         Caixa
       </PageTitle>
+
+      <PendingCharges onChanged={() => void load()} />
 
       <div className="mb-5">
         <Segmented
@@ -304,6 +315,7 @@ export function CashPage() {
           }}
         />
       )}
+      {pixOpen && <PixSettingsDialog onClose={() => setPixOpen(false)} />}
     </section>
   );
 }

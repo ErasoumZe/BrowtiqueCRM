@@ -18,7 +18,8 @@ await rm(dir, { recursive: true, force: true });
 await rm(uploads, { recursive: true, force: true });
 const db = await createPgliteDb(dir);
 await migrate(db);
-const config = loadConfig();
+// Os testes entram e saem muitas vezes por minuto: sem o limite de tentativas de login.
+const config = { ...loadConfig(), loginMaxPerMinute: 10_000 };
 const { user } = await createUser(db, config, null, {
   name: E2E_ADMIN.name,
   email: E2E_ADMIN.email,

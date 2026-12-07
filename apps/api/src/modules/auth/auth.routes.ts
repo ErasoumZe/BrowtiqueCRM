@@ -4,9 +4,8 @@ import type { Ctx } from '../../context';
 import { acceptInvite, getSessionUser, login, logout } from './auth.service';
 import { requireAuth, SESSION_COOKIE } from './guards';
 
-const limited = { rateLimit: { max: 10, timeWindow: '1 minute' } };
-
 export function registerAuthRoutes(app: FastifyInstance, { db, config }: Ctx): void {
+  const limited = { rateLimit: { max: config.loginMaxPerMinute, timeWindow: '1 minute' } };
   const cookieOptions = {
     httpOnly: true,
     sameSite: 'lax' as const,

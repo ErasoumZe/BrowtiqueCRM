@@ -1,7 +1,11 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
 
-/** Painel sobre a tela: folha que sobe no celular, janela central no computador. */
+/**
+ * Painel sobre a tela: folha que sobe no celular, janela central no computador.
+ * Desenhado direto no <body> (portal): assim nunca fica dentro de outro formulário da página.
+ */
 export function Modal({
   title,
   onClose,
@@ -24,7 +28,7 @@ export function Modal({
     };
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-tinta/25 backdrop-blur-[6px] sm:items-center sm:p-6"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
@@ -51,7 +55,8 @@ export function Modal({
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

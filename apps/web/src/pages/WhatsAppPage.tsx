@@ -22,6 +22,7 @@ import { useAuth } from '../auth';
 import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
 import { Alert, Button, Empty, PageTitle, SearchField, Segmented } from '../components/ui';
 import { StageBar } from '../components/funnel/StageBar';
+import { PendingCharges } from '../components/payments/PixUi';
 import { Composer } from '../components/whatsapp/Composer';
 import { ContactPanel } from '../components/whatsapp/ContactPanel';
 import { ConversationAvatar, displayName } from '../components/whatsapp/ConversationAvatar';
@@ -164,6 +165,8 @@ function Thread({
   const [flash, setFlash] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [newBelow, setNewBelow] = useState(0);
+  // Muda quando chega evento da conversa: recarrega as cobranças em aberto.
+  const [chargesKey, setChargesKey] = useState(0);
   const { me } = useAuth();
   const scroller = useRef<HTMLDivElement>(null);
   const keepFromBottom = useRef<number | null>(null);
@@ -209,7 +212,9 @@ function Thread({
   }, [id, conversation.unreadCount, onChanged]);
 
   useWhatsAppEvents((e) => {
+    if (e.type === 'conversation' && e.conversationId === id) setChargesKey((k) => k + 1);
     if (e.type === 'message' && e.conversationId === id) {
+      setChargesKey((k) => k + 1);
       if (!atBottom) setNewBelow((n) => n + 1);
       void load();
     }
@@ -440,6 +445,7 @@ function Thread({
           )}
         </div>
 
+        <PendingCharges conversationId={id} compact refreshKey={chargesKey} onChanged={onChanged} />
         {error && <p className="bg-white px-4 pt-2 text-sm text-bordo">{error}</p>}
         <Composer conversationId={id} onSent={onSent} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} contactName={name} />
       </div>

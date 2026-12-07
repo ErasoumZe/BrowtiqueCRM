@@ -7,6 +7,8 @@ export interface Config {
   sessionDays: number;
   inviteHours: number;
   webDistDir: string | null;
+  /** Tentativas de login por minuto e por IP (proteção contra adivinhar senha). */
+  loginMaxPerMinute: number;
   whatsapp: {
     provider: WaProvider;
     /** Segredo na URL do webhook; sem ele, o webhook fica desligado. */
@@ -77,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionDays: 30,
     inviteHours: 72,
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : null,
+    loginMaxPerMinute: 10,
     whatsapp: whatsappConfig(env),
   };
 }
