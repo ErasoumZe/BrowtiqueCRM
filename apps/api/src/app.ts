@@ -2,6 +2,9 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import type { Config } from './config';
+import type { Ctx } from './context';
+import { registerAuthRoutes } from './modules/auth/auth.routes';
+import { installAuth } from './modules/auth/guards';
 import type { Db } from './db/db';
 import { installErrorHandler } from './http/errors';
 
@@ -15,12 +18,15 @@ export async function buildApp({
   logger?: boolean;
 }) {
   const app = Fastify({ logger, trustProxy: true });
+  // A API só aceita JSON: formulários de outros sites não chegam às rotas.
+  app.removeContentTypeParser('text/plain');
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   installErrorHandler(app);
 
-  const ctx = { db, config };
-  void ctx;
+  installAuth(app, db);
+  const ctx: Ctx = { db, config };
+  registerAuthRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;

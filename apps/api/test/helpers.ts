@@ -1,7 +1,10 @@
+import type { Role, Screen } from '@browtique/shared';
+import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app';
 import type { Config } from '../src/config';
-import { createPgliteDb } from '../src/db/db';
+import { createPgliteDb, type Db } from '../src/db/db';
 import { migrate } from '../src/db/migrate';
+import { hashPassword } from '../src/modules/auth/password';
 
 export const testConfig: Config = {
   appUrl: 'http://app.test',
@@ -16,4 +19,47 @@ export async function makeTestApp(config: Config = testConfig) {
   await migrate(db);
   const app = await buildApp({ db, config });
   return { app, db };
+}
+
+export const TEST_PASSWORD = 'senha-de-teste-123';
+
+export async function seedUser(
+  db: Db,
+  opts: {
+    email: string;
+    name?: string;
+    role?: Role;
+    password?: string | null;
+    screens?: Screen[];
+    active?: boolean;
+  },
+): Promise<string> {
+  const password = opts.password === undefined ? TEST_PASSWORD : opts.password;
+  const hash = password ? await hashPassword(password) : null;
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO users (name, email, role, password_hash, active)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [opts.name ?? 'Teste', opts.email, opts.role ?? 'user', hash, opts.active ?? true],
+  );
+  const id = rows[0]!.id;
+  for (const screen of opts.screens ?? []) {
+    await db.query('INSERT INTO user_permissions (user_id, screen) VALUES ($1, $2)', [id, screen]);
+  }
+  return id;
+}
+
+export async function loginAs(
+  app: FastifyInstance,
+  email: string,
+  password = TEST_PASSWORD,
+): Promise<string> {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { email, password },
+  });
+  if (res.statusCode !== 200) throw new Error(`login falhou: ${res.body}`);
+  const sid = res.cookies.find((c) => c.name === 'sid');
+  if (!sid) throw new Error('login sem cookie');
+  return `sid=${sid.value}`;
 }
