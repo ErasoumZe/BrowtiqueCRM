@@ -10,7 +10,9 @@ import {
 } from '@browtique/shared';
 import type { Db } from '../../db/db';
 import { AppError, notFound } from '../../http/errors';
+import type { Storage } from '../../storage/storage';
 import { writeAudit } from '../audit/audit.repo';
+import { deleteClinicalData } from '../clinical/clinical.repo';
 import {
   anonymizeClient,
   bulkFillCpf,
@@ -69,13 +71,28 @@ export async function editClient(
   });
 }
 
-export async function removeClientData(db: Db, actorId: string, id: string): Promise<Client> {
-  return db.transaction(async (tx) => {
+/** LGPD: apaga dados pessoais, anamneses e fotos. Os atendimentos ficam, sem identificação. */
+export async function removeClientData(
+  db: Db,
+  storage: Storage,
+  actorId: string,
+  id: string,
+): Promise<Client> {
+  const { client, files } = await db.transaction(async (tx) => {
     await getClient(tx, id);
+    const files = await deleteClinicalData(tx, id);
     const client = await anonymizeClient(tx, id);
-    await writeAudit(tx, { actorUserId: actorId, action: 'client.anonymized', target: id });
-    return client;
+    await writeAudit(tx, {
+      actorUserId: actorId,
+      action: 'client.anonymized',
+      target: id,
+      details: { photosRemoved: files.length },
+    });
+    return { client, files };
   });
+  // Arquivos saem depois do commit: se a transação falhar, nada some do armazenamento.
+  await Promise.all(files.map((key) => storage.remove(key)));
+  return client;
 }
 
 interface ImportPlan {

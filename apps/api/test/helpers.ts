@@ -5,6 +5,10 @@ import type { Config } from '../src/config';
 import { createPgliteDb, type Db } from '../src/db/db';
 import { migrate } from '../src/db/migrate';
 import { hashPassword } from '../src/modules/auth/password';
+import { createLocalStorage } from '../src/storage/storage';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 export const testConfig: Config = {
   appUrl: 'http://app.test',
@@ -35,11 +39,41 @@ async function cleanDb(): Promise<Db> {
 
 export async function makeTestApp(config: Config = testConfig) {
   const db = await cleanDb();
-  const app = await buildApp({ db, config });
-  return { app, db };
+  const uploadsDir = await mkdtemp(path.join(tmpdir(), 'browtique-uploads-'));
+  const storage = createLocalStorage(uploadsDir);
+  const app = await buildApp({ db, config, storage });
+  app.addHook('onClose', async () => {
+    await rm(uploadsDir, { recursive: true, force: true });
+  });
+  return { app, db, storage };
 }
 
 export const TEST_PASSWORD = 'senha-de-teste-123';
+
+/** Monta um corpo multipart/form-data com campos e um arquivo. */
+export function multipartBody(
+  fields: Record<string, string>,
+  file: { name: string; type: string; data: Buffer },
+) {
+  const boundary = `----browtique${Math.random().toString(16).slice(2)}`;
+  const parts: Buffer[] = [];
+  for (const [key, value] of Object.entries(fields)) {
+    parts.push(
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`),
+    );
+  }
+  parts.push(
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: ${file.type}\r\n\r\n`,
+    ),
+    file.data,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  );
+  return {
+    payload: Buffer.concat(parts),
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+  };
+}
 
 /** Atalho tipado para app.inject com cookie e corpo JSON opcionais. */
 export function call(

@@ -26,6 +26,11 @@ export function installErrorHandler(app: FastifyInstance, spaFallback = false): 
         .send({ code: 'validation', message: err.issues[0]?.message ?? 'Dados inválidos.' });
     }
     const status = (err as FastifyError).statusCode ?? 500;
+    if (status === 413) {
+      return reply
+        .status(413)
+        .send({ code: 'file_too_large', message: 'A foto pode ter no máximo 10 MB.' });
+    }
     if (status === 429) {
       return reply
         .status(429)

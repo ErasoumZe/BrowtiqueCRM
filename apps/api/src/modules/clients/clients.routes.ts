@@ -20,7 +20,7 @@ const listQuery = z.object({
 });
 const similarQuery = z.object({ name: z.string().max(120).default('') });
 
-export function registerClientRoutes(app: FastifyInstance, { db }: Ctx): void {
+export function registerClientRoutes(app: FastifyInstance, { db, storage }: Ctx): void {
   // A agenda também busca clientes para marcar horário.
   app.get('/api/clients', async (req) => {
     requireAnyScreen(req, ['clientes', 'agenda']);
@@ -52,7 +52,7 @@ export function registerClientRoutes(app: FastifyInstance, { db }: Ctx): void {
 
   app.post('/api/clients/:id/anonymize', async (req) => {
     const admin = requireAdmin(req);
-    return removeClientData(db, admin.id, idParams.parse(req.params).id);
+    return removeClientData(db, storage, admin.id, idParams.parse(req.params).id);
   });
 
   app.post('/api/clients/import/preview', async (req) => {

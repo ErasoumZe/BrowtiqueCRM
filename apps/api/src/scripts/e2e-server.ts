@@ -8,11 +8,14 @@ import { migrate } from '../db/migrate';
 import { setPassword } from '../modules/auth/auth.repo';
 import { hashPassword } from '../modules/auth/password';
 import { createUser } from '../modules/users/users.service';
+import { createLocalStorage } from '../storage/storage';
 
 const E2E_ADMIN = { name: 'Loren', email: 'loren@browtique.test', password: 'senha-e2e-123' };
 
 const dir = './.data/e2e';
+const uploads = './.data/e2e-uploads';
 await rm(dir, { recursive: true, force: true });
+await rm(uploads, { recursive: true, force: true });
 const db = await createPgliteDb(dir);
 await migrate(db);
 const config = loadConfig();
@@ -22,5 +25,5 @@ const { user } = await createUser(db, config, null, {
   role: 'admin',
 });
 await setPassword(db, user.id, await hashPassword(E2E_ADMIN.password));
-const app = await buildApp({ db, config });
+const app = await buildApp({ db, config, storage: createLocalStorage(uploads) });
 await app.listen({ port: 3333, host: '127.0.0.1' });

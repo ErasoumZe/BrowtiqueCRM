@@ -1,46 +1,54 @@
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import { PHOTO_MAX_BYTES } from '@browtique/shared';
 import Fastify from 'fastify';
 import type { Config } from './config';
 import type { Ctx } from './context';
+import type { Db } from './db/db';
+import { installErrorHandler } from './http/errors';
 import { registerAuthRoutes } from './modules/auth/auth.routes';
-import { registerCatalogRoutes } from './modules/catalog/catalog.routes';
-import { registerClientRoutes } from './modules/clients/clients.routes';
 import { installAuth } from './modules/auth/guards';
+import { registerCatalogRoutes } from './modules/catalog/catalog.routes';
+import { registerClinicalRoutes } from './modules/clinical/clinical.routes';
+import { registerClientRoutes } from './modules/clients/clients.routes';
 import { registerPermissionRoutes } from './modules/permissions/permissions.routes';
 import { registerScheduleRoutes } from './modules/schedule/schedule.routes';
 import { registerUserRoutes } from './modules/users/users.routes';
-import type { Db } from './db/db';
-import { installErrorHandler } from './http/errors';
+import type { Storage } from './storage/storage';
 
 export async function buildApp({
   db,
   config,
+  storage,
   logger = false,
 }: {
   db: Db;
   config: Config;
+  storage: Storage;
   logger?: boolean;
 }) {
   const app = Fastify({ logger, trustProxy: true });
-  // A API só aceita JSON: formulários de outros sites não chegam às rotas.
+  // A API aceita JSON e, só no envio de fotos, multipart. Texto puro de formulário é recusado.
   app.removeContentTypeParser('text/plain');
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
+  await app.register(multipart, { limits: { fileSize: PHOTO_MAX_BYTES, files: 1, fields: 5 } });
   if (config.webDistDir) {
     await app.register(fastifyStatic, { root: config.webDistDir });
   }
   installErrorHandler(app, Boolean(config.webDistDir));
 
   installAuth(app, db);
-  const ctx: Ctx = { db, config };
+  const ctx: Ctx = { db, config, storage };
   registerAuthRoutes(app, ctx);
   registerUserRoutes(app, ctx);
   registerPermissionRoutes(app, ctx);
   registerClientRoutes(app, ctx);
   registerCatalogRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
+  registerClinicalRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;
