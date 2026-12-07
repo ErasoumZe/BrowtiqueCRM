@@ -1,18 +1,28 @@
+import type { Screen } from '@browtique/shared';
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AuthProvider, useAuth } from './auth';
 import { Layout } from './components/Layout';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
+import { ClientPage } from './pages/ClientPage';
+import { ClientsPage } from './pages/ClientsPage';
 import { ComingSoonPage } from './pages/ComingSoonPage';
 import { HomePage } from './pages/HomePage';
+import { ImportClientsPage } from './pages/ImportClientsPage';
 import { LoginPage } from './pages/LoginPage';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { UsersPage } from './pages/UsersPage';
 
+const NoAccess = () => <p className="text-preto/70">Você não tem acesso a esta tela.</p>;
+
 function AdminOnly({ children }: { children: ReactNode }) {
   const { me } = useAuth();
-  if (me?.role !== 'admin') return <p className="text-preto/70">Você não tem acesso a esta tela.</p>;
-  return <>{children}</>;
+  return me?.role === 'admin' ? <>{children}</> : <NoAccess />;
+}
+
+function ScreenOnly({ screen, children }: { screen: Screen; children: ReactNode }) {
+  const { me } = useAuth();
+  return me?.screens.includes(screen) ? <>{children}</> : <NoAccess />;
 }
 
 export function App() {
@@ -26,8 +36,10 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/usuarias" element={<AdminOnly><UsersPage /></AdminOnly>} />
             <Route path="/permissoes" element={<AdminOnly><PermissionsPage /></AdminOnly>} />
+            <Route path="/clientes" element={<ScreenOnly screen="clientes"><ClientsPage /></ScreenOnly>} />
+            <Route path="/clientes/importar" element={<AdminOnly><ImportClientsPage /></AdminOnly>} />
+            <Route path="/clientes/:id" element={<ScreenOnly screen="clientes"><ClientPage /></ScreenOnly>} />
             <Route path="/agenda" element={<ComingSoonPage screen="agenda" title="Agenda" etapa={3} />} />
-            <Route path="/clientes" element={<ComingSoonPage screen="clientes" title="Clientes" etapa={2} />} />
             <Route
               path="/ficha-clinica"
               element={<ComingSoonPage screen="ficha_clinica" title="Ficha clínica" etapa={4} />}

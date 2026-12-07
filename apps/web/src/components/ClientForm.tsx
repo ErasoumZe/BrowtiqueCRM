@@ -1,0 +1,112 @@
+import { formatPhone, type Client } from '@browtique/shared';
+import { useState, type FormEvent } from 'react';
+import { api, errorMessage } from '../api';
+import { Alert, Button, Field } from './ui';
+
+export interface ClientFormValues {
+  name: string;
+  phone: string;
+  cpf: string;
+}
+
+export const formatCpf = (cpf: string | null) =>
+  cpf ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : '';
+
+export function ClientForm({
+  initial,
+  currentId,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: Client;
+  currentId?: string;
+  submitLabel: string;
+  onSubmit: (values: ClientFormValues) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [phone, setPhone] = useState(initial ? formatPhone(initial.phone) : '');
+  const [cpf, setCpf] = useState(formatCpf(initial?.cpf ?? null));
+  const [similar, setSimilar] = useState<Client[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function checkSimilar() {
+    if (name.trim().length < 3 || name === initial?.name) return setSimilar([]);
+    try {
+      const found = await api<Client[]>(`/clients/similar?name=${encodeURIComponent(name)}`);
+      setSimilar(found.filter((c) => c.id !== currentId));
+    } catch {
+      setSimilar([]);
+    }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit({ name, phone, cpf });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="rounded-xl bg-white p-4 ring-1 ring-linha md:p-6">
+      {error && <Alert>{error}</Alert>}
+      <div className="grid gap-x-4 sm:grid-cols-3">
+        <Field
+          label="Nome"
+          required
+          autoComplete="off"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => void checkSimilar()}
+        />
+        <Field
+          label="Telefone (WhatsApp)"
+          type="tel"
+          inputMode="tel"
+          required
+          placeholder="(32) 99999-9999"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+        />
+        <Field
+          label="CPF (opcional)"
+          inputMode="numeric"
+          placeholder="000.000.000-00"
+          value={cpf}
+          onChange={(e) => setCpf(e.target.value)}
+        />
+      </div>
+      {similar.length > 0 && (
+        <div role="status" className="mb-4 rounded-lg bg-dourado/15 px-3 py-2 text-sm text-preto">
+          <p className="font-medium">Já existe cliente com nome parecido:</p>
+          <ul className="mt-1">
+            {similar.map((c) => (
+              <li key={c.id}>
+                {c.name} · {formatPhone(c.phone)}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-preto/70">Confira se não é a mesma pessoa antes de salvar.</p>
+        </div>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Salvando…' : submitLabel}
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancelar
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

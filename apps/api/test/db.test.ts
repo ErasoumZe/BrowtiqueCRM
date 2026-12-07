@@ -25,6 +25,7 @@ describe('migrate', () => {
     );
     expect(rows.map((r) => r.table_name)).toEqual([
       'audit_log',
+      'clients',
       'schema_migrations',
       'sessions',
       'user_permissions',
