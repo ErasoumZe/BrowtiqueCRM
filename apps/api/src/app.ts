@@ -18,17 +18,25 @@ import { registerInventoryRoutes } from './modules/inventory/inventory.routes';
 import { registerPermissionRoutes } from './modules/permissions/permissions.routes';
 import { registerScheduleRoutes } from './modules/schedule/schedule.routes';
 import { registerUserRoutes } from './modules/users/users.routes';
+import { EventHub } from './modules/whatsapp/events';
+import { createProviderFromConfig } from './modules/whatsapp/factory';
+import type { WhatsAppProvider } from './modules/whatsapp/provider';
+import { registerWhatsAppRoutes } from './modules/whatsapp/whatsapp.routes';
 import type { Storage } from './storage/storage';
 
 export async function buildApp({
   db,
   config,
   storage,
+  whatsapp = createProviderFromConfig(config),
+  events = new EventHub(),
   logger = false,
 }: {
   db: Db;
   config: Config;
   storage: Storage;
+  whatsapp?: WhatsAppProvider;
+  events?: EventHub;
   logger?: boolean;
 }) {
   const app = Fastify({ logger, trustProxy: true });
@@ -43,7 +51,7 @@ export async function buildApp({
   installErrorHandler(app, Boolean(config.webDistDir));
 
   installAuth(app, db);
-  const ctx: Ctx = { db, config, storage };
+  const ctx: Ctx = { db, config, storage, whatsapp, events };
   registerAuthRoutes(app, ctx);
   registerUserRoutes(app, ctx);
   registerPermissionRoutes(app, ctx);
@@ -53,6 +61,7 @@ export async function buildApp({
   registerClinicalRoutes(app, ctx);
   registerFinanceRoutes(app, ctx);
   registerInventoryRoutes(app, ctx);
+  registerWhatsAppRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;

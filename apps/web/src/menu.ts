@@ -12,6 +12,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   servicos_horarios: '/servicos',
   financeiro: '/caixa',
   estoque: '/estoque',
+  whatsapp: '/whatsapp',
 };
 
 export function buildMenu(me: Me): MenuItem[] {

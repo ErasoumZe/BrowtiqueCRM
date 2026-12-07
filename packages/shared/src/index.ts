@@ -5,3 +5,4 @@ export * from './schedule';
 export * from './clinical';
 export * from './finance';
 export * from './inventory';
+export * from './whatsapp';

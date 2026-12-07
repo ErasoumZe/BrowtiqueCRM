@@ -37,7 +37,7 @@ describe('login', () => {
   it('admin recebe todas as telas', async () => {
     await seedUser(db, { email: 'loren@browtique.test', role: 'admin' });
     const res = await login('loren@browtique.test', TEST_PASSWORD);
-    expect(res.json().screens).toEqual(['agenda', 'clientes', 'ficha_clinica', 'servicos_horarios', 'financeiro', 'estoque']);
+    expect(res.json().screens).toEqual(['agenda', 'clientes', 'ficha_clinica', 'servicos_horarios', 'financeiro', 'estoque', 'whatsapp']);
   });
 
   it('recusa senha errada', async () => {

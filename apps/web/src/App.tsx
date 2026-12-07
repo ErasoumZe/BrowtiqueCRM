@@ -18,6 +18,7 @@ import { LoginPage } from './pages/LoginPage';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { StockPage } from './pages/StockPage';
 import { UsersPage } from './pages/UsersPage';
+import { WhatsAppPage } from './pages/WhatsAppPage';
 
 const NoAccess = () => <p className="text-tinta/70">Você não tem acesso a esta tela.</p>;
 
@@ -54,7 +55,9 @@ export function App() {
               element={<ScreenOnly screen="servicos_horarios"><ServicesPage /></ScreenOnly>}
             />
             <Route path="/estoque" element={<ScreenOnly screen="estoque"><StockPage /></ScreenOnly>} />
-            <Route path="/caixa" element={<ScreenOnly screen="financeiro"><CashPage /></ScreenOnly>} />
+            <Route path="/whatsapp" element={<ScreenOnly screen="whatsapp"><WhatsAppPage /></ScreenOnly>} />
+            <Route path="/whatsapp/:id" element={<ScreenOnly screen="whatsapp"><WhatsAppPage /></ScreenOnly>} />
+            <Route path="/caixa"element={<ScreenOnly screen="financeiro"><CashPage /></ScreenOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

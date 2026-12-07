@@ -14,6 +14,7 @@ const DESCRIPTIONS: Record<string, string> = {
   '/servicos': 'Serviços, equipe e expediente',
   '/caixa': 'Entradas, saídas e repasses',
   '/estoque': 'Cosméticos e vendas',
+  '/whatsapp': 'Conversas com as clientes',
   '/usuarias': 'Quem acessa o sistema',
   '/permissoes': 'O que cada pessoa vê',
 };

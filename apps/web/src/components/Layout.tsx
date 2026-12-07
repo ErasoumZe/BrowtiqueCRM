@@ -5,6 +5,7 @@ import {
   Ellipsis,
   House,
   LogOut,
+  MessageCircle,
   Package,
   ShieldCheck,
   UserCog,
@@ -27,6 +28,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
   '/servicos': Clock,
   '/caixa': Wallet,
   '/estoque': Package,
+  '/whatsapp': MessageCircle,
   '/usuarias': UserCog,
   '/permissoes': ShieldCheck,
 };
