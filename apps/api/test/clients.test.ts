@@ -24,8 +24,14 @@ afterEach(async () => {
   await db.close();
 });
 
+/** Cadastra com uma data de nascimento padrão, que cada teste pode sobrescrever. */
 const create = (cookie: string, payload: Record<string, unknown>) =>
-  app.inject({ method: 'POST', url: '/api/clients', headers: { cookie }, payload });
+  app.inject({
+    method: 'POST',
+    url: '/api/clients',
+    headers: { cookie },
+    payload: { birthDate: '1990-05-10', ...payload },
+  });
 const list = (cookie: string, query = '') =>
   app.inject({ method: 'GET', url: `/api/clients${query}`, headers: { cookie } });
 
@@ -54,9 +60,16 @@ describe('cadastro', () => {
     expect(res.json()).toMatchObject({
       name: 'Ana Souza',
       phone: '+5532991181088',
+      birthDate: '1990-05-10',
       cpf: '52998224725',
       anonymized: false,
     });
+  });
+
+  it('exige a data de nascimento', async () => {
+    const res = await create(julya, { name: 'Ana', phone: '32991181088', birthDate: undefined });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe('Informe a data de nascimento.');
   });
 
   it('recusa telefone repetido, mesmo escrito diferente', async () => {
@@ -162,7 +175,12 @@ describe('edição e LGPD', () => {
     ).toBe(403);
     const res = await app.inject({ method: 'POST', url, headers: { cookie: admin }, payload: {} });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ name: 'Cliente removida', cpf: null, anonymized: true });
+    expect(res.json()).toMatchObject({
+      name: 'Cliente removida',
+      cpf: null,
+      birthDate: null,
+      anonymized: true,
+    });
     expect(res.json().phone).not.toContain('991181088');
     expect((await list(julya)).json().total).toBe(0);
     // O telefone volta a ficar livre para um novo cadastro.

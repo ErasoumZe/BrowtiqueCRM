@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
-import { ClientForm, formatCpf } from '../components/ClientForm';
+import { ClientForm, formatBirthDate, formatCpf } from '../components/ClientForm';
 import { Alert, Button, PageTitle } from '../components/ui';
 
 function History({ clientId }: { clientId: string }) {
@@ -125,6 +125,14 @@ export function ClientPage() {
             <div>
               <dt className="text-xs uppercase tracking-wide text-preto/50">Telefone</dt>
               <dd className="mt-1">{formatPhone(client.phone)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-preto/50">Nascimento</dt>
+              <dd className="mt-1">
+                {formatBirthDate(client.birthDate) || (
+                  <span className="text-bordo">Falta cadastrar. Clique em Editar.</span>
+                )}
+              </dd>
             </div>
             <div>
               <dt className="text-xs uppercase tracking-wide text-preto/50">CPF</dt>

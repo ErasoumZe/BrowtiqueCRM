@@ -10,6 +10,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../../api';
+import { brDateToIso } from '../../masks';
 import type { Catalog } from '../../catalog';
 import { Modal, Select } from '../Modal';
 import { Alert, Button, Field } from '../ui';
@@ -121,7 +122,13 @@ export function NewAppointmentDialog({
           ...slot,
           ...(client.kind === 'existing'
             ? { clientId: client.client.id }
-            : { newClient: { name: client.name, phone: client.phone } }),
+            : {
+                newClient: {
+                  name: client.name,
+                  phone: client.phone,
+                  birthDate: brDateToIso(client.birthDate),
+                },
+              }),
         },
       });
       onSaved();
@@ -136,7 +143,13 @@ export function NewAppointmentDialog({
     <Modal title="Novo horário" onClose={onClose}>
       <form onSubmit={submit}>
         {error && <Alert>{error}</Alert>}
-        <ClientPicker value={client} onChange={setClient} />
+        <ClientPicker
+          value={client}
+          onChange={(next) => {
+            setClient(next);
+            setError(null);
+          }}
+        />
         <SlotFields catalog={catalog} {...slot} set={(p) => setSlot({ ...slot, ...p })} />
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? 'Marcando…' : 'Marcar horário'}

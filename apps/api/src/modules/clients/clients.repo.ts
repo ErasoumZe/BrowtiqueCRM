@@ -5,19 +5,22 @@ interface ClientRow {
   id: string;
   name: string;
   phone: string;
+  birth_date: string | null;
   cpf: string | null;
   anonymized_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
 
-const COLUMNS = 'id, name, phone, cpf, anonymized_at, created_at, updated_at';
+const COLUMNS = `id, name, phone, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, cpf,
+  anonymized_at, created_at, updated_at`;
 export const PAGE_SIZE = 50;
 
 const toClient = (r: ClientRow): Client => ({
   id: r.id,
   name: r.name,
   phone: r.phone,
+  birthDate: r.birth_date,
   cpf: r.cpf,
   anonymized: r.anonymized_at !== null,
   createdAt: new Date(r.created_at).toISOString(),
@@ -80,9 +83,10 @@ export async function findConflict(
 
 export async function insertClient(db: Db, input: ClientInput): Promise<Client> {
   const { rows } = await db.query<ClientRow>(
-    `INSERT INTO clients (name, search_name, phone, cpf) VALUES ($1, $2, $3, $4)
+    `INSERT INTO clients (name, search_name, phone, birth_date, cpf)
+     VALUES ($1, $2, $3, $4::date, $5)
      RETURNING ${COLUMNS}`,
-    [input.name, searchKey(input.name), input.phone, input.cpf],
+    [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf],
   );
   return toClient(rows[0]!);
 }
@@ -98,6 +102,7 @@ export async function updateClient(
         search_name = COALESCE($3::text, search_name),
         phone = COALESCE($4::text, phone),
         cpf = CASE WHEN $5::boolean THEN $6::text ELSE cpf END,
+        birth_date = COALESCE($7::date, birth_date),
         updated_at = now()
       WHERE id = $1 RETURNING ${COLUMNS}`,
     [
@@ -107,6 +112,7 @@ export async function updateClient(
       patch.phone ?? null,
       patch.cpf !== undefined,
       patch.cpf ?? null,
+      patch.birthDate ?? null,
     ],
   );
   return toClient(rows[0]!);
@@ -119,6 +125,7 @@ export async function anonymizeClient(db: Db, id: string): Promise<Client> {
         search_name = 'cliente removida',
         phone = '+000' || replace(id::text, '-', ''),
         cpf = NULL,
+        birth_date = NULL,
         anonymized_at = now(),
         updated_at = now()
       WHERE id = $1 RETURNING ${COLUMNS}`,

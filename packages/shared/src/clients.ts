@@ -78,7 +78,25 @@ const cpfField = z
     return cpf;
   });
 
-export const clientInputSchema = z.object({ name: nameField, phone: phoneField, cpf: cpfField });
+/** Data real, entre 1900 e hoje, no formato YYYY-MM-DD. */
+export function isValidBirthDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
+  return value >= '1900-01-01' && value <= new Date().toISOString().slice(0, 10);
+}
+
+const birthDateField = z
+  .string('Informe a data de nascimento.')
+  .min(1, 'Informe a data de nascimento.')
+  .refine(isValidBirthDate, 'Data de nascimento inválida.');
+
+export const clientInputSchema = z.object({
+  name: nameField,
+  phone: phoneField,
+  birthDate: birthDateField,
+  cpf: cpfField,
+});
 export type ClientInput = z.output<typeof clientInputSchema>;
 
 export const clientPatchSchema = clientInputSchema
@@ -107,6 +125,8 @@ export interface Client {
   id: string;
   name: string;
   phone: string;
+  /** YYYY-MM-DD. Pode faltar em clientes importadas do WaSeller. */
+  birthDate: string | null;
   cpf: string | null;
   anonymized: boolean;
   createdAt: string;

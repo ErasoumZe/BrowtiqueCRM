@@ -58,19 +58,31 @@ describe('searchKey', () => {
 });
 
 describe('clientInputSchema', () => {
+  const birthDate = '1990-05-10';
+
   it('normaliza telefone e CPF', () => {
     expect(
-      clientInputSchema.parse({ name: ' Ana ', phone: '(32) 99118-1088', cpf: '529.982.247-25' }),
-    ).toEqual({ name: 'Ana', phone: '+5532991181088', cpf: '52998224725' });
+      clientInputSchema.parse({ name: ' Ana ', phone: '(32) 99118-1088', birthDate, cpf: '529.982.247-25' }),
+    ).toEqual({ name: 'Ana', phone: '+5532991181088', birthDate, cpf: '52998224725' });
   });
   it('CPF vazio vira null', () => {
-    expect(clientInputSchema.parse({ name: 'Ana', phone: '32991181088', cpf: '' }).cpf).toBeNull();
+    expect(clientInputSchema.parse({ name: 'Ana', phone: '32991181088', birthDate, cpf: '' }).cpf).toBeNull();
   });
   it('mensagens em português', () => {
-    const phone = clientInputSchema.safeParse({ name: 'Ana', phone: '123' });
+    const phone = clientInputSchema.safeParse({ name: 'Ana', phone: '123', birthDate });
     expect(phone.error?.issues[0]?.message).toBe('Telefone inválido.');
-    const cpf = clientInputSchema.safeParse({ name: 'Ana', phone: '32991181088', cpf: '123' });
+    const cpf = clientInputSchema.safeParse({ name: 'Ana', phone: '32991181088', birthDate, cpf: '123' });
     expect(cpf.error?.issues[0]?.message).toBe('CPF inválido.');
+  });
+  it('exige data de nascimento válida e no passado', () => {
+    const base = { name: 'Ana', phone: '32991181088' };
+    expect(clientInputSchema.safeParse(base).error?.issues[0]?.message).toBe(
+      'Informe a data de nascimento.',
+    );
+    for (const bad of ['1990-02-30', '1899-12-31', '2999-01-01', '10/05/1990']) {
+      const r = clientInputSchema.safeParse({ ...base, birthDate: bad });
+      expect(r.error?.issues[0]?.message).toMatch(/data de nascimento/i);
+    }
   });
   it('patch aceita campos soltos', () => {
     expect(clientPatchSchema.parse({ phone: '32991181088' })).toEqual({ phone: '+5532991181088' });

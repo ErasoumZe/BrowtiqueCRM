@@ -1,11 +1,13 @@
 import { formatPhone, type Client, type ClientList } from '@browtique/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../../api';
+import { maskBrDate, maskPhone } from '../../masks';
 import { Field } from '../ui';
 
 export type ClientChoice =
   | { kind: 'existing'; client: Pick<Client, 'id' | 'name' | 'phone'> }
-  | { kind: 'new'; name: string; phone: string };
+  /** birthDate fica como digitado (dd/mm/aaaa); quem envia converte. */
+  | { kind: 'new'; name: string; phone: string; birthDate: string };
 
 export function ClientPicker({
   value,
@@ -61,7 +63,16 @@ export function ClientPicker({
           required
           placeholder="(32) 99999-9999"
           value={value.phone}
-          onChange={(e) => onChange({ ...value, phone: e.target.value })}
+          onChange={(e) => onChange({ ...value, phone: maskPhone(e.target.value) })}
+        />
+        <Field
+          label="Nascimento da cliente"
+          inputMode="numeric"
+          required
+          placeholder="dd/mm/aaaa"
+          maxLength={10}
+          value={value.birthDate}
+          onChange={(e) => onChange({ ...value, birthDate: maskBrDate(e.target.value) })}
         />
       </div>
     );
@@ -89,7 +100,15 @@ export function ClientPicker({
       <button
         type="button"
         className="text-sm text-bordo hover:underline"
-        onClick={() => onChange({ kind: 'new', name: q, phone: '' })}
+        onClick={() =>
+          onChange({
+            kind: 'new',
+            // O que foi digitado na busca vira nome ou telefone, conforme for.
+            name: /\d/.test(q) ? '' : q,
+            phone: /\d/.test(q) ? maskPhone(q) : '',
+            birthDate: '',
+          })
+        }
       >
         + Cadastrar cliente nova
       </button>

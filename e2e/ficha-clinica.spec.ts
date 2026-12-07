@@ -17,7 +17,7 @@ async function loginAdmin(page: Page) {
 test('anamnese, autorização de imagem e foto protegida', async ({ page, browser }) => {
   await loginAdmin(page);
   const created = await page.request.post('/api/clients', {
-    data: { name: 'Cliente da Ficha', phone: '(32) 97111-0000' },
+    data: { name: 'Cliente da Ficha', phone: '(32) 97111-0000', birthDate: '1992-03-15' },
   });
   expect(created.ok()).toBe(true);
 

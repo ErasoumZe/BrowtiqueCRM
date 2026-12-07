@@ -1,16 +1,28 @@
 import { formatPhone, type Client } from '@browtique/shared';
 import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../api';
+import { brDateToIso, isoToBrDate, maskBrDate, maskCpf, maskPhone } from '../masks';
 import { Alert, Button, Field } from './ui';
 
 export interface ClientFormValues {
   name: string;
   phone: string;
+  birthDate: string;
   cpf: string;
 }
 
 export const formatCpf = (cpf: string | null) =>
   cpf ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : '';
+
+/** "10/05/1990 · 36 anos" */
+export function formatBirthDate(birthDate: string | null): string {
+  if (!birthDate) return '';
+  const [y, m, d] = birthDate.split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y!;
+  if (now.getMonth() + 1 < m! || (now.getMonth() + 1 === m && now.getDate() < d!)) age--;
+  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y} · ${age} anos`;
+}
 
 export function ClientForm({
   initial,
@@ -27,6 +39,7 @@ export function ClientForm({
 }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [phone, setPhone] = useState(initial ? formatPhone(initial.phone) : '');
+  const [birthDate, setBirthDate] = useState(isoToBrDate(initial?.birthDate ?? null));
   const [cpf, setCpf] = useState(formatCpf(initial?.cpf ?? null));
   const [similar, setSimilar] = useState<Client[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +60,7 @@ export function ClientForm({
     setBusy(true);
     setError(null);
     try {
-      await onSubmit({ name, phone, cpf });
+      await onSubmit({ name, phone, birthDate: brDateToIso(birthDate), cpf });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -58,7 +71,7 @@ export function ClientForm({
   return (
     <form onSubmit={submit} className="rounded-xl bg-white p-4 ring-1 ring-linha md:p-6">
       {error && <Alert>{error}</Alert>}
-      <div className="grid gap-x-4 sm:grid-cols-3">
+      <div className="grid gap-x-4 sm:grid-cols-2">
         <Field
           label="Nome"
           required
@@ -74,14 +87,24 @@ export function ClientForm({
           required
           placeholder="(32) 99999-9999"
           value={phone}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(e) => setPhone(maskPhone(e.target.value))}
+        />
+        <Field
+          label="Data de nascimento"
+          inputMode="numeric"
+          required
+          placeholder="dd/mm/aaaa"
+          maxLength={10}
+          value={birthDate}
+          onChange={(e) => setBirthDate(maskBrDate(e.target.value))}
         />
         <Field
           label="CPF (opcional)"
           inputMode="numeric"
           placeholder="000.000.000-00"
+          maxLength={14}
           value={cpf}
-          onChange={(e) => setCpf(e.target.value)}
+          onChange={(e) => setCpf(maskCpf(e.target.value))}
         />
       </div>
       {similar.length > 0 && (

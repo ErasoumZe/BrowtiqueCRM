@@ -14,16 +14,23 @@ test('cadastra, busca sem acento, edita e avisa telefone repetido', async ({ pag
 
   await page.getByRole('button', { name: 'Nova cliente' }).click();
   await page.getByLabel('Nome').fill('Joséfa Antônia');
-  await page.getByLabel('Telefone (WhatsApp)').fill('(32) 98111-2233');
-  await page.getByLabel('CPF (opcional)').fill('529.982.247-25');
+  // Digitado sem pontuação: as máscaras formatam.
+  await page.getByLabel('Telefone (WhatsApp)').pressSequentially('32981112233');
+  await expect(page.getByLabel('Telefone (WhatsApp)')).toHaveValue('(32) 98111-2233');
+  await page.getByLabel('Data de nascimento').pressSequentially('15031990');
+  await expect(page.getByLabel('Data de nascimento')).toHaveValue('15/03/1990');
+  await page.getByLabel('CPF (opcional)').pressSequentially('52998224725');
+  await expect(page.getByLabel('CPF (opcional)')).toHaveValue('529.982.247-25');
   await page.getByRole('button', { name: 'Cadastrar' }).click();
   await expect(page.getByRole('heading', { name: 'Joséfa Antônia' })).toBeVisible();
   await expect(page.getByText('529.982.247-25')).toBeVisible();
+  await expect(page.getByText(/15\/03\/1990 · \d+ anos/)).toBeVisible();
 
   await page.getByRole('link', { name: '← Clientes' }).click();
   await page.getByRole('button', { name: 'Nova cliente' }).click();
   await page.getByLabel('Nome').fill('Outra Pessoa');
   await page.getByLabel('Telefone (WhatsApp)').fill('32 98111-2233');
+  await page.getByLabel('Data de nascimento').fill('01/01/1985');
   await page.getByRole('button', { name: 'Cadastrar' }).click();
   await expect(page.getByText('Já existe uma cliente com este telefone.')).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar' }).click();

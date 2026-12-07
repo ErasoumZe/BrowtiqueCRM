@@ -23,7 +23,7 @@ beforeEach(async () => {
   admin = await loginAs(app, 'loren@browtique.test');
   julya = await loginAs(app, 'julya@browtique.test');
   raissa = await loginAs(app, 'raissa@browtique.test');
-  anaId = (await call(app, 'POST', '/api/clients', admin, { name: 'Ana', phone: '32991181088' })).json().id;
+  anaId = (await call(app, 'POST', '/api/clients', admin, { name: 'Ana', phone: '32991181088', birthDate: '1990-05-10' })).json().id;
 });
 afterEach(async () => {
   await app.close();

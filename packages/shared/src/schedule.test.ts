@@ -87,7 +87,7 @@ describe('schemas', () => {
     );
     const withNew = appointmentCreateSchema.parse({
       ...base,
-      newClient: { name: 'Ana', phone: '32991181088' },
+      newClient: { name: 'Ana', phone: '32991181088', birthDate: '1990-05-10' },
     });
     expect(withNew.newClient?.phone).toBe('+5532991181088');
   });

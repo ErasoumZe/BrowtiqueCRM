@@ -19,6 +19,10 @@ describe('migrate', () => {
   it('cria as tabelas e pode rodar duas vezes', async () => {
     const d = await freshDb();
     await migrate(d);
+    const cols = await d.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = 'clients' AND column_name = 'birth_date'`,
+    );
+    expect(cols.rows).toHaveLength(1);
     const { rows } = await d.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = 'public' ORDER BY table_name`,

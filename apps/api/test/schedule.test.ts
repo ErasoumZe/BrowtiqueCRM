@@ -40,7 +40,7 @@ beforeEach(async () => {
     { weekday: 2, start: '09:00', end: '18:00' },
   ]);
   anaId = (
-    await call(app, 'POST', '/api/clients', admin, { name: 'Ana Souza', phone: '32991181088' })
+    await call(app, 'POST', '/api/clients', admin, { name: 'Ana Souza', phone: '32991181088', birthDate: '1990-05-10' })
   ).json().id;
 });
 afterEach(async () => {
@@ -155,7 +155,7 @@ describe('marcar horário', () => {
   });
 
   it('cadastra cliente nova na hora', async () => {
-    const res = await book('10:00', { clientId: undefined, newClient: { name: 'Bia', phone: '32988887777' } });
+    const res = await book('10:00', { clientId: undefined, newClient: { name: 'Bia', phone: '32988887777', birthDate: '1995-01-20' } });
     expect(res.statusCode).toBe(201);
     expect(res.json().client).toMatchObject({ name: 'Bia', phone: '+5532988887777' });
   });

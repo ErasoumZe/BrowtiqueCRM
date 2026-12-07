@@ -51,6 +51,7 @@ test('configura o studio, marca, recusa conflito e registra no histórico', asyn
   await page.getByRole('button', { name: '+ Cadastrar cliente nova' }).click();
   await page.getByLabel('Nome da cliente').fill('Cliente da Agenda');
   await page.getByLabel('Telefone da cliente').fill('(32) 97000-1234');
+  await page.getByLabel('Nascimento da cliente').fill('20/08/1993');
   await page.getByLabel('Serviço', { exact: true }).selectOption({ label: 'Design de sobrancelhas (40 min)' });
   await page.getByRole('button', { name: 'Marcar horário' }).click();
   const card = page.getByRole('button', { name: /10:00 às 10:40: Cliente da Agenda/ });

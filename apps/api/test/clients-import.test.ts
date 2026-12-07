@@ -16,7 +16,7 @@ beforeEach(async () => {
     method: 'POST',
     url: '/api/clients',
     headers: { cookie: admin },
-    payload: { name: 'Ana Cadastrada', phone: '32991181088' },
+    payload: { name: 'Ana Cadastrada', phone: '32991181088', birthDate: '1990-05-10' },
   });
 });
 afterEach(async () => {
