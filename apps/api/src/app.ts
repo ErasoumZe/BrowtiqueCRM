@@ -5,6 +5,7 @@ import type { Config } from './config';
 import type { Ctx } from './context';
 import { registerAuthRoutes } from './modules/auth/auth.routes';
 import { installAuth } from './modules/auth/guards';
+import { registerPermissionRoutes } from './modules/permissions/permissions.routes';
 import { registerUserRoutes } from './modules/users/users.routes';
 import type { Db } from './db/db';
 import { installErrorHandler } from './http/errors';
@@ -29,6 +30,7 @@ export async function buildApp({
   const ctx: Ctx = { db, config };
   registerAuthRoutes(app, ctx);
   registerUserRoutes(app, ctx);
+  registerPermissionRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;
