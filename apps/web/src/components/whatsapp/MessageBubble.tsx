@@ -8,6 +8,7 @@ import {
 } from '@browtique/shared';
 import { AlertCircle, Ban, Check, CheckCheck, ChevronDown, Clock, Copy, Download, FileText, Reply, Smartphone, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ContactCard, LocationCard } from './ExtrasUi';
 
 const TZ = 'America/Sao_Paulo';
 const hourOf = (iso: string) =>
@@ -158,15 +159,18 @@ export function MessageBubble({
   const delivery = out && m.sentBy ? deliverySeconds(m) : null;
 
   const close = () => setMenu(false);
+  // Contato e localização viram cartões; figurinha aparece solta, sem balão (como no WhatsApp).
+  const special = m.type === 'contato' || m.type === 'localizacao';
+  const sticker = m.type === 'figurinha' && !!m.media && !m.deleted;
   // Largura reservada no fim do texto para a hora (e nome/tempo de entrega) não encostar.
   const timeSpace = out ? (m.sentBy ? (delivery ? 'w-[9.5rem]' : 'w-[7rem]') : 'w-[5rem]') : 'w-[3.25rem]';
 
   return (
     <div id={`msg-${m.id}`} className={`flex ${out ? 'justify-end' : 'justify-start'} ${first ? 'mt-2' : ''} ${reactions.length ? 'mb-3.5' : ''}`}>
       <div
-        className={`group relative max-w-[85%] rounded-[14px] px-2.5 pt-1.5 pb-1 shadow-[0_1px_0.5px_rgba(31,26,28,0.13)] transition sm:max-w-[65%] ${
-          out ? 'bg-bordo text-white' : 'bg-white text-tinta'
-        } ${first ? (out ? 'rounded-tr-[4px]' : 'rounded-tl-[4px]') : ''} ${m.status === 'falhou' ? 'ring-2 ring-bordo/40' : ''} ${
+        className={`group relative flex max-w-[85%] flex-col rounded-[14px] px-2.5 pt-1.5 pb-1 transition sm:max-w-[65%] ${
+          sticker ? '' : `shadow-[0_1px_0.5px_rgba(31,26,28,0.13)] ${out ? 'bg-bordo text-white' : 'bg-white text-tinta'}`
+        } ${first && !sticker ? (out ? 'rounded-tr-[4px]' : 'rounded-tl-[4px]') : ''} ${m.status === 'falhou' ? 'ring-2 ring-bordo/40' : ''} ${
           flash ? 'animate-[pulse_0.6s_ease-in-out_2]' : ''
         }`}
         onContextMenu={(e) => {
@@ -175,7 +179,7 @@ export function MessageBubble({
         }}
       >
         {/* Rabinho da primeira mensagem do grupo, como no WhatsApp. */}
-        {first && (
+        {first && !sticker && (
           <svg
             viewBox="0 0 8 13"
             aria-hidden
@@ -207,7 +211,9 @@ export function MessageBubble({
             {!m.media && m.type !== 'texto' && !m.body && (
               <p className="text-[14px] italic opacity-70">{MESSAGE_TYPE_PLACEHOLDER[m.type]}</p>
             )}
-            {m.body && (
+            {m.type === 'contato' && <ContactCard m={m} />}
+            {m.type === 'localizacao' && <LocationCard m={m} />}
+            {m.body && !special && (
               <p className="whitespace-pre-wrap break-words text-[14.5px] leading-[1.35]">
                 <Highlighted text={m.body} term={search} />
                 {/* Espaço reservado para a hora não encostar no texto. */}
@@ -218,8 +224,8 @@ export function MessageBubble({
         )}
 
         <p
-          className={`flex items-center justify-end gap-1 text-[11px] leading-none ${m.body && !m.deleted ? '-mt-3.5' : 'mt-1'} ${
-            out ? 'text-white/65' : 'text-tinta/45'
+          className={`flex items-center gap-1 self-end text-[11px] leading-none ${m.body && !m.deleted && !special ? '-mt-3.5' : 'mt-1'} ${
+            sticker ? 'w-fit self-end rounded-full bg-tinta/40 px-2 py-1 text-white' : out ? 'text-white/65' : 'text-tinta/45'
           }`}
         >
           {out && m.viaPhone && <Smartphone className="size-3" aria-label="Enviada pelo celular" />}

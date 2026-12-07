@@ -62,6 +62,9 @@ export interface OutboundMedia {
   mime: string;
   fileName: string;
   caption: string;
+  /** Mensagem de voz (Ogg/Opus): aparece com a onda e o microfone no celular da cliente. */
+  voice?: boolean;
+  seconds?: number;
 }
 
 /**
@@ -84,6 +87,8 @@ export interface WhatsAppProvider {
   readonly name: WaProvider;
   sendText(phoneE164: string, text: string, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
   sendMedia(phoneE164: string, media: OutboundMedia, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
+  /** Envia um cartão de contato. */
+  sendContact?(phoneE164: string, contact: { name: string; phone: string }, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
   /** Reage a uma mensagem (emoji vazio remove). */
   react?(phoneE164: string, target: MessageRef, emoji: string): Promise<void>;
   /** Apaga para todos uma mensagem enviada pelo studio. */
@@ -145,6 +150,11 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     },
     async setTyping(to: string, typing: boolean) {
       if (typing) provider.typing.push(to);
+    },
+    async sendContact(to: string, contact: { name: string; phone: string }) {
+      provider.check();
+      provider.sent.push({ to, text: `[contato] ${contact.name} ${contact.phone}` });
+      return { providerMessageId: `sim-${randomUUID()}` };
     },
     async react(to: string, target: MessageRef, emoji: string) {
       provider.reactions.push({ to, target: target.providerMessageId, emoji });

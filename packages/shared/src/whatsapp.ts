@@ -4,7 +4,7 @@ import { normalizePhone } from './clients';
 export const WA_PROVIDERS = ['simulador', 'baileys', 'evolution', 'meta'] as const;
 export type WaProvider = (typeof WA_PROVIDERS)[number];
 
-export const MESSAGE_TYPES = ['texto', 'imagem', 'audio', 'video', 'documento', 'figurinha', 'outro'] as const;
+export const MESSAGE_TYPES = ['texto', 'imagem', 'audio', 'video', 'documento', 'figurinha', 'contato', 'localizacao', 'outro'] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 
 /** Como mídias aparecem no texto da conversa (o arquivo em si entra numa etapa futura). */
@@ -15,6 +15,8 @@ export const MESSAGE_TYPE_PLACEHOLDER: Record<MessageType, string> = {
   video: '[vídeo]',
   documento: '[documento]',
   figurinha: '[figurinha]',
+  contato: '[contato]',
+  localizacao: '[localização]',
   outro: '[mensagem]',
 };
 
@@ -85,6 +87,33 @@ export interface ChatMessage {
   deleted: boolean;
 }
 
+/** Cartão de contato: o corpo da mensagem guarda "Nome", quebra de linha, "+55telefone". */
+export const contactBody = (name: string, phone: string) => `${name.trim()}\n${phone}`;
+export function parseContactBody(body: string): { name: string; phone: string } | null {
+  const [name, phone] = body.split('\n');
+  return name && phone ? { name, phone } : null;
+}
+
+/** Localização: o corpo guarda "lat,lng", quebra de linha, nome ou endereço. */
+export const locationBody = (lat: number, lng: number, label: string) => `${lat},${lng}\n${label.trim()}`;
+export function parseLocationBody(body: string): { lat: number; lng: number; label: string } | null {
+  const [coords, ...rest] = body.split('\n');
+  const [lat, lng] = (coords ?? '').split(',').map(Number);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat: lat!, lng: lng!, label: rest.join(' ') } : null;
+}
+
+export const sendContactSchema = z.object({
+  name: z.string().trim().min(1, 'Informe o nome do contato.').max(80),
+  phone: z.string().transform((value, ctx) => {
+    const phone = normalizePhone(value);
+    if (!phone) {
+      ctx.addIssue({ code: 'custom', message: 'Telefone inválido.' });
+      return z.NEVER;
+    }
+    return phone;
+  }),
+});
+
 /** Emojis do atalho de reação, como no WhatsApp. */
 export const QUICK_REACTIONS = ['❤️', '😂', '👍', '🙏', '😍', '😮'] as const;
 
@@ -134,6 +163,8 @@ const PREVIEW_ICONS: [string, string, string][] = [
   ['[áudio]', '🎤', 'Áudio'],
   ['[documento]', '📄', 'Documento'],
   ['[figurinha]', '🩷', 'Figurinha'],
+  ['[contato]', '👤', 'Contato'],
+  ['[localização]', '📍', 'Localização'],
 ];
 export function previewLabel(preview: string): string {
   for (const [tag, icon, label] of PREVIEW_ICONS) {

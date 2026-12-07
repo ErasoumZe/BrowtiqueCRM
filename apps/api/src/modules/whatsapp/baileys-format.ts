@@ -1,7 +1,8 @@
-import { normalizePhone, type MessageStatus, type MessageType } from '@browtique/shared';
+import { contactBody, locationBody, normalizePhone, type MessageStatus, type MessageType } from '@browtique/shared';
 
 type Json = Record<string, unknown>;
 export const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {});
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** Tira os "envelopes" (mensagem temporária, ver uma vez, editada) e devolve o conteúdo real. */
 function unwrap(message: Json): Json {
@@ -34,6 +35,17 @@ export function readMessage(raw: unknown): { type: MessageType; text: string } |
   if (message.audioMessage) return { type: 'audio', text: '' };
   if (message.documentMessage) return { type: 'documento', text: String(obj(message.documentMessage).fileName ?? '') };
   if (message.stickerMessage) return { type: 'figurinha', text: '' };
+  const contact = obj(message.contactMessage ?? obj(list(obj(message.contactsArrayMessage).contacts)[0]));
+  if (typeof contact.vcard === 'string') {
+    const waid = /waid=(\d+)/.exec(contact.vcard)?.[1] ?? /TEL[^:]*:([+\d\s()-]+)/.exec(contact.vcard)?.[1]?.replace(/\D/g, '');
+    const phone = waid ? normalizePhone(`+${waid}`) : null;
+    const name = String(contact.displayName ?? /FN:(.*)/.exec(contact.vcard)?.[1] ?? 'Contato').trim();
+    return phone ? { type: 'contato', text: contactBody(name, phone) } : { type: 'outro', text: '' };
+  }
+  const loc = obj(message.locationMessage ?? message.liveLocationMessage);
+  if (typeof loc.degreesLatitude === 'number') {
+    return { type: 'localizacao', text: locationBody(loc.degreesLatitude, Number(loc.degreesLongitude), String(loc.name ?? loc.address ?? '')) };
+  }
   // Só a chave de criptografia, sem conteúdo: não é mensagem.
   const keys = Object.keys(message).filter((k) => k !== 'messageContextInfo' && k !== 'senderKeyDistributionMessage');
   if (keys.length === 0) return null;

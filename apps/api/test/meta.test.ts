@@ -105,6 +105,29 @@ describe('API oficial da Meta', () => {
     expect(data.toString()).toBe('JPEGDATA');
   });
 
+  it('lê contato e localização; envia cartão de contato no formato da Meta', async () => {
+    const meta = createMetaProvider(base);
+    const events = meta.parseWebhook(
+      webhook({
+        messages: [
+          { from: '553291181088', id: 'w1', type: 'contacts', contacts: [{ name: { formatted_name: 'Bia Lima' }, phones: [{ wa_id: '553288887777' }] }] },
+          { from: '553291181088', id: 'w2', type: 'location', location: { latitude: -21.76, longitude: -43.35, address: 'Rua X, 10' } },
+        ],
+      }),
+    );
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'contato', text: 'Bia Lima\n+5532988887777' }),
+      expect.objectContaining({ type: 'localizacao', text: '-21.76,-43.35\nRua X, 10' }),
+    ]);
+
+    const { calls, fetchImpl } = fakeFetch(200, { messages: [{ id: 'wamid.C' }] });
+    await createMetaProvider({ ...base, fetchImpl }).sendContact!('+5532991181088', { name: 'Yara Design', phone: '+5532988881111' });
+    expect(JSON.parse(String(calls[0]!.init!.body))).toMatchObject({
+      type: 'contacts',
+      contacts: [{ name: { formatted_name: 'Yara Design', first_name: 'Yara' }, phones: [{ wa_id: '5532988881111' }] }],
+    });
+  });
+
   it('ignora eventos de outro número da conta', () => {
     const body = webhook({ messages: [{ from: '553291181088', id: 'x', type: 'text', text: { body: 'oi' } }] });
     (body.entry[0]!.changes[0]!.value as { metadata: { phone_number_id: string } }).metadata.phone_number_id = '2222';

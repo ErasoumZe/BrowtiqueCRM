@@ -261,6 +261,22 @@ describe('formato das mensagens do Baileys', () => {
     ]);
   });
 
+  it('cartão de contato e localização que a cliente manda', async () => {
+    const chat = '5532991181088@s.whatsapp.net';
+    const vcard = 'BEGIN:VCARD\nVERSION:3.0\nFN:Bia Lima\nTEL;type=CELL;waid=553288887777:+55 32 8888-7777\nEND:VCARD';
+    const events = await toInboundMessages(
+      [
+        { key: { remoteJid: chat, id: 'C1' }, message: { contactMessage: { displayName: 'Bia Lima', vcard } } },
+        { key: { remoteJid: chat, id: 'L1' }, message: { locationMessage: { degreesLatitude: -21.76, degreesLongitude: -43.35, name: 'Browtique' } } },
+      ],
+      async () => null,
+    );
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'contato', text: 'Bia Lima\n+5532988887777' }),
+      expect.objectContaining({ type: 'localizacao', text: '-21.76,-43.35\nBrowtique' }),
+    ]);
+  });
+
   it('status numérico do WhatsApp', () => {
     expect(
       toStatusEvents([

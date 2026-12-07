@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import {
   assignSchema,
   reactSchema,
+  sendContactSchema,
   sendMessageSchema,
   simulateIncomingSchema,
   startConversationSchema,
@@ -31,6 +32,10 @@ import {
   readMessageMedia,
   sendMessage,
   sendUploadedMedia,
+  recentStickers,
+  sendContactCard,
+  sendSticker,
+  sendVoiceNote,
   setConversationStatus,
   startConversation,
 } from './whatsapp.service';
@@ -219,6 +224,37 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
     const caption = z.string().trim().max(1000).parse(fieldValue(upload.fields, 'caption') ?? '');
     const replyToId = z.uuid().optional().parse(fieldValue(upload.fields, 'replyToId'));
     return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption, replyToId }));
+  });
+
+  // Figurinha: arquivo WebP novo (multipart) ou reenvio de uma recente ({ messageId }).
+  app.post('/api/whatsapp/conversations/:id/sticker', async (req, reply) => {
+    const user = requireScreen(req, 'whatsapp');
+    const { id } = idParams.parse(req.params);
+    const source = req.isMultipart()
+      ? { data: (await readUpload(req)).data }
+      : z.object({ messageId: z.uuid('Figurinha inválida.') }).parse(req.body);
+    return reply.status(201).send(await sendSticker(ctx, user.id, id, source));
+  });
+  app.get('/api/whatsapp/stickers', async (req) => {
+    requireScreen(req, 'whatsapp');
+    return recentStickers(db);
+  });
+
+  // Cartão de contato.
+  app.post('/api/whatsapp/conversations/:id/contact', async (req, reply) => {
+    const user = requireScreen(req, 'whatsapp');
+    const { id } = idParams.parse(req.params);
+    return reply.status(201).send(await sendContactCard(ctx, user.id, id, sendContactSchema.parse(req.body)));
+  });
+
+  // Mensagem de voz gravada no navegador.
+  app.post('/api/whatsapp/conversations/:id/voice', async (req, reply) => {
+    const user = requireScreen(req, 'whatsapp');
+    const { id } = idParams.parse(req.params);
+    const upload = await readUpload(req);
+    const seconds = z.coerce.number().int().min(0).max(3600).optional().parse(fieldValue(upload.fields, 'seconds'));
+    const replyToId = z.uuid().optional().parse(fieldValue(upload.fields, 'replyToId'));
+    return reply.status(201).send(await sendVoiceNote(ctx, user.id, id, { data: upload.data, seconds: seconds ?? null, replyToId }));
   });
 
   app.get('/api/whatsapp/messages/:id/media', async (req, reply) => {

@@ -3,7 +3,7 @@ import type { MessageType } from './whatsapp';
 
 /** Mídia que dá para enviar pelo WhatsApp (até 16 MB, o limite de vídeo do WhatsApp). */
 export const MEDIA_MAX_BYTES = 16 * 1024 * 1024;
-export type MediaKind = Extract<MessageType, 'imagem' | 'video' | 'audio' | 'documento'>;
+export type MediaKind = Extract<MessageType, 'imagem' | 'video' | 'audio' | 'documento' | 'figurinha'>;
 
 /** Tipos que o navegador pode abrir na própria tela; o resto vai sempre como download. */
 export const INLINE_MIMES = new Set([

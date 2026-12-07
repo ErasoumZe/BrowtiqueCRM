@@ -29,7 +29,7 @@ function DealAvatar({ deal }: { deal: Deal }) {
   const [failed, setFailed] = useState(false);
   if (!deal.conversationId || failed) {
     // Sem nome (só o número): ícone de pessoa em vez de iniciais como "(3".
-    if (/^[(+d]/.test(deal.name)) {
+    if (/^[(+\d]/.test(deal.name)) {
       return (
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-tinta/[0.08] text-tinta/40" aria-hidden>
           <UserRound className="size-5" strokeWidth={1.6} />

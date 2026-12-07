@@ -312,15 +312,26 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       const s = connected();
       const caption = m.caption || undefined;
       const content: Record<string, unknown> =
-        m.kind === 'imagem'
+        m.kind === 'figurinha'
+          ? { sticker: m.data }
+          : m.kind === 'imagem'
           ? { image: m.data, mimetype: m.mime, caption }
           : m.kind === 'video'
             ? { video: m.data, mimetype: m.mime, caption }
             : m.kind === 'audio'
-              ? { audio: m.data, mimetype: m.mime }
+              ? m.voice
+                ? { audio: m.data, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: m.seconds }
+                : { audio: m.data, mimetype: m.mime }
               : { document: m.data, mimetype: m.mime, fileName: m.fileName, caption };
       const jid = await jidFor(s, phoneE164);
       return sent(jid, await s.sendMessage(jid, content, quotedOpt(jid, opts)));
+    },
+    async sendContact(phoneE164, contact, opts) {
+      const s = connected();
+      const jid = await jidFor(s, phoneE164);
+      const digits = contact.phone.replace(/\D/g, '');
+      const vcard = ['BEGIN:VCARD', 'VERSION:3.0', `FN:${contact.name}`, `TEL;type=CELL;waid=${digits}:${contact.phone}`, 'END:VCARD'].join('\n');
+      return sent(jid, await s.sendMessage(jid, { contacts: { displayName: contact.name, contacts: [{ vcard }] } }, quotedOpt(jid, opts)));
     },
     async react(phoneE164, target, emoji) {
       const s = connected();

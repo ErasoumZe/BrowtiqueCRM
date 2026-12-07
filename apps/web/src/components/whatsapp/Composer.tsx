@@ -6,13 +6,15 @@ import {
   type QuickReply,
   type QuickReplyStep,
 } from '@browtique/shared';
-import { Camera, FileText, Landmark, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, X, Zap } from 'lucide-react';
+import { Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage, upload } from '../../api';
 import { Alert, Button } from '../ui';
 import { ChargeDialog } from '../payments/PixUi';
 import { EmojiPicker } from './EmojiPicker';
+import { ContactDialog, StickerPanel } from './ExtrasUi';
+import { canRecordVoice, MicButton, VoiceRecorder } from './VoiceRecorder';
 import { MediaThumb, QR_COLOR_STYLE } from './quickReplyUi';
 
 type Rendered = QuickReply & { editable: boolean };
@@ -69,8 +71,10 @@ export function Composer({
   const [preview, setPreview] = useState<Rendered | null>(null);
   const [editedReplyId, setEditedReplyId] = useState<string | null>(null);
   const [attachMenu, setAttachMenu] = useState(false);
-  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState<boolean | 'figurinhas'>(false);
+  const [contactOpen, setContactOpen] = useState(false);
   const [chargeOpen, setChargeOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const typingState = useRef<{ sentAt: number; stop: ReturnType<typeof setTimeout> | null }>({ sentAt: 0, stop: null });
@@ -355,7 +359,33 @@ export function Composer({
         </div>
       )}
 
-      {emojiOpen && <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} />}
+      {emojiOpen && (
+        <EmojiPicker
+          onPick={insertEmoji}
+          onClose={() => setEmojiOpen(false)}
+          startOnStickers={emojiOpen === 'figurinhas'}
+          stickers={
+            <StickerPanel
+              conversationId={conversationId}
+              onError={setError}
+              onSent={(m) => {
+                setEmojiOpen(false);
+                onSent(m);
+              }}
+            />
+          }
+        />
+      )}
+      {contactOpen && (
+        <ContactDialog
+          conversationId={conversationId}
+          onClose={() => setContactOpen(false)}
+          onSent={(m) => {
+            setContactOpen(false);
+            onSent(m);
+          }}
+        />
+      )}
 
       {attachMenu && (
         <div ref={attachBox} role="menu" className="absolute bottom-full left-3 z-20 mb-2 w-60 rounded-2xl bg-white p-1.5 shadow-float ring-1 ring-linha">
@@ -371,6 +401,28 @@ export function Composer({
               <Icon className={`size-5 ${color}`} strokeWidth={2} /> {label}
             </button>
           ))}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setAttachMenu(false);
+              setContactOpen(true);
+            }}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
+          >
+            <UserRound className="size-5 text-[#009de2]" strokeWidth={2} /> Contato
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setAttachMenu(false);
+              setEmojiOpen('figurinhas');
+            }}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
+          >
+            <Sticker className="size-5 text-[#02a698]" strokeWidth={2} /> Figurinha
+          </button>
           <button
             type="button"
             role="menuitem"
@@ -396,7 +448,30 @@ export function Composer({
         </div>
       )}
 
-      {!preview && (
+      {recording && (
+        <VoiceRecorder
+          onCancel={() => setRecording(false)}
+          onError={setError}
+          onSend={async (blob, seconds) => {
+            setError(null);
+            try {
+              const form = new FormData();
+              form.append('seconds', String(seconds));
+              if (replyTo) form.append('replyToId', replyTo.id);
+              form.append('file', blob, blob.type.includes('ogg') ? 'voz.ogg' : 'voz.webm');
+              const sent = await upload<ChatMessage>(`/whatsapp/conversations/${conversationId}/voice`, form);
+              onCancelReply();
+              onSent(sent);
+            } catch (err) {
+              setError(errorMessage(err));
+            } finally {
+              setRecording(false);
+            }
+          }}
+        />
+      )}
+
+      {!preview && !recording && (
         <div className="flex items-end gap-1">
           <button
             type="button"
@@ -446,14 +521,19 @@ export function Composer({
             title="Digite / para usar uma resposta rápida"
             className="max-h-40 min-h-11 flex-1 resize-none rounded-[22px] bg-tinta/[0.05] px-4 py-2.5 text-[15px] outline-none transition [field-sizing:content] placeholder:text-tinta/40 focus:bg-white focus:ring-4 focus:ring-rosa/15"
           />
-          <button
-            type="submit"
-            disabled={busy || typingShortcut || (!text.trim() && !file)}
-            aria-label="Enviar"
-            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-bordo text-white shadow-sm transition hover:bg-bordo-escuro disabled:opacity-35"
-          >
-            <SendHorizontal className="size-5" strokeWidth={2} />
-          </button>
+          {/* Campo vazio: microfone (como no WhatsApp); com texto ou anexo: enviar. */}
+          {!text.trim() && !file && canRecordVoice() ? (
+            <MicButton onClick={() => setRecording(true)} />
+          ) : (
+            <button
+              type="submit"
+              disabled={busy || typingShortcut || (!text.trim() && !file)}
+              aria-label="Enviar"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-bordo text-white shadow-sm transition hover:bg-bordo-escuro disabled:opacity-35"
+            >
+              <SendHorizontal className="size-5" strokeWidth={2} />
+            </button>
+          )}
         </div>
       )}
       {chargeOpen && (

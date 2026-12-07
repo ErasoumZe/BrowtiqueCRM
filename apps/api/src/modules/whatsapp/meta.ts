@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { normalizePhone, type MessageStatus, type MessageType } from '@browtique/shared';
+import { contactBody, locationBody, normalizePhone, type MessageStatus, type MessageType } from '@browtique/shared';
 import type { MetaConfig } from '../../config';
 import { obj } from './baileys-format';
 import { ProviderError, type InboundEvent, type SendOptions, type WhatsAppProvider } from './provider';
@@ -33,6 +33,16 @@ function readMetaMessage(m: Record<string, unknown>): { type: MessageType; text:
     case 'interactive': {
       const i = obj(m.interactive);
       return { type: 'texto', text: String(obj(i.button_reply).title ?? obj(i.list_reply).title ?? '') };
+    }
+    case 'contacts': {
+      const c = obj(list(m.contacts)[0]);
+      const phone = normalizePhone(`+${String(obj(list(c.phones)[0]).wa_id ?? obj(list(c.phones)[0]).phone ?? '')}`);
+      const name = String(obj(c.name).formatted_name ?? 'Contato');
+      return phone ? { type: 'contato', text: contactBody(name, phone) } : { type: 'outro', text: '' };
+    }
+    case 'location': {
+      const l = obj(m.location);
+      return { type: 'localizacao', text: locationBody(Number(l.latitude), Number(l.longitude), String(l.name ?? l.address ?? '')) };
     }
     case 'reaction':
     case 'system':
@@ -108,6 +118,23 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
       return post({ to: phoneE164, type: 'text', text: { body: text, preview_url: false } }, phoneE164, opts);
     },
 
+    async sendContact(phoneE164, contact, opts) {
+      const first = contact.name.split(' ')[0] ?? contact.name;
+      return post(
+        {
+          type: 'contacts',
+          contacts: [
+            {
+              name: { formatted_name: contact.name, first_name: first },
+              phones: [{ phone: contact.phone, wa_id: contact.phone.replace(/\D/g, ''), type: 'CELL' }],
+            },
+          ],
+        },
+        phoneE164,
+        opts,
+      );
+    },
+
     async react(phoneE164, target, emoji) {
       await post({ type: 'reaction', reaction: { message_id: target.providerMessageId, emoji } }, phoneE164);
     },
@@ -123,9 +150,9 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
       if (!up.ok || typeof upData.id !== 'string') {
         throw new ProviderError(`A Meta recusou o arquivo (${up.status}): ${String(obj(upData.error).message ?? 'erro')}`);
       }
-      const type = { imagem: 'image', video: 'video', audio: 'audio', documento: 'document' }[m.kind];
+      const type = { imagem: 'image', video: 'video', audio: 'audio', documento: 'document', figurinha: 'sticker' }[m.kind];
       const payload: Record<string, unknown> = { id: upData.id };
-      if (m.caption && m.kind !== 'audio') payload.caption = m.caption;
+      if (m.caption && m.kind !== 'audio' && m.kind !== 'figurinha') payload.caption = m.caption;
       if (m.kind === 'documento') payload.filename = m.fileName;
       return post({ type, [type]: payload }, phoneE164, opts);
     },

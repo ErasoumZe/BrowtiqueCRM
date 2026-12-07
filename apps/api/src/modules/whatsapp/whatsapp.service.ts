@@ -1,10 +1,13 @@
+import { toVoiceNote } from './voice';
 import { onNewConversation } from '../funnel/funnel.service';
 import {
+  contactBody,
   DELETE_WINDOW_HOURS,
   MESSAGE_TYPE_PLACEHOLDER,
   mediaKindFromMime,
   type ChatMessage,
   type Conversation,
+  type MediaKind,
   type MessageType,
 } from '@browtique/shared';
 import type { Ctx } from '../../context';
@@ -196,18 +199,23 @@ export async function sendStoredMedia(
   ctx: SendCtx,
   userId: string,
   conversation: Conversation,
-  file: { key: string; mime: string; name: string; caption: string },
+  file: { key: string; mime: string; name: string; caption: string; voice?: boolean; seconds?: number; kind?: MediaKind },
   replyTo: MessageRefRow | null = null,
 ): Promise<ChatMessage> {
   const data = await ctx.storage.get(file.key);
   if (!data) throw new AppError(404, 'not_found', 'Arquivo não encontrado.');
-  const kind = mediaKindFromMime(file.mime);
+  const kind = file.kind ?? mediaKindFromMime(file.mime);
   return deliverOut(
     ctx,
     userId,
     conversation,
     { type: kind, body: kind === 'audio' ? '' : file.caption, media: { key: file.key, mime: file.mime, name: file.name }, replyTo },
-    (opts) => ctx.whatsapp.sendMedia(conversation.phone, { kind, data, mime: file.mime, fileName: file.name, caption: file.caption }, opts),
+    (opts) =>
+      ctx.whatsapp.sendMedia(
+        conversation.phone,
+        { kind, data, mime: file.mime, fileName: file.name, caption: file.caption, voice: file.voice, seconds: file.seconds },
+        opts,
+      ),
   );
 }
 
@@ -293,6 +301,79 @@ export async function pinConversation(db: Db, events: EventHub, id: string, pinn
   await setPinned(db, id, pinned);
   events.emit({ type: 'conversation', conversationId: id });
   return getConversation(db, id);
+}
+
+/** Figurinha: WebP (feita no navegador a partir de uma foto) ou reenvio de uma que já passou pela conversa. */
+export async function sendSticker(
+  ctx: SendCtx,
+  userId: string,
+  conversationId: string,
+  source: { data: Buffer } | { messageId: string },
+): Promise<ChatMessage> {
+  const conversation = await getConversation(ctx.db, conversationId);
+  let key: string;
+  if ('data' in source) {
+    if (detectImageType(source.data) !== 'image/webp') throw new AppError(400, 'validation', 'A figurinha precisa ser uma imagem WebP.');
+    if (source.data.length > 500 * 1024) throw new AppError(400, 'too_large', 'Figurinha grande demais (máximo 500 KB).');
+    key = `whatsapp/msg/${conversationId}/figurinha-${Date.now()}`;
+    await ctx.storage.put(key, source.data, 'image/webp');
+  } else {
+    const media = await findMessageMedia(ctx.db, source.messageId);
+    if (!media || media.media_mime !== 'image/webp') throw new AppError(404, 'not_found', 'Figurinha não encontrada.');
+    key = media.media_key;
+  }
+  return sendStoredMedia(ctx, userId, conversation, { key, mime: 'image/webp', name: 'figurinha.webp', caption: '', kind: 'figurinha' });
+}
+
+/** Figurinhas que já passaram pelas conversas (as mais recentes primeiro, sem repetir o arquivo). */
+export async function recentStickers(db: Db): Promise<{ messageId: string; url: string }[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT DISTINCT ON (media_key) id, created_at FROM messages
+      WHERE type = 'figurinha' AND media_key IS NOT NULL AND deleted_at IS NULL
+      ORDER BY media_key, created_at DESC`,
+  );
+  return rows.slice(0, 200).map((r) => ({ messageId: r.id, url: `/api/whatsapp/messages/${r.id}/media` }));
+}
+
+/** Cartão de contato (ex.: o número de outra profissional ou de uma cliente indicada). */
+export async function sendContactCard(
+  ctx: SendCtx,
+  userId: string,
+  conversationId: string,
+  contact: { name: string; phone: string },
+): Promise<ChatMessage> {
+  const conversation = await getConversation(ctx.db, conversationId);
+  const send = ctx.whatsapp.sendContact;
+  if (!send) throw new AppError(400, 'unsupported', 'Esta conexão não envia cartão de contato.');
+  return deliverOut(ctx, userId, conversation, { type: 'contato', body: contactBody(contact.name, contact.phone) }, (opts) =>
+    send.call(ctx.whatsapp, conversation.phone, contact, opts),
+  );
+}
+
+/** Mensagem de voz gravada no navegador (WebM vira Ogg/Opus, o formato de voz do WhatsApp). */
+export async function sendVoiceNote(
+  ctx: SendCtx,
+  userId: string,
+  conversationId: string,
+  upload: { data: Buffer; seconds: number | null; replyToId?: string | null },
+): Promise<ChatMessage> {
+  const conversation = await getConversation(ctx.db, conversationId);
+  const replyTo = await quotedRef(ctx.db, conversationId, upload.replyToId);
+  let voice: { data: Buffer; seconds: number | null };
+  try {
+    voice = toVoiceNote(upload.data);
+  } catch (err) {
+    throw new AppError(400, 'validation', `Não deu para usar a gravação: ${(err as Error).message}`);
+  }
+  const key = `whatsapp/msg/${conversationId}/voz-${Date.now()}`;
+  await ctx.storage.put(key, voice.data, 'audio/ogg');
+  return sendStoredMedia(
+    ctx,
+    userId,
+    conversation,
+    { key, mime: 'audio/ogg', name: 'mensagem-de-voz.ogg', caption: '', voice: true, seconds: voice.seconds ?? upload.seconds ?? undefined },
+    replyTo,
+  );
 }
 
 export async function readMessageMedia(db: Db, storage: Storage, messageId: string) {

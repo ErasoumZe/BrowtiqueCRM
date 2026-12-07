@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/db';
 import type { createSimulatorProvider } from '../src/modules/whatsapp/provider';
 import { call, loginAs, makeTestApp, multipartBody, seedUser } from './helpers';
+import { chromeWebm } from './webm-fixture';
 
 let app: FastifyInstance;
 let db: Db;
@@ -182,6 +183,45 @@ describe('mídia nas conversas', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().message).toContain('16 MB');
+  });
+
+  it('mensagem de voz gravada no navegador vai como áudio de voz (Ogg) para a cliente', async () => {
+    const id = await conversation();
+    const res = await upload(`/api/whatsapp/conversations/${id}/voice`, { name: 'voz.webm', type: 'audio/webm', data: chromeWebm() }, { seconds: '3' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ type: 'audio', media: { mime: 'audio/ogg' } });
+    expect(sim.sent.at(-1)).toMatchObject({ media: { kind: 'audio', mime: 'audio/ogg' } });
+    const file = await call(app, 'GET', res.json().media.url, julya);
+    expect(file.rawPayload.toString('latin1', 0, 4)).toBe('OggS');
+
+    const bad = await upload(`/api/whatsapp/conversations/${id}/voice`, { name: 'x.wav', type: 'audio/wav', data: Buffer.from('RIFF0000WAVE') });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('figurinha: envia WebP, aparece nas recentes e dá para reenviar', async () => {
+    const id = await conversation();
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([30, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(22, 1)]);
+    const res = await upload(`/api/whatsapp/conversations/${id}/sticker`, { name: 'f.webp', type: 'image/webp', data: webp });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ type: 'figurinha', media: { mime: 'image/webp' } });
+    expect(sim.sent.at(-1)).toMatchObject({ media: { kind: 'figurinha' } });
+
+    const recent = (await call(app, 'GET', '/api/whatsapp/stickers', julya)).json();
+    expect(recent).toEqual([{ messageId: res.json().id, url: res.json().media.url }]);
+    const again = await call(app, 'POST', `/api/whatsapp/conversations/${id}/sticker`, julya, { messageId: res.json().id });
+    expect(again.json().type).toBe('figurinha');
+
+    const png = await upload(`/api/whatsapp/conversations/${id}/sticker`, { name: 'f.png', type: 'image/png', data: PNG });
+    expect(png.statusCode).toBe(400);
+  });
+
+  it('cartão de contato: envia e mostra nome e telefone', async () => {
+    const id = await conversation();
+    const res = await call(app, 'POST', `/api/whatsapp/conversations/${id}/contact`, julya, { name: 'Yara Design', phone: '(32) 98888-1111' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ type: 'contato', body: 'Yara Design\n+5532988881111' });
+    expect(sim.sent.at(-1)!.text).toBe('[contato] Yara Design +5532988881111');
+    expect((await call(app, 'POST', `/api/whatsapp/conversations/${id}/contact`, julya, { name: 'X', phone: '12' })).statusCode).toBe(400);
   });
 
   it('foto que a cliente manda é baixada e guardada', async () => {
