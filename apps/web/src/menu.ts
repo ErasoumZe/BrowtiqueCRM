@@ -1,0 +1,24 @@
+import { SCREEN_LABELS, type Me, type Screen } from '@browtique/shared';
+
+export interface MenuItem {
+  to: string;
+  label: string;
+}
+
+export const SCREEN_PATHS: Record<Screen, string> = {
+  agenda: '/agenda',
+  clientes: '/clientes',
+  ficha_clinica: '/ficha-clinica',
+  servicos_horarios: '/servicos',
+};
+
+export function buildMenu(me: Me): MenuItem[] {
+  const items: MenuItem[] = [{ to: '/', label: 'Início' }];
+  for (const screen of me.screens) {
+    items.push({ to: SCREEN_PATHS[screen], label: SCREEN_LABELS[screen] });
+  }
+  if (me.role === 'admin') {
+    items.push({ to: '/usuarias', label: 'Usuárias' }, { to: '/permissoes', label: 'Permissões' });
+  }
+  return items;
+}
