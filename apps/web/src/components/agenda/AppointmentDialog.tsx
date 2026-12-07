@@ -1,6 +1,8 @@
 import {
   APPOINTMENT_STATUSES,
+  formatCents,
   formatPhone,
+  type PaymentMethod,
   fromMinutes,
   STATUS_LABELS,
   toMinutes,
@@ -14,8 +16,83 @@ import { brDateToIso } from '../../masks';
 import type { Catalog } from '../../catalog';
 import { Modal, Select } from '../Modal';
 import { Alert, Button, Field, Initials } from '../ui';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
+import { useAuth } from '../../auth';
+import { centsToMoney, moneyToCents } from '../../masks';
+import { MethodPicker, MoneyField } from '../finance/EntryDialogs';
 import { ClientPicker, type ClientChoice } from './ClientPicker';
+
+/** Pagamento do atendimento: quanto foi pago e registro do restante (só para quem tem o Caixa). */
+function PaymentSection({ appointment, onSaved }: { appointment: Appointment; onSaved: () => void }) {
+  const remaining = Math.max(0, appointment.priceCents - appointment.paidCents);
+  const [amount, setAmount] = useState(remaining > 0 ? centsToMoney(remaining) : '');
+  const [method, setMethod] = useState<PaymentMethod>('pix');
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const progress = appointment.priceCents > 0 ? Math.min(1, appointment.paidCents / appointment.priceCents) : 0;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/finance/payments', {
+        method: 'POST',
+        body: { appointmentId: appointment.id, amountCents: moneyToCents(amount), method, date: appointment.date },
+      });
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mb-6 rounded-2xl bg-fundo p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-tinta/80">Pagamento</p>
+          <p className="text-sm text-tinta/55">
+            {remaining === 0 && appointment.paidCents > 0 ? (
+              <span className="inline-flex items-center gap-1 text-bordo">
+                <Check className="size-4" strokeWidth={2.4} /> Pago {formatCents(appointment.paidCents)}
+              </span>
+            ) : (
+              <>
+                {formatCents(appointment.paidCents)} de {formatCents(appointment.priceCents)}
+              </>
+            )}
+          </p>
+        </div>
+        {!open && remaining > 0 && (
+          <Button variant="ghost" onClick={() => setOpen(true)}>
+            Registrar pagamento
+          </Button>
+        )}
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-tinta/[0.06]">
+        <div className="h-full rounded-full bg-rosa transition-all duration-500 ease-apple" style={{ width: `${progress * 100}%` }} />
+      </div>
+      {open && (
+        <form onSubmit={submit} className="mt-4">
+          {error && <Alert>{error}</Alert>}
+          <MoneyField label="Valor recebido" value={amount} onChange={setAmount} />
+          <MethodPicker value={method} onChange={setMethod} />
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>
+              Confirmar recebimento
+            </Button>
+            <Button type="button" variant="quiet" onClick={() => setOpen(false)}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
 
 export interface NewPreset {
   date: string;
@@ -171,6 +248,7 @@ export function EditAppointmentDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { me } = useAuth();
   const [slot, setSlot] = useState({
     professionalId: appointment.professional.id,
     serviceId: appointment.service.id,
@@ -205,6 +283,7 @@ export function EditAppointmentDialog({
   }
 
   const setStatus = (status: AppointmentStatus) => void send({ status });
+  const canReceive = me?.screens.includes('financeiro') ?? false;
 
   return (
     <Modal title={`${appointment.start}–${appointment.end} · ${appointment.service.name}`} onClose={onClose}>
@@ -242,6 +321,10 @@ export function EditAppointmentDialog({
           </button>
         ))}
       </div>
+
+      {canReceive && appointment.status !== 'cancelado' && (
+        <PaymentSection appointment={appointment} onSaved={onSaved} />
+      )}
 
       <form onSubmit={reschedule}>
         <p className="mb-2 text-sm font-medium text-tinta/80">Remarcar</p>

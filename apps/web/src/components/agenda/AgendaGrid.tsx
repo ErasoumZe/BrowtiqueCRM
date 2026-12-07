@@ -1,6 +1,8 @@
 import { fromMinutes, STATUS_LABELS, toMinutes, utcToSp, type Appointment, type Block } from '@browtique/shared';
 import { PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
 
+const isPaid = (a: Appointment) => a.priceCents > 0 && a.paidCents >= a.priceCents;
+
 export interface GridColumn {
   key: string;
   label: string;
@@ -108,12 +110,12 @@ export function AgendaGrid({
                     <button
                       key={a.id}
                       type="button"
-                      aria-label={`${a.start} às ${a.end}: ${a.client.name}, ${a.service.name}, ${STATUS_LABELS[a.status]}`}
+                      aria-label={`${a.start} às ${a.end}: ${a.client.name}, ${a.service.name}, ${STATUS_LABELS[a.status]}${isPaid(a) ? ', pago' : ''}`}
                       onClick={() => onAppointment(a)}
                       className={`absolute inset-x-1 flex flex-col items-start justify-start overflow-hidden rounded-lg px-2.5 py-1 text-left text-xs transition duration-200 ease-apple hover:brightness-[0.97] hover:shadow-card ${STATUS_STYLES[a.status]}`}
                       style={{ top: top(toMinutes(a.start)) + 1, height: h - 2 }}
                     >
-                      <span className="block truncate font-medium">{a.client.name}</span>
+                      <span className="block truncate font-medium">{isPaid(a) && <span aria-hidden>✓ </span>}{a.client.name}</span>
                       {h > 30 && (
                         <span className="block truncate opacity-80">
                           {a.start}–{a.end} · {a.service.name}

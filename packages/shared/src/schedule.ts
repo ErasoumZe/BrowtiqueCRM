@@ -238,4 +238,7 @@ export interface Appointment {
   start: string;
   end: string;
   status: AppointmentStatus;
+  /** Preço do serviço e total já recebido, em centavos. */
+  priceCents: number;
+  paidCents: number;
 }

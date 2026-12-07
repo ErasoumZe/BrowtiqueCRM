@@ -1,0 +1,136 @@
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Db } from '../src/db/db';
+import { call, loginAs, makeTestApp, seedUser } from './helpers';
+
+// 08/12/2026 é terça-feira.
+const DAY = '2026-12-08';
+
+let app: FastifyInstance;
+let db: Db;
+let admin: string;
+let julya: string;
+let semCaixa: string;
+let appointmentId: string;
+
+beforeEach(async () => {
+  ({ app, db } = await makeTestApp());
+  await seedUser(db, { name: 'Loren', email: 'loren@browtique.test', role: 'admin' });
+  await seedUser(db, { name: 'Julya', email: 'julya@browtique.test', screens: ['financeiro', 'agenda'] });
+  await seedUser(db, { name: 'Raissa', email: 'raissa@browtique.test', screens: ['agenda'] });
+  admin = await loginAs(app, 'loren@browtique.test');
+  julya = await loginAs(app, 'julya@browtique.test');
+  semCaixa = await loginAs(app, 'raissa@browtique.test');
+
+  const design = (await call(app, 'POST', '/api/services', admin, { name: 'Design', durationMin: 40, priceCents: 6500 })).json();
+  const yara = (await call(app, 'POST', '/api/professionals', admin, { name: 'Yara', serviceIds: [design.id] })).json();
+  await call(app, 'PUT', '/api/hours/studio', admin, [{ weekday: 2, start: '09:00', end: '19:00' }]);
+  await call(app, 'PUT', `/api/professionals/${yara.id}/hours`, admin, [{ weekday: 2, start: '09:00', end: '18:00' }]);
+  const ana = (
+    await call(app, 'POST', '/api/clients', admin, { name: 'Ana', phone: '32991181088', birthDate: '1990-05-10' })
+  ).json();
+  appointmentId = (
+    await call(app, 'POST', '/api/appointments', admin, {
+      clientId: ana.id,
+      professionalId: yara.id,
+      serviceId: design.id,
+      date: DAY,
+      time: '10:00',
+    })
+  ).json().id;
+});
+afterEach(async () => {
+  await app.close();
+  await db.close();
+});
+
+const pay = (cookie: string, body: Record<string, unknown>) => call(app, 'POST', '/api/finance/payments', cookie, body);
+const spend = (cookie: string, body: Record<string, unknown>) => call(app, 'POST', '/api/finance/expenses', cookie, body);
+const summary = (cookie: string, from = DAY, to = DAY) =>
+  call(app, 'GET', `/api/finance/summary?from=${from}&to=${to}`, cookie);
+
+describe('recebimentos', () => {
+  it('recebe por um atendimento e o atendimento mostra o total pago', async () => {
+    const res = await pay(julya, { appointmentId, amountCents: 4000, method: 'pix', date: DAY });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({
+      amountCents: 4000,
+      method: 'pix',
+      description: 'Design',
+      client: { name: 'Ana' },
+      appointment: { start: '10:00', service: 'Design', professional: 'Yara' },
+    });
+    await pay(julya, { appointmentId, amountCents: 2500, method: 'dinheiro', date: DAY });
+
+    const agenda = await call(app, 'GET', `/api/appointments?from=${DAY}&to=${DAY}`, julya);
+    expect(agenda.json()[0]).toMatchObject({ priceCents: 6500, paidCents: 6500 });
+  });
+
+  it('não recebe por atendimento cancelado', async () => {
+    await call(app, 'PATCH', `/api/appointments/${appointmentId}`, admin, { status: 'cancelado' });
+    const res = await pay(julya, { appointmentId, amountCents: 6500, method: 'pix', date: DAY });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe('Não dá para receber por um atendimento cancelado.');
+  });
+
+  it('recebimento avulso precisa de descrição', async () => {
+    const res = await pay(julya, { amountCents: 9000, method: 'credito', date: DAY, description: 'Sérum de sobrancelha' });
+    expect(res.json()).toMatchObject({ description: 'Sérum de sobrancelha', client: null, appointment: null });
+  });
+});
+
+describe('resumo do caixa', () => {
+  it('soma entradas, saídas, saldo e formas de pagamento no período', async () => {
+    await pay(julya, { appointmentId, amountCents: 6500, method: 'pix', date: DAY });
+    await pay(julya, { amountCents: 3000, method: 'dinheiro', date: DAY, description: 'Henna avulsa' });
+    await pay(julya, { amountCents: 1000, method: 'pix', date: '2026-12-09', description: 'Outro dia' });
+    await spend(julya, { description: 'Linha e pinças', category: 'produtos', amountCents: 2000, method: 'debito', date: DAY });
+
+    const res = await summary(julya);
+    expect(res.json()).toMatchObject({
+      from: DAY,
+      to: DAY,
+      incomeCents: 9500,
+      expenseCents: 2000,
+      balanceCents: 7500,
+      incomeByMethod: { pix: 6500, dinheiro: 3000, debito: 0, credito: 0 },
+    });
+    expect(res.json().payments).toHaveLength(2);
+    expect(res.json().expenses[0]).toMatchObject({ category: 'produtos', description: 'Linha e pinças' });
+
+    const mes = await summary(julya, '2026-12-01', '2026-12-31');
+    expect(mes.json().incomeCents).toBe(10500);
+  });
+
+  it('limita o período a 92 dias', async () => {
+    const res = await summary(julya, '2026-01-01', '2026-12-31');
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe('Período máximo de 92 dias.');
+  });
+});
+
+describe('permissões e exclusão', () => {
+  it('exige a tela Caixa', async () => {
+    expect((await summary(semCaixa)).statusCode).toBe(403);
+    expect((await pay(semCaixa, { amountCents: 100, method: 'pix', date: DAY, description: 'teste' })).statusCode).toBe(403);
+  });
+
+  it('só a admin exclui lançamentos, e fica na auditoria', async () => {
+    const p = (await pay(julya, { amountCents: 100, method: 'pix', date: DAY, description: 'Errado' })).json();
+    const e = (await spend(julya, { description: 'Errada', category: 'outros', amountCents: 100, method: 'pix', date: DAY })).json();
+    expect((await call(app, 'DELETE', `/api/finance/payments/${p.id}`, julya)).statusCode).toBe(403);
+    expect((await call(app, 'DELETE', `/api/finance/payments/${p.id}`, admin)).statusCode).toBe(200);
+    expect((await call(app, 'DELETE', `/api/finance/expenses/${e.id}`, admin)).statusCode).toBe(200);
+    expect((await summary(julya)).json()).toMatchObject({ incomeCents: 0, expenseCents: 0 });
+
+    const { rows } = await db.query<{ action: string }>(
+      `SELECT action FROM audit_log WHERE action LIKE 'finance.%' ORDER BY id`,
+    );
+    expect(rows.map((r) => r.action)).toEqual([
+      'finance.payment_created',
+      'finance.expense_created',
+      'finance.payment_deleted',
+      'finance.expense_deleted',
+    ]);
+  });
+});

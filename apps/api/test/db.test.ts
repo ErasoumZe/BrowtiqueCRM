@@ -35,6 +35,8 @@ describe('migrate', () => {
       'blocks',
       'client_photos',
       'clients',
+      'expenses',
+      'payments',
       'professional_hours',
       'professional_services',
       'professionals',

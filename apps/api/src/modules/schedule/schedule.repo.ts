@@ -19,13 +19,17 @@ interface AppointmentRow {
   professional_name: string;
   service_id: string;
   service_name: string;
+  price_cents: number;
+  paid_cents: number;
 }
 
 const APPOINTMENT_SELECT = `
   SELECT a.id, a.starts_at, a.ends_at, a.status,
          c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
          p.id AS professional_id, p.name AS professional_name,
-         s.id AS service_id, s.name AS service_name
+         s.id AS service_id, s.name AS service_name, s.price_cents,
+         COALESCE((SELECT sum(pay.amount_cents) FROM payments pay WHERE pay.appointment_id = a.id), 0)::int
+           AS paid_cents
     FROM appointments a
     JOIN clients c ON c.id = a.client_id
     JOIN professionals p ON p.id = a.professional_id
@@ -42,6 +46,8 @@ function toAppointment(r: AppointmentRow): Appointment {
     start: start.time,
     end: utcToSp(r.ends_at).time,
     status: r.status,
+    priceCents: r.price_cents,
+    paidCents: r.paid_cents,
   };
 }
 

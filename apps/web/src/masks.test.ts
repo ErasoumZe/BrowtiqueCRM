@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { brDateToIso, isoToBrDate, maskBrDate, maskCpf, maskPhone } from './masks';
+import { brDateToIso, centsToMoney, isoToBrDate, maskBrDate, maskCpf, maskMoney, maskPhone, moneyToCents } from './masks';
+
+describe('maskMoney', () => {
+  it.each([
+    ['', ''],
+    ['5', 'R$ 0,05'],
+    ['65', 'R$ 0,65'],
+    ['6500', 'R$ 65,00'],
+    ['125050', 'R$ 1.250,50'],
+    ['R$ 65,001', 'R$ 650,01'],
+  ])('%j → %j', (raw, masked) => {
+    expect(maskMoney(raw)).toBe(masked);
+  });
+  it('converte para centavos e de volta', () => {
+    expect(moneyToCents('R$ 1.250,50')).toBe(125050);
+    expect(moneyToCents('')).toBe(0);
+    expect(centsToMoney(6500)).toBe('R$ 65,00');
+  });
+});
 
 describe('maskPhone', () => {
   it.each([

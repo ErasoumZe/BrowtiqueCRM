@@ -1,0 +1,128 @@
+import type { Expense, ExpenseCategory, Payment, PaymentMethod } from '@browtique/shared';
+import { utcToSp } from '@browtique/shared';
+import type { Db } from '../../db/db';
+
+interface PaymentRow {
+  id: string;
+  paid_on: string;
+  amount_cents: number;
+  method: PaymentMethod;
+  description: string;
+  client_id: string | null;
+  client_name: string | null;
+  appointment_id: string | null;
+  appointment_starts_at: Date | null;
+  service_name: string | null;
+  professional_name: string | null;
+  created_at: Date;
+}
+
+const PAYMENT_SELECT = `
+  SELECT p.id, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on, p.amount_cents, p.method, p.description,
+         c.id AS client_id, c.name AS client_name,
+         a.id AS appointment_id, a.starts_at AS appointment_starts_at,
+         s.name AS service_name, pr.name AS professional_name, p.created_at
+    FROM payments p
+    LEFT JOIN clients c ON c.id = p.client_id
+    LEFT JOIN appointments a ON a.id = p.appointment_id
+    LEFT JOIN services s ON s.id = a.service_id
+    LEFT JOIN professionals pr ON pr.id = a.professional_id`;
+
+const toPayment = (r: PaymentRow): Payment => ({
+  id: r.id,
+  date: r.paid_on,
+  amountCents: r.amount_cents,
+  method: r.method,
+  description: r.description,
+  client: r.client_id ? { id: r.client_id, name: r.client_name ?? '' } : null,
+  appointment:
+    r.appointment_id && r.appointment_starts_at
+      ? {
+          id: r.appointment_id,
+          start: utcToSp(r.appointment_starts_at).time,
+          service: r.service_name ?? '',
+          professional: r.professional_name ?? '',
+        }
+      : null,
+  createdAt: new Date(r.created_at).toISOString(),
+});
+
+export async function insertPayment(
+  db: Db,
+  data: {
+    date: string;
+    amountCents: number;
+    method: PaymentMethod;
+    description: string;
+    clientId: string | null;
+    appointmentId: string | null;
+    createdBy: string;
+  },
+): Promise<Payment> {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO payments (paid_on, amount_cents, method, description, client_id, appointment_id, created_by)
+     VALUES ($1::date, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [data.date, data.amountCents, data.method, data.description, data.clientId, data.appointmentId, data.createdBy],
+  );
+  const { rows: full } = await db.query<PaymentRow>(`${PAYMENT_SELECT} WHERE p.id = $1`, [rows[0]!.id]);
+  return toPayment(full[0]!);
+}
+
+export async function listPayments(db: Db, from: string, to: string): Promise<Payment[]> {
+  const { rows } = await db.query<PaymentRow>(
+    `${PAYMENT_SELECT} WHERE p.paid_on BETWEEN $1::date AND $2::date ORDER BY p.paid_on, p.created_at`,
+    [from, to],
+  );
+  return rows.map(toPayment);
+}
+
+interface ExpenseRow {
+  id: string;
+  paid_on: string;
+  amount_cents: number;
+  method: PaymentMethod;
+  category: ExpenseCategory;
+  description: string;
+  created_at: Date;
+}
+
+const EXPENSE_COLUMNS = `id, to_char(paid_on, 'YYYY-MM-DD') AS paid_on, amount_cents, method, category, description, created_at`;
+
+const toExpense = (r: ExpenseRow): Expense => ({
+  id: r.id,
+  date: r.paid_on,
+  amountCents: r.amount_cents,
+  method: r.method,
+  category: r.category,
+  description: r.description,
+  createdAt: new Date(r.created_at).toISOString(),
+});
+
+export async function insertExpense(
+  db: Db,
+  data: { date: string; amountCents: number; method: PaymentMethod; category: ExpenseCategory; description: string; createdBy: string },
+): Promise<Expense> {
+  const { rows } = await db.query<ExpenseRow>(
+    `INSERT INTO expenses (paid_on, amount_cents, method, category, description, created_by)
+     VALUES ($1::date, $2, $3, $4, $5, $6) RETURNING ${EXPENSE_COLUMNS}`,
+    [data.date, data.amountCents, data.method, data.category, data.description, data.createdBy],
+  );
+  return toExpense(rows[0]!);
+}
+
+export async function listExpenses(db: Db, from: string, to: string): Promise<Expense[]> {
+  const { rows } = await db.query<ExpenseRow>(
+    `SELECT ${EXPENSE_COLUMNS} FROM expenses
+      WHERE paid_on BETWEEN $1::date AND $2::date ORDER BY paid_on, created_at`,
+    [from, to],
+  );
+  return rows.map(toExpense);
+}
+
+export async function deleteRow(db: Db, table: 'payments' | 'expenses', id: string) {
+  const { rows } = await db.query<{ amount_cents: number; description: string }>(
+    `DELETE FROM ${table} WHERE id = $1 RETURNING amount_cents, description`,
+    [id],
+  );
+  return rows[0];
+}

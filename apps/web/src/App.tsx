@@ -6,6 +6,7 @@ import { Layout } from './components/Layout';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
 import { AgendaPage } from './pages/AgendaPage';
 import { ServicesPage } from './pages/ServicesPage';
+import { CashPage } from './pages/CashPage';
 import { ClientPage } from './pages/ClientPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { AnamnesisTemplatePage } from './pages/AnamnesisTemplatePage';
@@ -51,6 +52,7 @@ export function App() {
               path="/servicos"
               element={<ScreenOnly screen="servicos_horarios"><ServicesPage /></ScreenOnly>}
             />
+            <Route path="/caixa" element={<ScreenOnly screen="financeiro"><CashPage /></ScreenOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

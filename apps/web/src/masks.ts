@@ -13,6 +13,20 @@ export function maskPhone(value: string): string {
   return `(${ddd}) ${rest.slice(0, split)}-${rest.slice(split)}`;
 }
 
+/** Valor em reais digitado da direita para a esquerda, como em app de banco: "125050" → "R$ 1.250,50". */
+export function maskMoney(value: string): string {
+  const d = value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
+  if (!d) return '';
+  return centsToMoney(Number(d));
+}
+
+export function centsToMoney(cents: number): string {
+  const reais = Math.floor(cents / 100).toLocaleString('pt-BR');
+  return `R$ ${reais},${String(cents % 100).padStart(2, '0')}`;
+}
+
+export const moneyToCents = (value: string): number => Number(value.replace(/\D/g, '') || 0);
+
 /** 529.982.247-25 */
 export function maskCpf(value: string): string {
   const d = digits(value, 11);

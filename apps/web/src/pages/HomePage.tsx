@@ -12,6 +12,7 @@ const DESCRIPTIONS: Record<string, string> = {
   '/clientes': 'Cadastro, busca e histórico',
   '/ficha-clinica': 'Anamnese, fotos e autorizações',
   '/servicos': 'Serviços, equipe e expediente',
+  '/caixa': 'Entradas, saídas e saldo',
   '/usuarias': 'Quem acessa o sistema',
   '/permissoes': 'O que cada pessoa vê',
 };

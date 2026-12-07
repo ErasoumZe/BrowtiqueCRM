@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   UserCog,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -23,6 +24,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
   '/clientes': Users,
   '/ficha-clinica': ClipboardList,
   '/servicos': Clock,
+  '/caixa': Wallet,
   '/usuarias': UserCog,
   '/permissoes': ShieldCheck,
 };
