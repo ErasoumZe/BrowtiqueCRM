@@ -40,6 +40,26 @@ export function readMessage(raw: unknown): { type: MessageType; text: string } |
   return { type: 'outro', text: '' };
 }
 
+/** Tipo do arquivo e nome (quando houver) de uma mensagem com mídia. */
+export function mediaInfo(raw: unknown): { mime: string; fileName: string | null } | null {
+  const message = unwrap(obj(raw));
+  const fallback: Record<string, string> = {
+    imageMessage: 'image/jpeg',
+    videoMessage: 'video/mp4',
+    audioMessage: 'audio/ogg',
+    documentMessage: 'application/octet-stream',
+    stickerMessage: 'image/webp',
+  };
+  for (const key of Object.keys(fallback)) {
+    const part = message[key];
+    if (!part) continue;
+    const p = obj(part);
+    const mime = typeof p.mimetype === 'string' && p.mimetype ? p.mimetype.split(';')[0]!.trim() : fallback[key]!;
+    return { mime, fileName: typeof p.fileName === 'string' && p.fileName ? p.fileName : null };
+  }
+  return null;
+}
+
 /** Status de entrega do WhatsApp (numérico ou em texto) para o do sistema. */
 export const STATUS_MAP: Record<string, MessageStatus> = {
   SERVER_ACK: 'enviada',

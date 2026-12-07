@@ -93,11 +93,15 @@ interface MessageRow {
   via_phone: boolean;
   created_at: Date;
   delivered_at: Date | null;
+  media_key: string | null;
+  media_mime: string | null;
+  media_name: string | null;
 }
 
 const MESSAGE_SELECT = `
   SELECT m.id, m.conversation_id, m.direction, m.type, m.body, m.status,
-         u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at
+         u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at,
+         m.media_key, m.media_mime, m.media_name
     FROM messages m LEFT JOIN users u ON u.id = m.sent_by`;
 
 const toMessage = (r: MessageRow): ChatMessage => ({
@@ -111,6 +115,7 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   viaPhone: r.via_phone,
   createdAt: new Date(r.created_at).toISOString(),
   deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : null,
+  media: r.media_key ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
 });
 
 export async function listMessages(db: Db, conversationId: string, before: string | null): Promise<ChatMessage[]> {
@@ -141,11 +146,13 @@ export async function insertMessage(
     sentBy: string | null;
     viaPhone: boolean;
     at?: Date;
+    media?: { key: string; mime: string; name: string | null };
   },
 ): Promise<string | null> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO messages (conversation_id, direction, type, body, status, provider_message_id, sent_by, via_phone, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()))
+    `INSERT INTO messages (conversation_id, direction, type, body, status, provider_message_id, sent_by, via_phone, created_at,
+                           media_key, media_mime, media_name)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12)
      ON CONFLICT (provider_message_id) DO NOTHING RETURNING id`,
     [
       data.conversationId,
@@ -157,6 +164,9 @@ export async function insertMessage(
       data.sentBy,
       data.viaPhone,
       data.at?.toISOString() ?? null,
+      data.media?.key ?? null,
+      data.media?.mime ?? null,
+      data.media?.name ?? null,
     ],
   );
   return rows[0]?.id ?? null;
@@ -208,4 +218,22 @@ export async function updateConversation(
       WHERE id = $1`,
     [id, patch.unreadCount ?? null, patch.assignedUserId !== undefined, patch.assignedUserId ?? null, patch.status ?? null],
   );
+}
+
+/** Guarda o arquivo de uma mensagem recebida (baixado depois de gravar a mensagem). */
+export async function setMessageMedia(db: Db, id: string, media: { key: string; mime: string; name: string | null }) {
+  await db.query('UPDATE messages SET media_key = $2, media_mime = $3, media_name = $4 WHERE id = $1', [
+    id,
+    media.key,
+    media.mime,
+    media.name,
+  ]);
+}
+
+export async function findMessageMedia(db: Db, id: string) {
+  const { rows } = await db.query<{ media_key: string; media_mime: string; media_name: string | null }>(
+    'SELECT media_key, media_mime, media_name FROM messages WHERE id = $1 AND media_key IS NOT NULL',
+    [id],
+  );
+  return rows[0] ?? null;
 }

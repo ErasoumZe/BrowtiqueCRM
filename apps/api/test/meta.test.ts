@@ -67,6 +67,44 @@ describe('API oficial da Meta', () => {
     expect(echoes).toEqual([expect.objectContaining({ phone: '+5532991181088', text: 'Pode sim!', fromMe: true })]);
   });
 
+  it('envia arquivo: sobe para a Meta e manda apontando para ele', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify(url.endsWith('/media') ? { id: 'MEDIA1' } : { messages: [{ id: 'wamid.DOC' }] }));
+    }) as unknown as typeof fetch;
+    const meta = createMetaProvider({ ...base, fetchImpl });
+    const res = await meta.sendMedia('+5532991181088', {
+      kind: 'documento',
+      data: Buffer.from('%PDF'),
+      mime: 'application/pdf',
+      fileName: 'cuidados.pdf',
+      caption: 'Cuidados',
+    });
+    expect(res.providerMessageId).toBe('wamid.DOC');
+    expect(calls[0]!.url).toBe('https://graph.facebook.com/v23.0/1111/media');
+    expect(calls[0]!.init!.body).toBeInstanceOf(FormData);
+    expect(JSON.parse(String(calls[1]!.init!.body))).toMatchObject({
+      to: '5532991181088',
+      type: 'document',
+      document: { id: 'MEDIA1', filename: 'cuidados.pdf', caption: 'Cuidados' },
+    });
+  });
+
+  it('baixa a foto recebida pelo id da mídia', async () => {
+    const fetchImpl = (async (url: string) =>
+      url.startsWith('https://graph.facebook.com/')
+        ? new Response(JSON.stringify({ url: 'https://lookaside.fbsbx.com/whatsapp/MEDIA9' }))
+        : new Response(Buffer.from('JPEGDATA'))) as unknown as typeof fetch;
+    const meta = createMetaProvider({ ...base, fetchImpl });
+    const [event] = meta.parseWebhook(
+      webhook({ messages: [{ from: '553291181088', id: 'wamid.F', type: 'image', image: { id: 'MEDIA9', mime_type: 'image/jpeg', caption: 'ref' } }] }),
+    );
+    expect(event).toMatchObject({ type: 'imagem', text: 'ref', media: { mime: 'image/jpeg' } });
+    const data = await (event as { media: { load(): Promise<Buffer> } }).media.load();
+    expect(data.toString()).toBe('JPEGDATA');
+  });
+
   it('ignora eventos de outro número da conta', () => {
     const body = webhook({ messages: [{ from: '553291181088', id: 'x', type: 'text', text: { body: 'oi' } }] });
     (body.entry[0]!.changes[0]!.value as { metadata: { phone_number_id: string } }).metadata.phone_number_id = '2222';

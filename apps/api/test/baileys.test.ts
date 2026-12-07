@@ -105,6 +105,25 @@ describe('conexão direta (Baileys)', () => {
     await expect(provider.sendText('+5532900000000', 'x')).rejects.toThrow('não tem WhatsApp');
   });
 
+  it('envia foto e documento no formato do WhatsApp e mostra "digitando…"', async () => {
+    const { provider, s } = await connected();
+    const presence: string[] = [];
+    (s as FakeSocket & { sendPresenceUpdate(t: string): Promise<void> }).sendPresenceUpdate = async (t: string) =>
+      void presence.push(t);
+    const captured: Record<string, unknown>[] = [];
+    s.sendMessage = async (_jid: string, content: Record<string, unknown>) => {
+      captured.push(content);
+      return { key: { id: `M${captured.length}` } };
+    };
+    const data = Buffer.from('x');
+    await provider.sendMedia('+5532991181088', { kind: 'imagem', data, mime: 'image/png', fileName: 'a.png', caption: 'Tabela' });
+    await provider.sendMedia('+5532991181088', { kind: 'documento', data, mime: 'application/pdf', fileName: 'c.pdf', caption: '' });
+    await provider.setTyping!('+5532991181088', true);
+    expect(captured[0]).toMatchObject({ image: data, caption: 'Tabela' });
+    expect(captured[1]).toMatchObject({ document: data, fileName: 'c.pdf', mimetype: 'application/pdf' });
+    expect(presence).toEqual(['composing']);
+  });
+
   it('desconectado não envia', async () => {
     const { provider } = make();
     await expect(provider.sendText('+5532991181088', 'Oi')).rejects.toThrow('desconectado');
@@ -205,6 +224,21 @@ describe('formato das mensagens do Baileys', () => {
       async () => null,
     );
     expect(events).toEqual([expect.objectContaining({ providerMessageId: '4', type: 'imagem', text: 'meu antes' })]);
+  });
+
+  it('mensagem com foto traz o tipo do arquivo e baixa só quando pedido', async () => {
+    let downloads = 0;
+    const [e] = await toInboundMessages(
+      [{ key: { remoteJid: '5532991181088@s.whatsapp.net', id: 'F' }, message: { imageMessage: { mimetype: 'image/jpeg; x=1', caption: 'ref' } } }],
+      async () => null,
+      async () => {
+        downloads++;
+        return Buffer.from('jpg');
+      },
+    );
+    expect(e).toMatchObject({ type: 'imagem', text: 'ref', media: { mime: 'image/jpeg', fileName: null } });
+    expect(downloads).toBe(0);
+    expect(String(await (e as { media: { load(): Promise<Buffer> } }).media.load())).toBe('jpg');
   });
 
   it('status numérico do WhatsApp', () => {

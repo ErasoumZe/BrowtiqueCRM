@@ -24,6 +24,7 @@ export const testConfig: Config = {
     evolution: null,
     baileysAuthDir: path.join(tmpdir(), 'browtique-wa-test'),
     meta: null,
+    stepDelayMs: 0,
   },
 };
 

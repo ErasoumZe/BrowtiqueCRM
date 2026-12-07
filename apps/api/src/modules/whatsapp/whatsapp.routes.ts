@@ -14,13 +14,17 @@ import type { Ctx } from '../../context';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import { requireAdmin, requireScreen } from '../auth/guards';
+import { sendStoredFile } from './media';
+import { readUpload, fieldValue } from './upload';
 import { listConversations, listMessages } from './whatsapp.repo';
 import {
   assign,
   getConversation,
   ingest,
   markRead,
+  readMessageMedia,
   sendMessage,
+  sendUploadedMedia,
   setConversationStatus,
   startConversation,
 } from './whatsapp.service';
@@ -40,7 +44,8 @@ function sameSecret(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function registerWhatsAppRoutes(app: FastifyInstance, { db, config, whatsapp, events }: Ctx): void {
+export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
+  const { db, config, whatsapp, events, storage } = ctx;
   const checkSecret = (params: unknown) => {
     const { secret } = params as { secret: string };
     if (!config.whatsapp.webhookSecret || !sameSecret(secret, config.whatsapp.webhookSecret)) {
@@ -83,7 +88,7 @@ export function registerWhatsAppRoutes(app: FastifyInstance, { db, config, whats
           throw new AppError(401, 'unauthorized', 'Assinatura inválida.');
         }
       }
-      const saved = await ingest(db, events, whatsapp.parseWebhook(req.body));
+      const saved = await ingest(ctx, whatsapp.parseWebhook(req.body));
       return { ok: true, saved };
     },
   );
@@ -129,7 +134,7 @@ export function registerWhatsAppRoutes(app: FastifyInstance, { db, config, whats
     app.addHook('onReady', async () => {
       await live.start(
         async (inbound) => {
-          await ingest(db, events, inbound);
+          await ingest(ctx, inbound);
         },
         () => events.emit({ type: 'connection' }),
       );
@@ -188,7 +193,22 @@ export function registerWhatsAppRoutes(app: FastifyInstance, { db, config, whats
     const user = requireScreen(req, 'whatsapp');
     const { id } = idParams.parse(req.params);
     const { text } = sendMessageSchema.parse(req.body);
-    return reply.status(201).send(await sendMessage(db, whatsapp, events, user.id, id, text));
+    return reply.status(201).send(await sendMessage(ctx, user.id, id, text));
+  });
+
+  // Arquivo anexado no campo de digitar (foto, vídeo, áudio, documento) com legenda opcional.
+  app.post('/api/whatsapp/conversations/:id/media', async (req, reply) => {
+    const user = requireScreen(req, 'whatsapp');
+    const { id } = idParams.parse(req.params);
+    const upload = await readUpload(req);
+    const caption = z.string().trim().max(1000).parse(fieldValue(upload.fields, 'caption') ?? '');
+    return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption }));
+  });
+
+  app.get('/api/whatsapp/messages/:id/media', async (req, reply) => {
+    requireScreen(req, 'whatsapp');
+    const { data, mime, name } = await readMessageMedia(db, storage, idParams.parse(req.params).id);
+    return sendStoredFile(reply, data, mime, name);
   });
 
   app.post('/api/whatsapp/conversations/:id/read', async (req) => {
@@ -211,7 +231,7 @@ export function registerWhatsAppRoutes(app: FastifyInstance, { db, config, whats
     requireAdmin(req);
     if (whatsapp.name !== 'simulador') throw new AppError(404, 'not_found', 'Rota não encontrada.');
     const input = simulateIncomingSchema.parse(req.body);
-    await ingest(db, events, [
+    await ingest(ctx, [
       {
         kind: 'message',
         phone: input.phone,

@@ -15,6 +15,8 @@ export interface Config {
     /** Pasta da sessão do celular na conexão direta (Baileys). */
     baileysAuthDir: string;
     meta: MetaConfig | null;
+    /** Pausa com "digitando…" entre as partes de uma resposta rápida. */
+    stepDelayMs: number;
   };
 }
 
@@ -64,6 +66,7 @@ function whatsappConfig(env: NodeJS.ProcessEnv): Config['whatsapp'] {
     evolution,
     baileysAuthDir: path.resolve(env.WHATSAPP_AUTH_DIR ?? './.data/whatsapp-auth'),
     meta,
+    stepDelayMs: 1500,
   };
 }
 

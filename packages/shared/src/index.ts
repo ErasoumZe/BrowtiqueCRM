@@ -6,3 +6,4 @@ export * from './clinical';
 export * from './finance';
 export * from './inventory';
 export * from './whatsapp';
+export * from './quick-replies';

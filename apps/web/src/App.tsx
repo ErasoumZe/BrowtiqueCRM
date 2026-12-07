@@ -16,6 +16,7 @@ import { HomePage } from './pages/HomePage';
 import { ImportClientsPage } from './pages/ImportClientsPage';
 import { LoginPage } from './pages/LoginPage';
 import { PermissionsPage } from './pages/PermissionsPage';
+import { QuickRepliesPage } from './pages/QuickRepliesPage';
 import { StockPage } from './pages/StockPage';
 import { UsersPage } from './pages/UsersPage';
 import { WhatsAppPage } from './pages/WhatsAppPage';
@@ -56,8 +57,9 @@ export function App() {
             />
             <Route path="/estoque" element={<ScreenOnly screen="estoque"><StockPage /></ScreenOnly>} />
             <Route path="/whatsapp" element={<ScreenOnly screen="whatsapp"><WhatsAppPage /></ScreenOnly>} />
+            <Route path="/whatsapp/respostas" element={<ScreenOnly screen="whatsapp"><QuickRepliesPage /></ScreenOnly>} />
             <Route path="/whatsapp/:id" element={<ScreenOnly screen="whatsapp"><WhatsAppPage /></ScreenOnly>} />
-            <Route path="/caixa"element={<ScreenOnly screen="financeiro"><CashPage /></ScreenOnly>} />
+            <Route path="/caixa" element={<ScreenOnly screen="financeiro"><CashPage /></ScreenOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

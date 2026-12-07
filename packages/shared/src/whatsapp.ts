@@ -72,6 +72,8 @@ export interface ChatMessage {
   createdAt: string;
   /** Quando o WhatsApp confirmou a entrega no celular da cliente (só mensagens do studio). */
   deliveredAt: string | null;
+  /** Arquivo da mensagem (foto, áudio...), servido pela API com checagem de permissão. */
+  media: { url: string; mime: string; name: string | null } | null;
 }
 
 /** Tempo entre o envio e a entrega, em segundos com uma casa: "0,8 s". */

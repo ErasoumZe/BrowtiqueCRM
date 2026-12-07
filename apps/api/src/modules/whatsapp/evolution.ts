@@ -34,6 +34,10 @@ export function createEvolutionProvider(o: EvolutionOptions): WhatsAppProvider {
       return { providerMessageId: id };
     },
 
+    async sendMedia() {
+      throw new ProviderError('A conexão pela Evolution API ainda não envia arquivos.');
+    },
+
     parseWebhook(body) {
       const payload = obj(body);
       const event = String(payload.event ?? '').toLowerCase().replace(/_/g, '.');

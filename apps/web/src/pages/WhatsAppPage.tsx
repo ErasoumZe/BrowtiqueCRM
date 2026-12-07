@@ -13,18 +13,20 @@ import {
   CheckCheck,
   ChevronLeft,
   Clock,
+  FileText,
   FlaskConical,
+  MessageSquareText,
   Loader2,
   MessageCircle,
   Plus,
-  SendHorizontal,
   Smartphone,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { Modal } from '../components/Modal';
+import { Composer } from '../components/whatsapp/Composer';
 import { Alert, Button, Empty, Field, Initials, PageTitle, SearchField, Segmented } from '../components/ui';
 import { maskPhone } from '../masks';
 
@@ -124,6 +126,36 @@ function ConversationList({
   );
 }
 
+/** Foto, vídeo, áudio ou documento dentro da bolha. */
+function MessageMedia({ m }: { m: ChatMessage }) {
+  const media = m.media!;
+  const out = m.direction === 'out';
+  if (m.type === 'imagem' || m.type === 'figurinha') {
+    return (
+      <a href={media.url} target="_blank" rel="noreferrer" className="-mx-1.5 -mt-0.5 mb-1.5 block">
+        <img
+          src={media.url}
+          alt={m.body || 'Foto'}
+          loading="lazy"
+          className={`max-h-72 rounded-2xl object-cover ${m.type === 'figurinha' ? 'size-32 bg-transparent' : 'w-full'}`}
+        />
+      </a>
+    );
+  }
+  if (m.type === 'video') return <video src={media.url} controls preload="metadata" className="-mx-1.5 mb-1.5 max-h-72 w-full rounded-2xl" />;
+  if (m.type === 'audio') return <audio src={media.url} controls preload="metadata" className="mb-1 h-10 w-64 max-w-full" />;
+  return (
+    <a
+      href={media.url}
+      download={media.name ?? undefined}
+      className={`mb-1.5 flex items-center gap-2.5 rounded-xl px-3 py-2 ${out ? 'bg-white/10' : 'bg-fundo'}`}
+    >
+      <FileText className="size-5 shrink-0" strokeWidth={1.8} />
+      <span className="min-w-0 truncate text-sm font-medium underline-offset-2 hover:underline">{media.name ?? 'Documento'}</span>
+    </a>
+  );
+}
+
 function Bubble({ m }: { m: ChatMessage }) {
   const out = m.direction === 'out';
   return (
@@ -133,7 +165,8 @@ function Bubble({ m }: { m: ChatMessage }) {
           out ? 'rounded-br-md bg-bordo text-white' : 'rounded-bl-md bg-white text-tinta ring-1 ring-linha/70'
         } ${m.status === 'falhou' ? 'opacity-80 ring-2 ring-bordo/40' : ''}`}
       >
-        <p className="whitespace-pre-wrap break-words text-[15px] leading-snug">{m.body}</p>
+        {m.media && <MessageMedia m={m} />}
+        {m.body && <p className="whitespace-pre-wrap break-words text-[15px] leading-snug">{m.body}</p>}
         <p className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${out ? 'text-white/65' : 'text-tinta/40'}`}>
           {out && m.viaPhone && <Smartphone className="size-3" aria-label="Enviada pelo celular" />}
           {out && m.sentBy && <span>{m.sentBy.name.split(' ')[0]} ·</span>}
@@ -152,8 +185,6 @@ function Bubble({ m }: { m: ChatMessage }) {
 function Thread({ conversation, onChanged }: { conversation: Conversation; onChanged: () => void }) {
   const { me } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const id = conversation.id;
@@ -168,7 +199,6 @@ function Thread({ conversation, onChanged }: { conversation: Conversation; onCha
 
   useEffect(() => {
     setMessages(null);
-    setText('');
     setError(null);
     void load();
   }, [load]);
@@ -188,30 +218,9 @@ function Thread({ conversation, onChanged }: { conversation: Conversation; onCha
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [messages]);
 
-  async function send(e?: FormEvent) {
-    e?.preventDefault();
-    const body = text.trim();
-    if (!body || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const sent = await api<ChatMessage>(`/whatsapp/conversations/${id}/messages`, { method: 'POST', body: { text: body } });
-      setText('');
-      setMessages((prev) => (prev && !prev.some((m) => m.id === sent.id) ? [...prev, sent] : prev));
-      if (sent.status === 'falhou') setError('O WhatsApp não aceitou a mensagem. Confira a conexão e tente de novo.');
-      onChanged();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      void send();
-    }
+  function onSent(sent?: ChatMessage) {
+    if (sent) setMessages((prev) => (prev && !prev.some((m) => m.id === sent.id) ? [...prev, sent] : prev));
+    onChanged();
   }
 
   async function act(path: string, body: unknown) {
@@ -287,32 +296,8 @@ function Thread({ conversation, onChanged }: { conversation: Conversation; onCha
         <div ref={bottom} />
       </div>
 
-      <form onSubmit={send} className="border-t border-linha/70 bg-white/80 p-3">
-        {error && <Alert>{error}</Alert>}
-        <div className="flex items-end gap-2">
-          <label htmlFor="wa-composer" className="sr-only">
-            Mensagem
-          </label>
-          <textarea
-            id="wa-composer"
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKeyDown}
-            maxLength={4000}
-            placeholder="Escreva uma mensagem"
-            className="max-h-40 min-h-11 flex-1 resize-none rounded-[22px] bg-tinta/[0.05] px-4 py-2.5 text-[15px] outline-none transition [field-sizing:content] placeholder:text-tinta/40 focus:bg-white focus:ring-4 focus:ring-rosa/15"
-          />
-          <button
-            type="submit"
-            disabled={busy || !text.trim()}
-            aria-label="Enviar"
-            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-bordo text-white shadow-sm transition hover:bg-bordo-escuro disabled:opacity-35"
-          >
-            <SendHorizontal className="size-5" strokeWidth={2} />
-          </button>
-        </div>
-      </form>
+      {error && <p className="px-4 pt-2 text-sm text-bordo">{error}</p>}
+      <Composer conversationId={id} onSent={onSent} />
     </div>
   );
 }
@@ -572,6 +557,10 @@ export function WhatsAppPage() {
                 Simular recebida
               </Button>
             )}
+            <Link to="/whatsapp/respostas" className="inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4 text-[14px] font-medium text-tinta transition hover:bg-tinta/[0.1]">
+              <MessageSquareText className="size-4" strokeWidth={2} />
+              Respostas rápidas
+            </Link>
             <Button onClick={() => setDialog('new')}>
               <Plus className="size-4" strokeWidth={2.4} />
               Nova conversa

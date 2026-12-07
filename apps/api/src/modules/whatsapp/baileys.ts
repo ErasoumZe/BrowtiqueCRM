@@ -5,11 +5,13 @@ import type { WhatsAppConnection } from '@browtique/shared';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   useMultiFileAuthState,
   type AuthenticationState,
+  type WAMessage,
 } from 'baileys';
 import QRCode from 'qrcode';
-import { obj, phoneFromJid, readMessage, STATUS_MAP } from './baileys-format';
+import { mediaInfo, obj, phoneFromJid, readMessage, STATUS_MAP } from './baileys-format';
 import { ProviderError, type InboundEvent, type LiveConnection, type WhatsAppProvider } from './provider';
 
 type ILogger = NonNullable<Parameters<typeof makeWASocket>[0]['logger']>;
@@ -18,7 +20,9 @@ type ILogger = NonNullable<Parameters<typeof makeWASocket>[0]['logger']>;
 export interface SocketLike {
   ev: { on(event: string, handler: (data: never) => void): void };
   user?: { id: string } | null;
-  sendMessage(jid: string, content: { text: string }): Promise<{ key: { id?: string | null } } | undefined>;
+  sendMessage(jid: string, content: Record<string, unknown>): Promise<{ key: { id?: string | null } } | undefined>;
+  sendPresenceUpdate?(type: 'composing' | 'paused', jid: string): Promise<void>;
+  updateMediaMessage?(message: never): Promise<never>;
   onWhatsApp(...numbers: string[]): Promise<{ jid: string; exists: boolean }[] | undefined>;
   logout(): Promise<void>;
   end(error: Error | undefined): void;
@@ -67,6 +71,8 @@ const defaultMakeSocket: MakeSocket = (auth, logger) =>
 export async function toInboundMessages(
   messages: unknown[],
   lidToPn: (lid: string) => Promise<string | null>,
+  /** Baixa o arquivo da mensagem (foto, áudio...) quando o sistema pedir. */
+  downloader?: (raw: unknown) => Promise<Buffer>,
 ): Promise<InboundEvent[]> {
   const out: InboundEvent[] = [];
   for (const raw of messages) {
@@ -81,6 +87,7 @@ export async function toInboundMessages(
     const content = readMessage(m.message);
     if (!phone || !content) continue;
     const ts = Number(m.messageTimestamp);
+    const file = mediaInfo(m.message);
     out.push({
       kind: 'message',
       phone,
@@ -90,6 +97,7 @@ export async function toInboundMessages(
       text: content.text,
       fromMe: key.fromMe === true,
       at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000) : new Date(),
+      ...(file && downloader ? { media: { ...file, load: () => downloader(raw) } } : {}),
     });
   }
   return out;
@@ -190,7 +198,13 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
 
     on<{ messages: unknown[] }>('messages.upsert', async ({ messages }) => {
       const lidToPn = async (lid: string) => (await s.signalRepository?.lidMapping?.getPNForLID(lid)) ?? null;
-      await deliver(await toInboundMessages(messages, lidToPn));
+      const download = (raw: unknown) =>
+        downloadMediaMessage(raw as WAMessage, 'buffer', {}, {
+          logger,
+          // Mídia antiga some do servidor do WhatsApp: pede para o celular reenviar.
+          reuploadRequest: (msg) => (s.updateMediaMessage ? s.updateMediaMessage(msg as never) : Promise.resolve(msg)),
+        });
+      await deliver(await toInboundMessages(messages, lidToPn, download));
     });
 
     on<unknown[]>('messages.update', async (updates) => {
@@ -251,6 +265,28 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       const id = sent?.key.id;
       if (!id) throw new ProviderError('O WhatsApp não confirmou o envio.');
       return { providerMessageId: id };
+    },
+    async sendMedia(phoneE164, m) {
+      const s = sock;
+      if (!s || info.state !== 'conectado') throw new ProviderError('WhatsApp desconectado.');
+      const caption = m.caption || undefined;
+      const content: Record<string, unknown> =
+        m.kind === 'imagem'
+          ? { image: m.data, mimetype: m.mime, caption }
+          : m.kind === 'video'
+            ? { video: m.data, mimetype: m.mime, caption }
+            : m.kind === 'audio'
+              ? { audio: m.data, mimetype: m.mime }
+              : { document: m.data, mimetype: m.mime, fileName: m.fileName, caption };
+      const sent = await s.sendMessage(await jidFor(s, phoneE164), content);
+      const id = sent?.key.id;
+      if (!id) throw new ProviderError('O WhatsApp não confirmou o envio.');
+      return { providerMessageId: id };
+    },
+    async setTyping(phoneE164, typing) {
+      const s = sock;
+      if (!s?.sendPresenceUpdate || info.state !== 'conectado') return;
+      await s.sendPresenceUpdate(typing ? 'composing' : 'paused', await jidFor(s, phoneE164)).catch(() => {});
     },
     parseWebhook: () => [],
     async status() {

@@ -1,0 +1,126 @@
+import { z } from 'zod';
+import type { MessageType } from './whatsapp';
+
+/** Mídia que dá para enviar pelo WhatsApp (até 16 MB, o limite de vídeo do WhatsApp). */
+export const MEDIA_MAX_BYTES = 16 * 1024 * 1024;
+export type MediaKind = Extract<MessageType, 'imagem' | 'video' | 'audio' | 'documento'>;
+
+/** Tipos que o navegador pode abrir na própria tela; o resto vai sempre como download. */
+export const INLINE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'video/3gpp',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/aac',
+  'audio/ogg',
+  'audio/ogg; codecs=opus',
+  'audio/webm',
+  'audio/amr',
+]);
+
+export function mediaKindFromMime(mime: string): MediaKind {
+  if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') return 'imagem';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'documento';
+}
+
+export const QR_COLORS = ['bordo', 'rosa', 'rosa-claro', 'dourado', 'cinza'] as const;
+export type QrColor = (typeof QR_COLORS)[number];
+
+export const quickReplyCategorySchema = z.object({
+  name: z.string().trim().min(1, 'Dê um nome à categoria.').max(40),
+  color: z.enum(QR_COLORS).default('rosa'),
+});
+
+const shortcut = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .transform((s) => s.replace(/^\/+/, ''))
+  .pipe(
+    z
+      .string()
+      .min(2, 'O atalho precisa de pelo menos 2 letras.')
+      .max(30, 'Atalho muito longo.')
+      .regex(/^[a-z0-9-]+$/, 'Use só letras sem acento, números e hífen no atalho.'),
+  );
+
+const stepInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('texto'), text: z.string().trim().min(1, 'Escreva o texto da mensagem.').max(4000) }),
+  z.object({ kind: z.literal('midia'), mediaId: z.uuid('Arquivo inválido.'), caption: z.string().trim().max(1000).default('') }),
+]);
+export type QuickReplyStepInput = z.infer<typeof stepInput>;
+
+export const quickReplySchema = z.object({
+  title: z.string().trim().min(1, 'Dê um título à resposta.').max(80),
+  shortcut,
+  categoryId: z.uuid().nullable().default(null),
+  steps: z.array(stepInput).min(1, 'Adicione pelo menos uma mensagem.').max(10, 'No máximo 10 mensagens por resposta.'),
+});
+export type QuickReplyInput = z.infer<typeof quickReplySchema>;
+
+export interface MediaFile {
+  id: string;
+  mime: string;
+  kind: MediaKind;
+  fileName: string;
+  size: number;
+}
+
+export type QuickReplyStep =
+  | { kind: 'texto'; text: string }
+  | { kind: 'midia'; mediaId: string; caption: string; media: MediaFile | null };
+
+export interface QuickReplyCategory {
+  id: string;
+  name: string;
+  color: QrColor;
+}
+
+export interface QuickReply {
+  id: string;
+  title: string;
+  shortcut: string;
+  category: QuickReplyCategory | null;
+  steps: QuickReplyStep[];
+  usageCount: number;
+}
+
+/** Só uma parte, de texto: dá para editar antes de enviar. */
+export const isEditableReply = (r: Pick<QuickReply, 'steps'>) => r.steps.length === 1 && r.steps[0]!.kind === 'texto';
+
+/**
+ * Troca #primeiroNome, #nome e #atendente.
+ * Sem o valor, a variável some junto com o espaço antes ("Oi #primeiroNome!" → "Oi!").
+ */
+export function renderTemplate(text: string, vars: { nome: string | null; atendente: string | null }): string {
+  const nome = vars.nome?.trim() || null;
+  const values: Record<string, string | null> = {
+    primeiroNome: nome ? nome.split(/\s+/)[0]! : null,
+    nome,
+    atendente: vars.atendente?.trim().split(/\s+/)[0] ?? null,
+  };
+  return text.replace(/(\s?)#(primeiroNome|nome|atendente)\b/g, (_m, space: string, key: string) =>
+    values[key] ? `${space}${values[key]}` : '',
+  );
+}
+
+/** Busca do atalho "/": por atalho ou título, sem acento; atalho que começa com o termo vem primeiro. */
+export function matchQuickReplies<T extends Pick<QuickReply, 'shortcut' | 'title' | 'usageCount'>>(list: T[], term: string): T[] {
+  const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const q = plain(term.replace(/^\//, '').trim());
+  const scored = list
+    .map((r) => {
+      const starts = r.shortcut.startsWith(q);
+      const hit = starts || r.shortcut.includes(q) || plain(r.title).includes(q);
+      return { r, hit, starts };
+    })
+    .filter((x) => x.hit);
+  return scored
+    .sort((a, b) => Number(b.starts) - Number(a.starts) || b.r.usageCount - a.r.usageCount || a.r.title.localeCompare(b.r.title))
+    .map((x) => x.r);
+}

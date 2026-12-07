@@ -57,30 +57,66 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
   const base = `https://graph.facebook.com/${o.graphVersion}/${encodeURIComponent(o.phoneNumberId)}`;
   const auth = { Authorization: `Bearer ${o.accessToken}` };
 
+  async function post(message: Record<string, unknown>, toE164?: string): Promise<{ providerMessageId: string }> {
+    const to = String(message.to ?? toE164 ?? '').replace(/\D/g, '');
+    const res = await fetchImpl(`${base}/messages`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...message, to }),
+    });
+    const data = obj(await res.json().catch(() => ({})));
+    const id = obj(list(data.messages)[0]).id;
+    if (!res.ok || typeof id !== 'string') {
+      const err = obj(data.error);
+      // 131047: passou das 24h desde a última mensagem da cliente (só modelo aprovado pode iniciar).
+      if (err.code === 131047) throw new ProviderError('Passaram 24h desde a última mensagem da cliente.');
+      throw new ProviderError(`Meta respondeu ${res.status}: ${String(err.message ?? 'erro')}`);
+    }
+    return { providerMessageId: id };
+  }
+
+  /** Baixa a mídia recebida: pega a URL temporária pelo id e depois o arquivo (os dois pedem o token). */
+  async function download(mediaId: string): Promise<Buffer> {
+    const meta = await fetchImpl(`https://graph.facebook.com/${o.graphVersion}/${encodeURIComponent(mediaId)}`, { headers: auth });
+    const url = obj(await meta.json().catch(() => ({}))).url;
+    if (!meta.ok || typeof url !== 'string' || !url.startsWith('https://')) throw new ProviderError('Mídia não encontrada na Meta.');
+    const file = await fetchImpl(url, { headers: auth });
+    if (!file.ok) throw new ProviderError(`Falha ao baixar a mídia (${file.status}).`);
+    return Buffer.from(await file.arrayBuffer());
+  }
+
+  /** Arquivo de uma mensagem do webhook (image, audio, video, document, sticker). */
+  function mediaOf(m: Record<string, unknown>) {
+    const part = obj(m[String(m.type)]);
+    if (!['image', 'audio', 'video', 'document', 'sticker'].includes(String(m.type)) || typeof part.id !== 'string') return {};
+    const id = part.id;
+    const mime = String(part.mime_type ?? 'application/octet-stream').split(';')[0]!.trim();
+    return { media: { mime, fileName: typeof part.filename === 'string' ? part.filename : null, load: () => download(id) } };
+  }
+
   return {
     name: 'meta',
 
     async sendText(phoneE164, text) {
-      const res = await fetchImpl(`${base}/messages`, {
-        method: 'POST',
-        headers: { ...auth, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: phoneE164.replace(/\D/g, ''),
-          type: 'text',
-          text: { body: text, preview_url: false },
-        }),
-      });
-      const data = obj(await res.json().catch(() => ({})));
-      const id = obj(list(data.messages)[0]).id;
-      if (!res.ok || typeof id !== 'string') {
-        const err = obj(data.error);
-        // 131047: passou das 24h desde a última mensagem da cliente (só modelo aprovado pode iniciar).
-        if (err.code === 131047) throw new ProviderError('Passaram 24h desde a última mensagem da cliente.');
-        throw new ProviderError(`Meta respondeu ${res.status}: ${String(err.message ?? 'erro')}`);
+      return post({ to: phoneE164, type: 'text', text: { body: text, preview_url: false } });
+    },
+
+    async sendMedia(phoneE164, m) {
+      // 1) sobe o arquivo para a Meta; 2) envia a mensagem apontando para ele.
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', m.mime);
+      form.append('file', new Blob([new Uint8Array(m.data)], { type: m.mime }), m.fileName);
+      const up = await fetchImpl(`${base}/media`, { method: 'POST', headers: auth, body: form });
+      const upData = obj(await up.json().catch(() => ({})));
+      if (!up.ok || typeof upData.id !== 'string') {
+        throw new ProviderError(`A Meta recusou o arquivo (${up.status}): ${String(obj(upData.error).message ?? 'erro')}`);
       }
-      return { providerMessageId: id };
+      const type = { imagem: 'image', video: 'video', audio: 'audio', documento: 'document' }[m.kind];
+      const payload: Record<string, unknown> = { id: upData.id };
+      if (m.caption && m.kind !== 'audio') payload.caption = m.caption;
+      if (m.kind === 'documento') payload.filename = m.fileName;
+      return post({ type, [type]: payload }, phoneE164);
     },
 
     verifyWebhook(query) {
@@ -120,6 +156,7 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
               ...content,
               fromMe: false,
               at: toDate(m.timestamp),
+              ...mediaOf(m),
             });
           }
 
@@ -137,6 +174,7 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
               ...content,
               fromMe: true,
               at: toDate(m.timestamp),
+              ...mediaOf(m),
             });
           }
 
