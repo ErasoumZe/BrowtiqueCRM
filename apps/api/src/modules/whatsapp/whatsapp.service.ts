@@ -18,6 +18,7 @@ import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import type { EventHub } from './events';
 import type { InboundEvent, MessageRef, SendOptions } from './provider';
+import { runInboundHooks } from './hooks';
 import {
   advanceStatus,
   findAvatar,
@@ -33,6 +34,7 @@ import {
   setMessageMedia,
   setMessageSent,
   setPinned,
+  setAttention,
   setReaction,
   type MessageRefRow,
   touchConversation,
@@ -53,9 +55,10 @@ type SendCtx = Pick<Ctx, 'db' | 'events' | 'storage' | 'whatsapp'>;
 
 /** Processa eventos do provedor: mensagens (sem duplicar), mídia, status, reações, apagadas e "digitando…". */
 export async function ingest(
-  { db, events, storage }: Pick<Ctx, 'db' | 'events' | 'storage'>,
+  ctx: Ctx,
   inbound: InboundEvent[],
 ): Promise<number> {
+  const { db, events, storage } = ctx;
   let saved = 0;
   for (const e of inbound) {
     if (e.kind === 'status') {
@@ -115,6 +118,8 @@ export async function ingest(
     }
     await touchConversation(db, conversationId, preview(e.type, e.text), !e.fromMe);
     events.emit({ type: 'message', conversationId });
+    // Texto da cliente: automações podem reagir (ex.: "1" confirma o horário).
+    if (!e.fromMe && e.type === 'texto' && e.text) await runInboundHooks(ctx, { conversationId, phone: e.phone, text: e.text });
   }
   return saved;
 }
@@ -145,7 +150,8 @@ async function quotedRef(db: Db, conversationId: string, replyToId: string | nul
  */
 async function deliverOut(
   { db, events }: SendCtx,
-  userId: string,
+  /** null = enviada por automação (não "assume" a conversa por ninguém). */
+  userId: string | null,
   conversation: Conversation,
   message: { type: MessageType; body: string; media?: { key: string; mime: string; name: string | null }; replyTo?: MessageRefRow | null },
   send: (opts: SendOptions) => Promise<{ providerMessageId: string; chat?: string }>,
@@ -161,6 +167,7 @@ async function deliverOut(
     viaPhone: false,
     media: message.media,
     replyToId: message.replyTo?.id ?? null,
+    automation: userId === null,
   }))!;
   try {
     const quoted = message.replyTo?.provider_message_id ? toRef(message.replyTo) : undefined;
@@ -171,9 +178,13 @@ async function deliverOut(
     await setMessageSent(db, id, null, 'falhou');
   }
   await touchConversation(db, conversation.id, preview(message.type, message.body), false);
-  if (!conversation.assignedTo) {
-    await updateConversation(db, conversation.id, { assignedUserId: userId });
-    conversation.assignedTo = { id: userId, name: '' };
+  if (userId) {
+    if (!conversation.assignedTo) {
+      await updateConversation(db, conversation.id, { assignedUserId: userId });
+      conversation.assignedTo = { id: userId, name: '' };
+    }
+    // Alguém da equipe respondeu: o aviso ("pediu para remarcar"...) some.
+    if (conversation.attention) await setAttention(db, conversation.id, null);
   }
   events.emit({ type: 'message', conversationId: conversation.id });
   return (await findMessage(db, id))!;
@@ -182,7 +193,7 @@ async function deliverOut(
 /** Envia texto (opcionalmente respondendo uma mensagem). Se falhar, fica marcada como "falhou". */
 export async function sendMessage(
   ctx: SendCtx,
-  userId: string,
+  userId: string | null,
   conversationId: string,
   text: string,
   replyToId?: string | null,
@@ -197,7 +208,7 @@ export async function sendMessage(
 /** Envia um arquivo já guardado no armazenamento. */
 export async function sendStoredMedia(
   ctx: SendCtx,
-  userId: string,
+  userId: string | null,
   conversation: Conversation,
   file: { key: string; mime: string; name: string; caption: string; voice?: boolean; seconds?: number; kind?: MediaKind },
   replyTo: MessageRefRow | null = null,

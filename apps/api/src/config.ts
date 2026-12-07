@@ -9,6 +9,8 @@ export interface Config {
   webDistDir: string | null;
   /** Tentativas de login por minuto e por IP (proteção contra adivinhar senha). */
   loginMaxPerMinute: number;
+  /** Liga o relógio das automações junto com o servidor (os testes chamam o motor à mão). */
+  automationsAutoStart: boolean;
   whatsapp: {
     provider: WaProvider;
     /** Segredo na URL do webhook; sem ele, o webhook fica desligado. */
@@ -80,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     inviteHours: 72,
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : null,
     loginMaxPerMinute: 10,
+    automationsAutoStart: true,
     whatsapp: whatsappConfig(env),
   };
 }

@@ -1,5 +1,6 @@
 import { formatPhone, previewLabel, type ChatMessage, type Conversation, type WhatsAppStatus } from '@browtique/shared';
 import {
+  AlertTriangle,
   ArrowDown,
   ChevronDown,
   ChevronLeft,
@@ -23,6 +24,7 @@ import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
 import { Alert, Button, Empty, PageTitle, SearchField, Segmented } from '../components/ui';
 import { StageBar } from '../components/funnel/StageBar';
 import { PendingCharges } from '../components/payments/PixUi';
+import { ConversationBars } from '../components/whatsapp/ScheduleUi';
 import { Composer } from '../components/whatsapp/Composer';
 import { ContactPanel } from '../components/whatsapp/ContactPanel';
 import { ConversationAvatar, displayName } from '../components/whatsapp/ConversationAvatar';
@@ -105,7 +107,8 @@ function ConversationList({
                       {previewLabel(c.lastMessagePreview) || 'Sem mensagens'}
                     </span>
                   )}
-                  {c.status === 'encerrada' && <span className="shrink-0 text-[11px] text-tinta/40">encerrada</span>}
+                  {c.attention && <AlertTriangle className="size-3.5 shrink-0 text-[#b07d12]" aria-label={c.attention.text} />}
+                  {c.pinned && <Pin className="size-3.5 shrink-0 rotate-45 text-tinta/40" aria-label="Fixada" />}
                   {c.pinned && <Pin className="size-3.5 shrink-0 rotate-45 text-tinta/40" aria-label="Fixada" />}
                   {c.unreadCount > 0 && (
                     <span
@@ -446,6 +449,7 @@ function Thread({
         </div>
 
         <PendingCharges conversationId={id} compact refreshKey={chargesKey} onChanged={onChanged} />
+        <ConversationBars conversation={conversation} refreshKey={chargesKey} onChanged={onChanged} />
         {error && <p className="bg-white px-4 pt-2 text-sm text-bordo">{error}</p>}
         <Composer conversationId={id} onSent={onSent} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} contactName={name} />
       </div>

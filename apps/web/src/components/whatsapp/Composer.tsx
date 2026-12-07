@@ -6,7 +6,7 @@ import {
   type QuickReply,
   type QuickReplyStep,
 } from '@browtique/shared';
-import { Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, X, Zap } from 'lucide-react';
+import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage, upload } from '../../api';
@@ -14,6 +14,7 @@ import { Alert, Button } from '../ui';
 import { ChargeDialog } from '../payments/PixUi';
 import { EmojiPicker } from './EmojiPicker';
 import { ContactDialog, StickerPanel } from './ExtrasUi';
+import { ScheduleDialog } from './ScheduleUi';
 import { canRecordVoice, MicButton, VoiceRecorder } from './VoiceRecorder';
 import { MediaThumb, QR_COLOR_STYLE } from './quickReplyUi';
 
@@ -75,6 +76,7 @@ export function Composer({
   const [contactOpen, setContactOpen] = useState(false);
   const [chargeOpen, setChargeOpen] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const typingState = useRef<{ sentAt: number; stop: ReturnType<typeof setTimeout> | null }>({ sentAt: 0, stop: null });
@@ -445,6 +447,17 @@ export function Composer({
           >
             <Landmark className="size-5 text-[#32bcad]" strokeWidth={2} /> Cobrar com Pix
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setAttachMenu(false);
+              setScheduleOpen(true);
+            }}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
+          >
+            <CalendarClock className="size-5 text-[#7f66ff]" strokeWidth={2} /> Agendar mensagem
+          </button>
         </div>
       )}
 
@@ -535,6 +548,18 @@ export function Composer({
             </button>
           )}
         </div>
+      )}
+      {scheduleOpen && (
+        <ScheduleDialog
+          conversationId={conversationId}
+          initialText={text}
+          onClose={() => setScheduleOpen(false)}
+          onDone={() => {
+            setScheduleOpen(false);
+            setText('');
+            onSent();
+          }}
+        />
       )}
       {chargeOpen && (
         <ChargeDialog

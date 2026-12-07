@@ -6,7 +6,7 @@ import {
   type ChatMessage,
   type WhatsAppStatus,
 } from '@browtique/shared';
-import { AlertCircle, Ban, Check, CheckCheck, ChevronDown, Clock, Copy, Download, FileText, Reply, Smartphone, Trash2 } from 'lucide-react';
+import { AlertCircle, Ban, Bot, Check, CheckCheck, ChevronDown, Clock, Copy, Download, FileText, Reply, Smartphone, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContactCard, LocationCard } from './ExtrasUi';
 
@@ -229,6 +229,11 @@ export function MessageBubble({
           }`}
         >
           {out && m.viaPhone && <Smartphone className="size-3" aria-label="Enviada pelo celular" />}
+          {out && m.automation && (
+            <span className="inline-flex items-center gap-0.5" title="Enviada por automação">
+              <Bot className="size-3" /> Automático ·
+            </span>
+          )}
           {out && m.sentBy && <span>{m.sentBy.name.split(' ')[0]} ·</span>}
           {hourOf(m.createdAt)}
           {out && !m.deleted && <StatusIcon status={m.status} />}

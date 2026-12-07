@@ -14,12 +14,14 @@ interface ConversationRow {
   assigned_name: string | null;
   status: 'aberta' | 'encerrada';
   pinned_at: Date | null;
+  attention: string | null;
+  attention_at: Date | null;
 }
 
 const CONVERSATION_SELECT = `
   SELECT cv.id, cv.phone, cv.contact_name, c.id AS client_id, c.name AS client_name,
          cv.last_message_at, cv.last_message_preview, cv.unread_count,
-         u.id AS assigned_id, u.name AS assigned_name, cv.status, cv.pinned_at
+         u.id AS assigned_id, u.name AS assigned_name, cv.status, cv.pinned_at, cv.attention, cv.attention_at
     FROM conversations cv
     LEFT JOIN clients c ON c.phone = cv.phone AND c.anonymized_at IS NULL
     LEFT JOIN users u ON u.id = cv.assigned_user_id`;
@@ -35,6 +37,7 @@ const toConversation = (r: ConversationRow): Conversation => ({
   assignedTo: r.assigned_id ? { id: r.assigned_id, name: r.assigned_name ?? '' } : null,
   status: r.status,
   pinned: r.pinned_at !== null,
+  attention: r.attention ? { text: r.attention, at: new Date(r.attention_at ?? Date.now()).toISOString() } : null,
 });
 
 export async function upsertConversation(db: Db, phone: string, contactName: string | null): Promise<string> {
@@ -101,6 +104,7 @@ interface MessageRow {
   reaction_in: string | null;
   reaction_out: string | null;
   deleted_at: Date | null;
+  automation: boolean;
   q_id: string | null;
   q_direction: 'in' | 'out' | null;
   q_type: MessageType | null;
@@ -111,7 +115,7 @@ interface MessageRow {
 const MESSAGE_SELECT = `
   SELECT m.id, m.conversation_id, m.direction, m.type, m.body, m.status,
          u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at,
-         m.media_key, m.media_mime, m.media_name, m.reaction_in, m.reaction_out, m.deleted_at,
+         m.media_key, m.media_mime, m.media_name, m.reaction_in, m.reaction_out, m.deleted_at, m.automation,
          q.id AS q_id, q.direction AS q_direction, q.type AS q_type, q.body AS q_body, q.deleted_at AS q_deleted_at
     FROM messages m
     LEFT JOIN users u ON u.id = m.sent_by
@@ -133,6 +137,7 @@ const toMessage = (r: MessageRow): ChatMessage => ({
     : null,
   reactions: { in: r.reaction_in, out: r.reaction_out },
   deleted: r.deleted_at !== null,
+  automation: r.automation,
   media: r.media_key && !r.deleted_at ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
 });
 
@@ -167,12 +172,13 @@ export async function insertMessage(
     media?: { key: string; mime: string; name: string | null };
     replyToId?: string | null;
     chat?: string | null;
+    automation?: boolean;
   },
 ): Promise<string | null> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO messages (conversation_id, direction, type, body, status, provider_message_id, sent_by, via_phone, created_at,
-                           media_key, media_mime, media_name, reply_to_id, provider_chat)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12, $13, $14)
+                           media_key, media_mime, media_name, reply_to_id, provider_chat, automation)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12, $13, $14, $15)
      ON CONFLICT (provider_message_id) DO NOTHING RETURNING id`,
     [
       data.conversationId,
@@ -189,6 +195,7 @@ export async function insertMessage(
       data.media?.name ?? null,
       data.replyToId ?? null,
       data.chat ?? null,
+      data.automation ?? false,
     ],
   );
   return rows[0]?.id ?? null;
@@ -329,4 +336,12 @@ export async function findAvatar(db: Db, id: string) {
 
 export async function setAvatar(db: Db, id: string, key: string | null) {
   await db.query('UPDATE conversations SET avatar_key = $2, avatar_checked_at = now() WHERE id = $1', [id, key]);
+}
+
+/** Aviso para a equipe na conversa ("pediu para remarcar"…); null apaga. */
+export async function setAttention(db: Db, conversationId: string, text: string | null) {
+  await db.query('UPDATE conversations SET attention = $2, attention_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END WHERE id = $1', [
+    conversationId,
+    text,
+  ]);
 }

@@ -178,7 +178,7 @@ export async function deleteQuickReply(db: Db, userId: string, id: string) {
 // ---------- Uso numa conversa ----------
 
 /** Nome da cliente (da ficha ou do WhatsApp) e da atendente, para trocar as variáveis. */
-async function templateVars(db: Db, userId: string, conversationId: string) {
+async function templateVars(db: Db, userId: string | null, conversationId: string) {
   const conversation = await getConversation(db, conversationId);
   const { rows } = await db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId]);
   return { conversation, vars: { nome: conversation.client?.name ?? conversation.contactName, atendente: rows[0]?.name ?? null } };
@@ -205,7 +205,7 @@ export async function countUse(db: Db, replyId: string) {
  * Envia todas as partes em sequência, com "digitando…" entre elas.
  * Roda em segundo plano: cada parte aparece na conversa conforme é enviada.
  */
-export async function sendQuickReply(ctx: Ctx, userId: string, conversationId: string, replyId: string): Promise<void> {
+export async function sendQuickReply(ctx: Ctx, userId: string | null, conversationId: string, replyId: string): Promise<void> {
   const { db, whatsapp, config } = ctx;
   const reply = await getQuickReply(db, replyId);
   const { conversation, vars } = await templateVars(db, userId, conversationId);

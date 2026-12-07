@@ -28,10 +28,12 @@ describe('migrate', () => {
        WHERE table_schema = 'public' ORDER BY table_name`,
     );
     expect(rows.map((r) => r.table_name)).toEqual([
+      'aftercare_rules',
       'anamneses',
       'anamnesis_templates',
       'appointments',
       'audit_log',
+      'automation_queue',
       'blocks',
       'charges',
       'client_photos',
@@ -40,6 +42,7 @@ describe('migrate', () => {
       'deal_stage_history',
       'deals',
       'expenses',
+      'followup_rules',
       'funnel_stages',
       'funnels',
       'media_files',

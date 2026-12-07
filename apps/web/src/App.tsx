@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './auth';
 import { Layout } from './components/Layout';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
 import { AgendaPage } from './pages/AgendaPage';
+import { AutomationsPage } from './pages/AutomationsPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { CashPage } from './pages/CashPage';
 import { ClientPage } from './pages/ClientPage';
@@ -45,6 +46,7 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/usuarias" element={<AdminOnly><UsersPage /></AdminOnly>} />
             <Route path="/permissoes" element={<AdminOnly><PermissionsPage /></AdminOnly>} />
+            <Route path="/automacoes" element={<AdminOnly><AutomationsPage /></AdminOnly>} />
             <Route path="/clientes" element={<ScreenOnly screen="clientes"><ClientsPage /></ScreenOnly>} />
             <Route path="/clientes/importar" element={<AdminOnly><ImportClientsPage /></AdminOnly>} />
             <Route path="/clientes/:id" element={<ScreenOnly screen="clientes"><ClientPage /></ScreenOnly>} />

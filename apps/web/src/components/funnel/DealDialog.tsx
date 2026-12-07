@@ -24,6 +24,7 @@ const REASON: Record<DealHistoryItem['reason'], string> = {
   conversa: 'mensagem no WhatsApp',
   agenda: 'horário marcado',
   caixa: 'pagamento no caixa',
+  automacao: 'follow-up automático',
 };
 
 const when = (iso: string) =>

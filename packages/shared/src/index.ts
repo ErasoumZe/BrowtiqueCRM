@@ -9,3 +9,4 @@ export * from './whatsapp';
 export * from './quick-replies';
 export * from './funnel';
 export * from './pix';
+export * from './automations';

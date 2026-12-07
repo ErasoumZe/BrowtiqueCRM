@@ -62,6 +62,8 @@ export interface Conversation {
   status: 'aberta' | 'encerrada';
   /** Fixada no topo da lista. */
   pinned: boolean;
+  /** Aviso para a equipe (ex.: "pediu para remarcar"); some quando alguém responde. */
+  attention: { text: string; at: string } | null;
 }
 
 export interface ChatMessage {
@@ -85,6 +87,8 @@ export interface ChatMessage {
   reactions: { in: string | null; out: string | null };
   /** Apagada para todos: o conteúdo não é mais mostrado. */
   deleted: boolean;
+  /** Enviada por automação (confirmação, aniversário, follow-up…). */
+  automation: boolean;
 }
 
 /** Cartão de contato: o corpo da mensagem guarda "Nome", quebra de linha, "+55telefone". */

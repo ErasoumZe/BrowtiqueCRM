@@ -19,6 +19,7 @@ export const testConfig: Config = {
   inviteHours: 72,
   webDistDir: null,
   loginMaxPerMinute: 10,
+  automationsAutoStart: false,
   whatsapp: {
     provider: 'simulador',
     webhookSecret: 'segredo-de-teste',

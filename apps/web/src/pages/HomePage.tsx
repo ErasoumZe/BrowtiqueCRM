@@ -18,6 +18,7 @@ const DESCRIPTIONS: Record<string, string> = {
   '/funil': 'Etapas de cada contato até agendar',
   '/usuarias': 'Quem acessa o sistema',
   '/permissoes': 'O que cada pessoa vê',
+  '/automacoes': 'Confirmações, aniversários e follow-ups',
 };
 
 function greeting() {

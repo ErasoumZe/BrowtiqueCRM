@@ -110,7 +110,7 @@ export interface DealHistoryItem {
   at: string;
   by: string | null;
   /** manual, conversa nova, agenda, caixa. */
-  reason: 'manual' | 'conversa' | 'agenda' | 'caixa' | 'criado';
+  reason: 'manual' | 'conversa' | 'agenda' | 'caixa' | 'criado' | 'automacao';
 }
 
 export interface FunnelBoard {

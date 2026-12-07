@@ -1,0 +1,218 @@
+import type { Funnel, QueuedMessage } from '@browtique/shared';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Ctx } from '../src/context';
+import type { Db } from '../src/db/db';
+import { plan, sendNext } from '../src/modules/automations/automations.service';
+import type { createSimulatorProvider } from '../src/modules/whatsapp/provider';
+import { call, loginAs, makeTestApp, seedUser, testConfig } from './helpers';
+
+// Segunda 07/12/2026; o atendimento é na terça 08/12 às 10:00 (horário de São Paulo, UTC-3).
+const TUESDAY = '2026-12-08';
+const at = (spDate: string, spTime: string) => new Date(`${spDate}T${spTime}:00-03:00`);
+
+let app: FastifyInstance;
+let db: Db;
+let sim: ReturnType<typeof createSimulatorProvider>;
+let ctx: Ctx;
+let admin: string;
+let julya: string;
+let anaId: string;
+let designId: string;
+let yaraId: string;
+
+beforeEach(async () => {
+  const made = await makeTestApp();
+  ({ app, db } = made);
+  sim = made.whatsapp;
+  ctx = { db, config: testConfig, storage: made.storage, whatsapp: made.whatsapp, events: made.events };
+  await seedUser(db, { name: 'Loren', email: 'loren@browtique.test', role: 'admin' });
+  await seedUser(db, { name: 'Julya', email: 'julya@browtique.test', screens: ['whatsapp'] });
+  admin = await loginAs(app, 'loren@browtique.test');
+  julya = await loginAs(app, 'julya@browtique.test');
+  designId = (await call(app, 'POST', '/api/services', admin, { name: 'Design', durationMin: 40, priceCents: 6000 })).json().id;
+  yaraId = (await call(app, 'POST', '/api/professionals', admin, { name: 'Yara Lima', serviceIds: [designId] })).json().id;
+  for (const weekday of [1, 2, 3]) await call(app, 'PUT', '/api/hours/studio', admin, [{ weekday, start: '08:00', end: '19:00' }]);
+  await call(app, 'PUT', '/api/hours/studio', admin, [1, 2, 3].map((weekday) => ({ weekday, start: '08:00', end: '19:00' })));
+  await call(app, 'PUT', `/api/professionals/${yaraId}/hours`, admin, [1, 2, 3].map((weekday) => ({ weekday, start: '08:00', end: '18:00' })));
+  anaId = (await call(app, 'POST', '/api/clients', admin, { name: 'Ana Souza', phone: '32991181088', birthDate: '1990-12-07' })).json().id;
+});
+afterEach(async () => {
+  await app.close();
+  await db.close();
+});
+
+async function settings(patch: Record<string, unknown>) {
+  const current = (await call(app, 'GET', '/api/automations/settings', admin)).json();
+  const res = await call(app, 'PUT', '/api/automations/settings', admin, { ...current, minGapSeconds: 0, maxGapSeconds: 0, ...patch });
+  expect(res.statusCode).toBe(200);
+}
+const book = async () =>
+  (await call(app, 'POST', '/api/appointments', admin, { clientId: anaId, professionalId: yaraId, serviceId: designId, date: TUESDAY, time: '10:00' })).json()
+    .id as string;
+const queue = async (status = 'pendente') => (await call(app, 'GET', `/api/automations/queue?status=${status}`, admin)).json() as QueuedMessage[];
+const clientSays = (text: string, id = `IN-${Math.random()}`) =>
+  app.inject({
+    method: 'POST',
+    url: '/api/whatsapp/webhook/segredo-de-teste',
+    payload: [{ kind: 'message', phone: '5532991181088', contactName: 'Ana', providerMessageId: id, text }],
+  });
+
+describe('configuração', () => {
+  it('começa tudo desligado e só a admin mexe', async () => {
+    const s = (await call(app, 'GET', '/api/automations/settings', admin)).json();
+    expect(s).toMatchObject({ paused: false, confirmation: { enabled: false }, birthday: { enabled: false } });
+    expect((await call(app, 'GET', '/api/automations/settings', julya)).statusCode).toBe(403);
+    expect(await plan(ctx, at('2026-12-07', '10:00'))).toBe(0);
+  });
+});
+
+describe('confirmação de horário', () => {
+  it('na véspera manda com serviço, dia, hora e profissional; "1" confirma na agenda', async () => {
+    await settings({ confirmation: { enabled: true, sendAt: '10:00' } });
+    const apptId = await book();
+    const now = at('2026-12-07', '10:00');
+    expect(await plan(ctx, now)).toBe(1);
+    expect(await plan(ctx, now)).toBe(0); // não duplica
+    expect(await sendNext(ctx, now)).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toContain('Oi, Ana! 💕 Passando para confirmar seu *Design* terça (08/12) às *10:00* com a Yara.');
+
+    await clientSays('1');
+    const appt = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, admin)).json();
+    expect(appt.find((a: { id: string }) => a.id === apptId).status).toBe('confirmado');
+    expect(sim.sent.at(-1)!.text).toBe('Perfeito, Ana! Horário confirmado ✅ Até lá!');
+    expect((await queue('historico'))[0]).toMatchObject({ kind: 'confirmacao', status: 'enviada', note: 'A cliente confirmou' });
+  });
+
+  it('"2" deixa aviso para a equipe; o aviso some quando alguém responde', async () => {
+    await settings({ confirmation: { enabled: true, sendAt: '10:00' } });
+    await book();
+    const now = at('2026-12-07', '10:00');
+    await plan(ctx, now);
+    await sendNext(ctx, now);
+    await clientSays('Preciso remarcar');
+    const [conv] = (await call(app, 'GET', '/api/whatsapp/conversations', julya)).json();
+    expect(conv.attention.text).toBe('Pediu para remarcar o Design de 08/12 às 10:00.');
+    expect(sim.sent.at(-1)!.text).toContain('Sem problemas, Ana!');
+
+    await call(app, 'POST', `/api/whatsapp/conversations/${conv.id}/messages`, julya, { text: 'Oi Ana! Que dia fica bom?' });
+    expect((await call(app, 'GET', `/api/whatsapp/conversations/${conv.id}`, julya)).json().attention).toBeNull();
+  });
+
+  it('horário cancelado antes do envio não recebe confirmação', async () => {
+    await settings({ confirmation: { enabled: true, sendAt: '10:00' } });
+    const apptId = await book();
+    await plan(ctx, at('2026-12-07', '09:00'));
+    await call(app, 'PATCH', `/api/appointments/${apptId}`, admin, { status: 'cancelado' });
+    expect(await sendNext(ctx, at('2026-12-07', '10:00'))).toBe('cancelada');
+    expect(sim.sent).toHaveLength(0);
+  });
+});
+
+describe('limites de envio', () => {
+  it('respeita horário, pausa e teto do dia', async () => {
+    await settings({ birthday: { enabled: true, sendAt: '09:00' }, windowStart: '08:00', windowEnd: '20:00' });
+    await plan(ctx, at('2026-12-07', '07:00'));
+    expect(await sendNext(ctx, at('2026-12-07', '07:30'))).toBeNull(); // antes do horário marcado
+    expect(await sendNext(ctx, at('2026-12-07', '21:00'))).toBeNull(); // fora da janela
+
+    await settings({ paused: true, birthday: { enabled: true, sendAt: '09:00' } });
+    expect(await sendNext(ctx, at('2026-12-07', '10:00'))).toBeNull();
+
+    await settings({ paused: false, dailyLimit: 1, birthday: { enabled: true, sendAt: '09:00' } });
+    expect(await sendNext(ctx, at('2026-12-07', '10:00'))).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toContain('Feliz aniversário, Ana!');
+  });
+
+  it('respeita o intervalo entre mensagens', async () => {
+    await settings({ birthday: { enabled: true, sendAt: '09:00' } });
+    await call(app, 'POST', '/api/clients', admin, { name: 'Bia Lima', phone: '32988887777', birthDate: '1995-12-07' });
+    await plan(ctx, at('2026-12-07', '09:00'));
+    const current = (await call(app, 'GET', '/api/automations/settings', admin)).json();
+    await call(app, 'PUT', '/api/automations/settings', admin, { ...current, minGapSeconds: 60, maxGapSeconds: 60 });
+    const t0 = at('2026-12-07', '10:00');
+    expect(await sendNext(ctx, t0)).toBe('enviada');
+    expect(await sendNext(ctx, new Date(t0.getTime() + 30_000))).toBeNull();
+  });
+});
+
+describe('pós-atendimento e follow-up', () => {
+  it('pós-atendimento X dias depois, só para o serviço da regra', async () => {
+    const rules = await call(app, 'POST', '/api/automations/aftercare', admin, {
+      name: 'Cuidados pós design',
+      daysAfter: 1,
+      serviceId: designId,
+      sendAt: '10:00',
+      text: 'Oi #primeiroNome! Como ficou seu #servico? Evite molhar hoje 😉',
+    });
+    expect(rules.json()).toEqual([expect.objectContaining({ name: 'Cuidados pós design', serviceName: 'Design' })]);
+    await book();
+    const now = at('2026-12-09', '10:00');
+    expect(await plan(ctx, now)).toBe(1);
+    expect(await sendNext(ctx, now)).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toBe('Oi Ana! Como ficou seu Design? Evite molhar hoje 😉');
+  });
+
+  it('follow-up: parado na etapa sem resposta manda e move o cartão; se a cliente responder antes, cancela', async () => {
+    await settings({}); // sem intervalo entre mensagens, para o teste
+    const [f] = (await call(app, 'GET', '/api/funnels', admin)).json() as Funnel[];
+    const orc = f!.stages.find((s) => s.name === 'Orçamento enviado')!;
+    const fu1 = f!.stages.find((s) => s.name === '1º follow-up')!;
+    await seedUser(db, { name: 'Funil', email: 'funil@browtique.test', screens: ['funil'] });
+    const funil = await loginAs(app, 'funil@browtique.test');
+    const deal = (await call(app, 'POST', `/api/funnels/${f!.id}/deals`, funil, { phone: '32991181088', stageId: orc.id })).json();
+    await db.query(`UPDATE deals SET stage_entered_at = now() - interval '50 hours' WHERE id = $1`, [deal.id]);
+    await call(app, 'POST', '/api/automations/followups', admin, {
+      stageId: orc.id,
+      afterHours: 48,
+      moveToStageId: fu1.id,
+      text: 'Oi #primeiroNome! Conseguiu ver o orçamento? 💕',
+    });
+    const now = new Date();
+    expect(await plan(ctx, now)).toBe(1);
+    expect(await sendNext(ctx, now)).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toBe('Oi Ana! Conseguiu ver o orçamento? 💕');
+    const moved = (await call(app, 'GET', `/api/deals/${deal.id}`, funil)).json();
+    expect(moved.stageId).toBe(fu1.id);
+    const history = (await call(app, 'GET', `/api/deals/${deal.id}/history`, funil)).json();
+    expect(history[0]).toMatchObject({ toStage: '1º follow-up', reason: 'automacao' });
+
+    // Outro cartão: a cliente responde entre o planejamento e o envio.
+    await call(app, 'POST', `/api/deals/${deal.id}/move`, funil, { stageId: orc.id });
+    await db.query(`UPDATE deals SET stage_entered_at = now() - interval '50 hours' WHERE id = $1`, [deal.id]);
+    expect(await plan(ctx, now)).toBe(1);
+    await clientSays('Vi sim! Quero marcar');
+    expect(await sendNext(ctx, new Date())).toBe('cancelada');
+    expect((await queue('historico'))[0]).toMatchObject({ status: 'cancelada', note: 'A cliente respondeu antes' });
+  });
+});
+
+describe('mensagem agendada pela equipe', () => {
+  it('sai na hora marcada; a equipe cancela as suas, mas não as automáticas', async () => {
+    await clientSays('Oi');
+    const [conv] = (await call(app, 'GET', '/api/whatsapp/conversations', julya)).json();
+    const due = new Date(Date.now() + 3600_000);
+    const created = await call(app, 'POST', `/api/whatsapp/conversations/${conv.id}/scheduled`, julya, {
+      dueAt: due.toISOString(),
+      text: 'Lembrete: amanhã tem promoção 💕',
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ kind: 'agendada', createdBy: 'Julya' });
+    expect(await sendNext(ctx, new Date())).toBeNull();
+    expect(await sendNext(ctx, new Date(due.getTime() + 1000))).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toBe('Lembrete: amanhã tem promoção 💕');
+
+    const past = await call(app, 'POST', `/api/whatsapp/conversations/${conv.id}/scheduled`, julya, { dueAt: '2020-01-01T10:00:00Z', text: 'x' });
+    expect(past.statusCode).toBe(400);
+
+    const another = (
+      await call(app, 'POST', `/api/whatsapp/conversations/${conv.id}/scheduled`, julya, { dueAt: due.toISOString(), text: 'Outra' })
+    ).json();
+    expect((await call(app, 'POST', `/api/automations/queue/${another.id}/cancel`, julya, {})).statusCode).toBe(200);
+
+    await settings({ birthday: { enabled: true, sendAt: '09:00' } });
+    await plan(ctx, at('2026-12-07', '09:00'));
+    const auto = (await queue()).find((q) => q.kind === 'aniversario')!;
+    expect((await call(app, 'POST', `/api/automations/queue/${auto.id}/cancel`, julya, {})).statusCode).toBe(403);
+  });
+});

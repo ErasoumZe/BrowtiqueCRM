@@ -22,7 +22,11 @@ export function buildMenu(me: Me): MenuItem[] {
     items.push({ to: SCREEN_PATHS[screen], label: SCREEN_LABELS[screen] });
   }
   if (me.role === 'admin') {
-    items.push({ to: '/usuarias', label: 'Usuárias' }, { to: '/permissoes', label: 'Permissões' });
+    items.push(
+      { to: '/automacoes', label: 'Automações' },
+      { to: '/usuarias', label: 'Usuárias' },
+      { to: '/permissoes', label: 'Permissões' },
+    );
   }
   return items;
 }

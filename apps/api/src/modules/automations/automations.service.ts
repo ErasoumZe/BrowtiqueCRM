@@ -1,0 +1,564 @@
+import {
+  addDays,
+  automationSettingsSchema,
+  confirmationAnswer,
+  DEFAULT_AUTOMATION_SETTINGS,
+  fillTemplate,
+  spToUtc,
+  utcToSp,
+  weekdayName,
+  type AftercareRule,
+  type AftercareRuleInput,
+  type AutomationKind,
+  type AutomationSettings,
+  type FollowUpRule,
+  type FollowUpRuleInput,
+  type QueuedMessage,
+  type QueueStatus,
+} from '@browtique/shared';
+import type { Ctx } from '../../context';
+import type { Db } from '../../db/db';
+import { AppError } from '../../http/errors';
+import { writeAudit } from '../audit/audit.repo';
+import { moveDeal } from '../funnel/funnel.service';
+import { sendQuickReply } from '../whatsapp/quick-replies';
+import type { InboundText } from '../whatsapp/hooks';
+import { setAttention, upsertConversation } from '../whatsapp/whatsapp.repo';
+import { sendMessage } from '../whatsapp/whatsapp.service';
+
+const SETTINGS_KEY = 'automations';
+const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+const brDate = (date: string) => date.split('-').reverse().slice(0, 2).join('/');
+
+// ---------- Configuração ----------
+
+export async function getSettings(db: Db): Promise<AutomationSettings> {
+  const { rows } = await db.query<{ value: unknown }>('SELECT value FROM settings WHERE key = $1', [SETTINGS_KEY]);
+  if (!rows[0]) return DEFAULT_AUTOMATION_SETTINGS;
+  const parsed = automationSettingsSchema.safeParse(rows[0].value);
+  return parsed.success ? parsed.data : DEFAULT_AUTOMATION_SETTINGS;
+}
+
+export async function saveSettings(db: Db, actorId: string, input: AutomationSettings): Promise<AutomationSettings> {
+  await db.query(
+    `INSERT INTO settings (key, value, updated_by, updated_at) VALUES ($1, $2::jsonb, $3, now())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    [SETTINGS_KEY, JSON.stringify(input), actorId],
+  );
+  await writeAudit(db, { actorUserId: actorId, action: 'automations.settings_updated', details: { paused: input.paused } });
+  return input;
+}
+
+// ---------- Regras de pós-atendimento ----------
+
+export async function listAftercare(db: Db): Promise<AftercareRule[]> {
+  const { rows } = await db.query<{
+    id: string;
+    name: string;
+    days_after: number;
+    service_id: string | null;
+    service_name: string | null;
+    send_at: string;
+    text: string;
+    quick_reply_id: string | null;
+    qr_title: string | null;
+    enabled: boolean;
+  }>(
+    `SELECT r.*, s.name AS service_name, q.title AS qr_title FROM aftercare_rules r
+       LEFT JOIN services s ON s.id = r.service_id LEFT JOIN quick_replies q ON q.id = r.quick_reply_id
+      ORDER BY r.days_after, r.created_at`,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    daysAfter: r.days_after,
+    serviceId: r.service_id,
+    serviceName: r.service_name,
+    sendAt: r.send_at,
+    text: r.text,
+    quickReplyId: r.quick_reply_id,
+    quickReplyTitle: r.qr_title,
+    enabled: r.enabled,
+  }));
+}
+
+export async function saveAftercare(db: Db, id: string | null, r: AftercareRuleInput): Promise<AftercareRule[]> {
+  const params = [r.name, r.daysAfter, r.serviceId, r.sendAt, r.text, r.quickReplyId, r.enabled];
+  if (id) {
+    const { rows } = await db.query(
+      `UPDATE aftercare_rules SET name = $2, days_after = $3, service_id = $4, send_at = $5, text = $6, quick_reply_id = $7, enabled = $8
+        WHERE id = $1 RETURNING id`,
+      [id, ...params],
+    );
+    if (!rows.length) throw new AppError(404, 'not_found', 'Regra não encontrada.');
+  } else {
+    await db.query(
+      'INSERT INTO aftercare_rules (name, days_after, service_id, send_at, text, quick_reply_id, enabled) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      params,
+    );
+  }
+  return listAftercare(db);
+}
+
+// ---------- Regras de follow-up ----------
+
+export async function listFollowUps(db: Db): Promise<FollowUpRule[]> {
+  const { rows } = await db.query<{
+    id: string;
+    stage_id: string;
+    stage_name: string;
+    funnel_name: string;
+    after_hours: number;
+    move_to_stage_id: string | null;
+    move_name: string | null;
+    text: string;
+    quick_reply_id: string | null;
+    qr_title: string | null;
+    enabled: boolean;
+  }>(
+    `SELECT r.*, s.name AS stage_name, f.name AS funnel_name, m.name AS move_name, q.title AS qr_title
+       FROM followup_rules r
+       JOIN funnel_stages s ON s.id = r.stage_id JOIN funnels f ON f.id = s.funnel_id
+       LEFT JOIN funnel_stages m ON m.id = r.move_to_stage_id LEFT JOIN quick_replies q ON q.id = r.quick_reply_id
+      ORDER BY f.name, s.position, r.after_hours`,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    stageId: r.stage_id,
+    stageName: r.stage_name,
+    funnelName: r.funnel_name,
+    afterHours: r.after_hours,
+    moveToStageId: r.move_to_stage_id,
+    moveToStageName: r.move_name,
+    text: r.text,
+    quickReplyId: r.quick_reply_id,
+    quickReplyTitle: r.qr_title,
+    enabled: r.enabled,
+  }));
+}
+
+export async function saveFollowUp(db: Db, id: string | null, r: FollowUpRuleInput): Promise<FollowUpRule[]> {
+  if (r.moveToStageId) {
+    const { rows } = await db.query<{ same: boolean }>(
+      'SELECT a.funnel_id = b.funnel_id AS same FROM funnel_stages a, funnel_stages b WHERE a.id = $1 AND b.id = $2',
+      [r.stageId, r.moveToStageId],
+    );
+    if (!rows[0]?.same) throw new AppError(400, 'validation', 'A etapa de destino precisa ser do mesmo funil.');
+  }
+  const params = [r.stageId, r.afterHours, r.moveToStageId, r.text, r.quickReplyId, r.enabled];
+  if (id) {
+    const { rows } = await db.query(
+      `UPDATE followup_rules SET stage_id = $2, after_hours = $3, move_to_stage_id = $4, text = $5, quick_reply_id = $6, enabled = $7
+        WHERE id = $1 RETURNING id`,
+      [id, ...params],
+    );
+    if (!rows.length) throw new AppError(404, 'not_found', 'Regra não encontrada.');
+  } else {
+    await db.query(
+      'INSERT INTO followup_rules (stage_id, after_hours, move_to_stage_id, text, quick_reply_id, enabled) VALUES ($1, $2, $3, $4, $5, $6)',
+      params,
+    );
+  }
+  return listFollowUps(db);
+}
+
+export async function deleteRule(db: Db, table: 'aftercare_rules' | 'followup_rules', id: string) {
+  await db.query(`DELETE FROM ${table} WHERE id = $1`, [id]);
+}
+
+// ---------- Fila ----------
+
+interface QueueRow {
+  id: string;
+  kind: AutomationKind;
+  phone: string;
+  name: string;
+  conversation_id: string | null;
+  text: string;
+  quick_reply_id: string | null;
+  qr_title: string | null;
+  due_at: Date;
+  status: QueueStatus;
+  note: string | null;
+  cancel_if_reply_since: Date | null;
+  appointment_id: string | null;
+  deal_id: string | null;
+  move_to_stage_id: string | null;
+  sent_at: Date | null;
+  created_name: string | null;
+}
+
+const QUEUE_SELECT = `
+  SELECT a.*, q.title AS qr_title, u.name AS created_name
+    FROM automation_queue a
+    LEFT JOIN quick_replies q ON q.id = a.quick_reply_id
+    LEFT JOIN users u ON u.id = a.created_by`;
+
+const toQueued = (r: QueueRow): QueuedMessage => ({
+  id: r.id,
+  kind: r.kind,
+  phone: r.phone,
+  name: r.name,
+  conversationId: r.conversation_id,
+  preview: r.quick_reply_id ? `⚡ ${r.qr_title ?? 'Resposta rápida'}` : r.text,
+  dueAt: iso(r.due_at)!,
+  status: r.status,
+  note: r.note,
+  sentAt: iso(r.sent_at),
+  createdBy: r.created_name,
+});
+
+export async function listQueue(db: Db, opts: { status: 'pendente' | 'historico'; conversationId?: string }): Promise<QueuedMessage[]> {
+  const params: unknown[] = [];
+  const where = [opts.status === 'pendente' ? `a.status = 'pendente'` : `a.status <> 'pendente'`];
+  if (opts.conversationId) {
+    params.push(opts.conversationId);
+    where.push(`a.conversation_id = $${params.length}`);
+  }
+  const order = opts.status === 'pendente' ? 'a.due_at ASC' : 'GREATEST(a.sent_at, a.created_at) DESC';
+  const { rows } = await db.query<QueueRow>(`${QUEUE_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 200`, params);
+  return rows.map(toQueued);
+}
+
+interface Enqueue {
+  kind: AutomationKind;
+  dedupeKey: string | null;
+  phone: string;
+  name: string;
+  conversationId?: string | null;
+  text?: string;
+  quickReplyId?: string | null;
+  dueAt: Date;
+  cancelIfReplySince?: Date | null;
+  appointmentId?: string | null;
+  dealId?: string | null;
+  moveToStageId?: string | null;
+  awaitingReply?: boolean;
+  createdBy?: string | null;
+}
+
+/** Coloca na fila; com a mesma chave (dedupe), não repete. Devolve se entrou. */
+export async function enqueue(db: Db, e: Enqueue): Promise<string | null> {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO automation_queue (kind, dedupe_key, phone, name, conversation_id, text, quick_reply_id, due_at, cancel_if_reply_since,
+                                   appointment_id, deal_id, move_to_stage_id, awaiting_reply, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+     ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
+    [
+      e.kind,
+      e.dedupeKey,
+      e.phone,
+      e.name,
+      e.conversationId ?? null,
+      e.text ?? '',
+      e.quickReplyId ?? null,
+      e.dueAt.toISOString(),
+      e.cancelIfReplySince?.toISOString() ?? null,
+      e.appointmentId ?? null,
+      e.dealId ?? null,
+      e.moveToStageId ?? null,
+      e.awaitingReply ?? false,
+      e.createdBy ?? null,
+    ],
+  );
+  return rows[0]?.id ?? null;
+}
+
+export async function cancelQueued(db: Db, id: string, note = 'Cancelada pela equipe') {
+  const { rows } = await db.query(`UPDATE automation_queue SET status = 'cancelada', note = $2 WHERE id = $1 AND status = 'pendente' RETURNING id`, [
+    id,
+    note,
+  ]);
+  if (!rows.length) throw new AppError(400, 'validation', 'Esta mensagem não está mais na fila.');
+}
+
+/** Mensagem agendada pela equipe dentro da conversa. */
+export async function scheduleMessage(
+  db: Db,
+  userId: string,
+  conversationId: string,
+  input: { dueAt: string; text: string; quickReplyId: string | null },
+  now = new Date(),
+) {
+  const due = new Date(input.dueAt);
+  if (due.getTime() < now.getTime() - 60_000) throw new AppError(400, 'validation', 'Escolha um horário no futuro.');
+  const { rows } = await db.query<{ phone: string; contact_name: string | null }>('SELECT phone, contact_name FROM conversations WHERE id = $1', [
+    conversationId,
+  ]);
+  if (!rows[0]) throw new AppError(404, 'not_found', 'Conversa não encontrada.');
+  const id = await enqueue(db, {
+    kind: 'agendada',
+    dedupeKey: null,
+    phone: rows[0].phone,
+    name: rows[0].contact_name ?? '',
+    conversationId,
+    text: input.text,
+    quickReplyId: input.quickReplyId,
+    dueAt: due,
+    createdBy: userId,
+  });
+  return (await listQueue(db, { status: 'pendente', conversationId })).find((q) => q.id === id)!;
+}
+
+// ---------- Planejamento (o que entra na fila) ----------
+
+/** Horário de São Paulo "HH:MM" de hoje (ou da data dada) em UTC. */
+const at = (date: string, time: string) => spToUtc(date, time);
+
+export async function plan(ctx: Pick<Ctx, 'db'>, now = new Date()): Promise<number> {
+  const { db } = ctx;
+  const settings = await getSettings(db);
+  const today = utcToSp(now).date;
+  let added = 0;
+
+  // 1) Confirmação: horários de amanhã ainda "agendados", na véspera no horário escolhido.
+  if (settings.confirmation.enabled) {
+    const tomorrow = addDays(today, 1);
+    const { rows } = await db.query<{ id: string; phone: string; name: string; starts_at: Date }>(
+      `SELECT a.id, c.phone, c.name, a.starts_at FROM appointments a JOIN clients c ON c.id = a.client_id
+        WHERE a.status = 'agendado' AND c.anonymized_at IS NULL
+          AND (a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $1::date`,
+      [tomorrow],
+    );
+    const sendAt = at(today, settings.confirmation.sendAt);
+    for (const r of rows) {
+      // Marcado depois do horário de envio: manda logo (o motor ainda respeita a janela e o intervalo).
+      const due = sendAt > now ? sendAt : now;
+      if (await enqueue(db, { kind: 'confirmacao', dedupeKey: `confirmacao:${r.id}`, phone: r.phone, name: r.name, dueAt: due, appointmentId: r.id, awaitingReply: true }))
+        added++;
+    }
+  }
+
+  // 2) Aniversário: clientes que fazem aniversário hoje.
+  if (settings.birthday.enabled) {
+    const [, month, day] = today.split('-').map(Number);
+    const { rows } = await db.query<{ id: string; phone: string; name: string }>(
+      `SELECT id, phone, name FROM clients
+        WHERE anonymized_at IS NULL AND birth_date IS NOT NULL
+          AND EXTRACT(MONTH FROM birth_date) = $1 AND EXTRACT(DAY FROM birth_date) = $2`,
+      [month, day],
+    );
+    const due = at(today, settings.birthday.sendAt);
+    for (const r of rows) {
+      const text = fillTemplate(settings.birthday.text, { primeiroNome: r.name.split(' ')[0], nome: r.name });
+      if (await enqueue(db, { kind: 'aniversario', dedupeKey: `aniversario:${r.id}:${today.slice(0, 4)}`, phone: r.phone, name: r.name, text, dueAt: due > now ? due : now }))
+        added++;
+    }
+  }
+
+  // 3) Pós-atendimento: X dias depois do atendimento (que não foi cancelado nem faltou).
+  for (const rule of (await listAftercare(db)).filter((r) => r.enabled)) {
+    const day = addDays(today, -rule.daysAfter);
+    const { rows } = await db.query<{ id: string; phone: string; name: string; service: string; ends_at: Date }>(
+      `SELECT a.id, c.phone, c.name, s.name AS service, a.ends_at FROM appointments a
+         JOIN clients c ON c.id = a.client_id JOIN services s ON s.id = a.service_id
+        WHERE a.status NOT IN ('cancelado', 'faltou') AND c.anonymized_at IS NULL
+          AND (a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $1::date
+          AND ($2::uuid IS NULL OR a.service_id = $2::uuid)`,
+      [day, rule.serviceId],
+    );
+    for (const r of rows) {
+      let due = at(today, rule.sendAt);
+      if (due < new Date(r.ends_at)) due = new Date(r.ends_at); // mesmo dia: só depois de terminar
+      const text = rule.text ? fillTemplate(rule.text, { primeiroNome: r.name.split(' ')[0], nome: r.name, servico: r.service }) : '';
+      const id = await enqueue(db, {
+        kind: 'pos_atendimento',
+        dedupeKey: `pos:${rule.id}:${r.id}`,
+        phone: r.phone,
+        name: r.name,
+        text,
+        quickReplyId: rule.quickReplyId,
+        dueAt: due > now ? due : now,
+        appointmentId: r.id,
+      });
+      if (id) added++;
+    }
+  }
+
+  // 4) Follow-up: cartão parado na etapa há X horas sem a cliente responder.
+  for (const rule of (await listFollowUps(db)).filter((r) => r.enabled)) {
+    const { rows } = await db.query<{ id: string; phone: string; name: string; stage_entered_at: Date }>(
+      `SELECT d.id, d.phone, COALESCE(c.name, cv.contact_name, d.name) AS name, d.stage_entered_at
+         FROM deals d
+         LEFT JOIN clients c ON c.phone = d.phone AND c.anonymized_at IS NULL
+         LEFT JOIN conversations cv ON cv.phone = d.phone
+        WHERE d.stage_id = $1 AND d.stage_entered_at <= $2::timestamptz - make_interval(hours => $3)
+          AND NOT EXISTS (
+            SELECT 1 FROM messages m JOIN conversations x ON x.id = m.conversation_id
+             WHERE x.phone = d.phone AND m.direction = 'in' AND m.created_at > d.stage_entered_at)`,
+      [rule.stageId, now.toISOString(), rule.afterHours],
+    );
+    for (const r of rows) {
+      const entered = new Date(r.stage_entered_at);
+      const text = rule.text ? fillTemplate(rule.text, { primeiroNome: r.name.split(' ')[0], nome: r.name }) : '';
+      const id = await enqueue(db, {
+        kind: 'follow_up',
+        dedupeKey: `fu:${rule.id}:${r.id}:${entered.getTime()}`,
+        phone: r.phone,
+        name: r.name,
+        text,
+        quickReplyId: rule.quickReplyId,
+        dueAt: now,
+        cancelIfReplySince: entered,
+        dealId: r.id,
+        moveToStageId: rule.moveToStageId,
+      });
+      if (id) added++;
+    }
+  }
+  return added;
+}
+
+// ---------- Envio (respeitando os limites) ----------
+
+/** Intervalo "sorteado" mas estável por mensagem (o mesmo item sempre espera o mesmo tanto). */
+function gapFor(id: string, s: AutomationSettings): number {
+  const spread = s.maxGapSeconds - s.minGapSeconds;
+  if (spread <= 0) return s.minGapSeconds;
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return s.minGapSeconds + (h % (spread + 1));
+}
+
+async function finish(db: Db, id: string, status: QueueStatus, note: string | null, conversationId: string | null) {
+  await db.query(
+    `UPDATE automation_queue SET status = $2, note = $3, conversation_id = COALESCE($4, conversation_id),
+        sent_at = CASE WHEN $2 = 'enviada' THEN now() ELSE sent_at END WHERE id = $1`,
+    [id, status, note, conversationId],
+  );
+}
+
+/** Texto da confirmação na hora de enviar (o horário pode ter mudado desde que entrou na fila). */
+async function confirmationText(db: Db, appointmentId: string, settings: AutomationSettings, now: Date): Promise<string | null> {
+  const { rows } = await db.query<{ status: string; starts_at: Date; name: string; service: string; professional: string }>(
+    `SELECT a.status, a.starts_at, c.name, s.name AS service, p.name AS professional
+       FROM appointments a JOIN clients c ON c.id = a.client_id JOIN services s ON s.id = a.service_id
+       JOIN professionals p ON p.id = a.professional_id WHERE a.id = $1`,
+    [appointmentId],
+  );
+  const r = rows[0];
+  if (!r || r.status !== 'agendado' || new Date(r.starts_at) <= now) return null;
+  const sp = utcToSp(r.starts_at);
+  return fillTemplate(settings.confirmation.text, {
+    primeiroNome: r.name.split(' ')[0],
+    nome: r.name,
+    servico: r.service,
+    data: brDate(sp.date),
+    diaSemana: weekdayName(sp.weekday),
+    hora: sp.time,
+    profissional: r.professional.split(' ')[0],
+  });
+}
+
+let sending = false;
+
+/** Manda no máximo uma mensagem por chamada (o relógio chama a cada poucos segundos). */
+export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 'falhou' | 'cancelada' | null> {
+  if (sending) return null;
+  sending = true;
+  try {
+    const { db } = ctx;
+    const settings = await getSettings(db);
+    if (settings.paused) return null;
+    const sp = utcToSp(now);
+    const inWindow = sp.time >= settings.windowStart && sp.time < settings.windowEnd;
+    const dayStart = spToUtc(sp.date, '00:00');
+    const { rows: counts } = await db.query<{ n: number; last: Date | null }>(
+      `SELECT count(*)::int AS n, max(sent_at) AS last FROM automation_queue WHERE status = 'enviada' AND sent_at >= $1 AND kind <> 'agendada'`,
+      [dayStart.toISOString()],
+    );
+    const { n: sentToday, last } = counts[0]!;
+
+    // Agendadas pela equipe saem na hora escolhida; automáticas seguem janela, teto do dia e intervalo.
+    const { rows } = await db.query<QueueRow>(
+      `${QUEUE_SELECT} WHERE a.status = 'pendente' AND a.due_at <= $1
+        AND (a.kind = 'agendada' OR ($2 AND $3))
+        ORDER BY (a.kind = 'agendada') DESC, a.due_at LIMIT 1`,
+      [now.toISOString(), inWindow, sentToday < settings.dailyLimit],
+    );
+    const item = rows[0];
+    if (!item) return null;
+    if (item.kind !== 'agendada' && last && now.getTime() - new Date(last).getTime() < gapFor(item.id, settings) * 1000) return null;
+
+    // A cliente respondeu depois do momento de corte? Não manda o follow-up.
+    if (item.cancel_if_reply_since) {
+      const { rows: replied } = await db.query(
+        `SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+          WHERE c.phone = $1 AND m.direction = 'in' AND m.created_at > $2 LIMIT 1`,
+        [item.phone, iso(item.cancel_if_reply_since)],
+      );
+      if (replied.length) return finish(db, item.id, 'cancelada', 'A cliente respondeu antes', null).then(() => 'cancelada');
+    }
+    if (item.kind === 'follow_up' && item.deal_id) {
+      const { rows: deal } = await db.query<{ stage_entered_at: Date }>('SELECT stage_entered_at FROM deals WHERE id = $1', [item.deal_id]);
+      if (!deal[0] || (item.cancel_if_reply_since && new Date(deal[0].stage_entered_at).getTime() !== new Date(item.cancel_if_reply_since).getTime())) {
+        return finish(db, item.id, 'cancelada', 'O cartão mudou de etapa', null).then(() => 'cancelada');
+      }
+    }
+    let text = item.text;
+    if (item.kind === 'confirmacao' && item.appointment_id) {
+      const filled = await confirmationText(db, item.appointment_id, settings, now);
+      if (!filled) return finish(db, item.id, 'cancelada', 'O horário mudou ou já foi confirmado', null).then(() => 'cancelada');
+      text = filled;
+    }
+
+    const conversationId = item.conversation_id ?? (await upsertConversation(db, item.phone, null));
+    let ok = true;
+    if (item.quick_reply_id) {
+      await sendQuickReply(ctx, null, conversationId, item.quick_reply_id).catch(() => (ok = false));
+    } else {
+      const sent = await sendMessage(ctx, null, conversationId, text);
+      ok = sent.status !== 'falhou';
+    }
+    if (!ok) return finish(db, item.id, 'falhou', 'O WhatsApp não aceitou a mensagem', conversationId).then(() => 'falhou');
+    await finish(db, item.id, 'enviada', null, conversationId);
+    if (item.deal_id && item.move_to_stage_id) await moveDeal(db, null, item.deal_id, item.move_to_stage_id, 'automacao').catch(() => {});
+    return 'enviada';
+  } finally {
+    sending = false;
+  }
+}
+
+// ---------- Resposta à confirmação ----------
+
+/** "1" confirma o horário na agenda; "2" deixa um aviso para a equipe remarcar. */
+export async function handleInbound(ctx: Ctx, message: InboundText) {
+  const answer = confirmationAnswer(message.text);
+  if (!answer) return;
+  const { db } = ctx;
+  const { rows } = await db.query<{ id: string; appointment_id: string | null }>(
+    `SELECT id, appointment_id FROM automation_queue
+      WHERE kind = 'confirmacao' AND status = 'enviada' AND awaiting_reply AND phone = $1 AND sent_at > now() - interval '3 days'
+      ORDER BY sent_at DESC LIMIT 1`,
+    [message.phone],
+  );
+  const pending = rows[0];
+  if (!pending?.appointment_id) return;
+  const settings = await getSettings(db);
+  const { rows: appt } = await db.query<{ name: string; service: string; starts_at: Date }>(
+    `SELECT c.name, s.name AS service, a.starts_at FROM appointments a JOIN clients c ON c.id = a.client_id
+       JOIN services s ON s.id = a.service_id WHERE a.id = $1`,
+    [pending.appointment_id],
+  );
+  const first = appt[0]?.name.split(' ')[0] ?? null;
+  await db.query('UPDATE automation_queue SET awaiting_reply = false, note = $2 WHERE id = $1', [
+    pending.id,
+    answer === 'confirmar' ? 'A cliente confirmou' : 'A cliente pediu para remarcar',
+  ]);
+  if (answer === 'confirmar') {
+    await db.query(`UPDATE appointments SET status = 'confirmado', updated_at = now() WHERE id = $1 AND status = 'agendado'`, [pending.appointment_id]);
+    await writeAudit(db, { actorUserId: null, action: 'appointment.confirmed_by_client', target: pending.appointment_id });
+    if (settings.confirmation.thanksText) await sendMessage(ctx, null, message.conversationId, fillTemplate(settings.confirmation.thanksText, { primeiroNome: first }));
+  } else {
+    const sp = appt[0] ? utcToSp(appt[0].starts_at) : null;
+    await setAttention(
+      db,
+      message.conversationId,
+      `Pediu para remarcar${appt[0] ? ` o ${appt[0].service} de ${brDate(sp!.date)} às ${sp!.time}` : ''}.`,
+    );
+    if (settings.confirmation.rescheduleText) {
+      await sendMessage(ctx, null, message.conversationId, fillTemplate(settings.confirmation.rescheduleText, { primeiroNome: first }));
+    }
+    ctx.events.emit({ type: 'conversation', conversationId: message.conversationId });
+  }
+}
