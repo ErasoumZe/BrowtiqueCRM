@@ -25,6 +25,15 @@ Todo o mapa do WaSeller que dava para construir sem você está pronto (seção 
 | 8 | 🙋 **Revisar o menu do robô e a base de conhecimento da IA** | São informações do studio (valores, cuidados, formas de pagamento). | Respostas certas do robô e da IA. |
 | 9 | 🙋 **Fonte Blacker Sans** | É paga; só se a Loren tiver a licença. | Títulos com a fonte oficial da marca. |
 
+**Pedidos da Julya (vídeos e áudios de 08/12):** tudo transcrito, comparado com o sistema e implementado — ver
+[`docs/julya/README.md`](julya/README.md) (o que ela pediu, como ficou e o que confirmar com ela). Os prints dos vídeos ficam só no
+computador, em `docs/julya/prints/` (têm dados de clientes).
+
+**Dados zerados em 08/12** para a apresentação/entrega: clientes, conversas, mensagens, horários, funil, pagamentos, produtos e histórico.
+Ficaram só a configuração (usuárias, profissionais, serviços, expedientes, funil e etapas, respostas rápidas, automações, robô).
+Cópia de segurança do que havia: `apps/api/.data/backup-2026-12-08-antes-de-zerar` (fora do GitHub).
+⚠️ Os **valores dos serviços** cadastrados ainda são de teste (ex.: Design R$ 60): ajustar em Serviços e horários.
+
 **Já resolvido nesta rodada:** expediente voltou ao normal e a agenda aceita marcar das 07:00 às 20:00 (com aviso quando a profissional
 precisa chegar mais cedo); as mensagens da Julya estão **ligadas** em Automações; as clientes de teste "Fictícia" foram removidas.
 
