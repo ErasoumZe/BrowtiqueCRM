@@ -11,19 +11,22 @@ Legenda: ✅ pronto e testado · 🟡 parcial / pronto mas não ligado · ⬜ fa
 
 ## 0. O que depende de você (onde atacar agora)
 
-Tudo o que dava para construir sem você está pronto. Isto é o que trava o resto:
+Todo o mapa do WaSeller que dava para construir sem você está pronto (seção 3). Isto é o que trava o resto:
 
 | # | O quê | Por que só você | O que destrava |
 |---|---|---|---|
-| 1 | 🙋 **Expediente do studio e das profissionais de 07:00 às 20:00** | É a configuração real do studio (Serviços e horários). A agenda já mostra 07:00–20:00, mas só aceita marcar dentro do expediente cadastrado (hoje começa às 09:00). | Marcar das 07:00 às 20:00, como a Julya pediu. |
-| 2 | 🙋 **Ligar as mensagens da Julya** em Automações | Tudo começa desligado para nada sair sem querer pelo seu chip. | Mensagem ao agendar (políticas / retorno) e lembrete da véspera (primeiro atendimento / lembrete). |
-| 3 | 🙋 **Chave da IA (Anthropic)** | Precisa de conta e cartão no Console da Anthropic. Vai no arquivo `apps/api/.env` como `ANTHROPIC_API_KEY`. | Botão ✨ de sugerir resposta e o resumo da conversa. Custo estimado: menos de 1 centavo de dólar por sugestão. |
-| 4 | 🙋 **Decidir o número do studio** | Conexão direta (grátis, risco de bloqueio do número) × API oficial da Meta (verificação da empresa; 1.000 conversas de atendimento grátis/mês, depois ≈ R$ 0,035 cada). | Usar no número de verdade, robô e campanhas no dia a dia. |
-| 5 | 🙋 **Hospedagem e domínio** | Conta e pagamento (ex.: Railway/Hostinger + Supabase). | Usar fora do seu computador, no celular da equipe. |
-| 6 | 🙋 **Testes reais** | Precisam de pessoas e aparelhos reais: Pix lido por app de banco, voz no celular, confirmação 1/2, robô e SAIR com uma cliente de teste. | Confiança para desligar o WaSeller. |
-| 7 | 🙋 **Pagamento por cartão (link)** | Saber qual maquininha/banco o studio usa (Mercado Pago, Stone, InfinitePay…). | Cliente pagar com cartão pelo chat. |
-| 8 | 🙋 **Revisar a base de conhecimento da IA e o menu do robô** | São informações do studio (valores, cuidados, formas de pagamento). | Respostas certas do robô e da IA. |
+| 1 | 🙋 **Chave da IA (Anthropic)** | Precisa de conta e cartão no Console da Anthropic. Vai no arquivo `apps/api/.env` como `ANTHROPIC_API_KEY`. | Sugerir resposta, resumo, corrigir/variar/traduzir e a IA respondendo sozinha. Custo estimado: menos de 1 centavo de dólar por uso. |
+| 2 | 🙋 **Decidir o número do studio** | Conexão direta (grátis, risco de bloqueio do número) × API oficial da Meta (verificação da empresa; 1.000 conversas de atendimento grátis/mês, depois ≈ R$ 0,035 cada). | Usar no número de verdade; botões de toque e gatilho por anúncio só existem na API oficial. |
+| 3 | 🙋 **Hospedagem e domínio** | Conta e pagamento (ex.: Railway/Hostinger + Supabase). | Usar fora do seu computador, no celular da equipe, e backup automático. |
+| 4 | 🙋 **Testes reais** | Precisam de pessoas e aparelhos reais: Pix lido por app de banco, voz no celular, confirmação 1/2, robô, SAIR, visualização única e vídeo redondo com uma cliente de teste. | Confiança para desligar o WaSeller. |
+| 5 | 🙋 **Pagamento por cartão (link)** | Saber qual maquininha/banco o studio usa (Mercado Pago, Stone, InfinitePay…). | Cliente pagar com cartão pelo chat. |
+| 6 | 🙋 **Meta Pixel** (se for anunciar) | ID do Pixel e token do Gerenciador de Eventos da sua conta Meta. | Anúncios aprendem com quem virou cliente, marcou e pagou (Integrações › Meta Pixel). |
+| 7 | 🙋 **Transcrever áudio** | Precisa de outro serviço com conta própria (Gemini ou Whisper da OpenAI); o Claude não ouve áudio. | Áudio da cliente vira texto na conversa. |
+| 8 | 🙋 **Revisar o menu do robô e a base de conhecimento da IA** | São informações do studio (valores, cuidados, formas de pagamento). | Respostas certas do robô e da IA. |
 | 9 | 🙋 **Fonte Blacker Sans** | É paga; só se a Loren tiver a licença. | Títulos com a fonte oficial da marca. |
+
+**Já resolvido nesta rodada:** expediente voltou ao normal e a agenda aceita marcar das 07:00 às 20:00 (com aviso quando a profissional
+precisa chegar mais cedo); as mensagens da Julya estão **ligadas** em Automações; as clientes de teste "Fictícia" foram removidas.
 
 ---
 
@@ -40,7 +43,7 @@ Tudo o que dava para construir sem você está pronto. Isto é o que trava o res
 | Testes | Vitest (regras e API) + Playwright (ponta a ponta no navegador) |
 
 **Rodar local:** `npm run dev` (API em :3333, telas em :5173). Login de teste: `loren@browtique.test`.
-**Testes:** `npm test` (376 testes) · `npx playwright test` (14 fluxos completos) · `npm run typecheck` · `npm run build`.
+**Testes:** `npm test` (389 testes) · `npx playwright test` (14 fluxos completos) · `npm run typecheck` · `npm run build`.
 
 **Configuração (arquivo `apps/api/.env`, nunca vai para o GitHub):** `WHATSAPP_PROVIDER` (simulador | baileys | meta),
 `WHATSAPP_AUTH_DIR`, `WHATSAPP_WEBHOOK_SECRET`, `META_*`, `DATABASE_URL`, `S3_*`, `ANTHROPIC_API_KEY`. Modelo em `apps/api/.env.example`.
@@ -54,8 +57,9 @@ Tudo o que dava para construir sem você está pronto. Isto é o que trava o res
 - ✅ Clientes: cadastro com máscaras, busca sem acento, LGPD (anonimizar), importação da planilha do WaSeller,
   **e-mail, cidade e "como conheceu o studio"** (novo), **exportar para planilha** (novo, só admin).
 - ✅ Agenda por profissional, expedientes, bloqueios, sem horário sobreposto.
-  **Novo:** grade de **30 em 30 min das 07:00 às 20:00**, **prévia do horário vago ao passar o mouse**,
-  **duração editável** ao marcar e ao remarcar.
+  **Novo:** grade de **30 em 30 min das 07:00 às 20:00**; marcar vale das 07:00 às 20:00 **mesmo fora do expediente**
+  (aviso de que a profissional chega mais cedo); **prévia do horário vago** ao passar o mouse; **arrastar** nos horários vagos
+  escolhe início e fim; **puxar a borda** de um horário muda a duração; no formulário, **"Termina às"** com botões 30 min / 40 min / 1h / 1h30 / 2h.
 - ✅ Ficha clínica: anamnese, fotos protegidas, autorização de imagem.
 - ✅ **Tela inicial em widgets estilo iPhone**: arrastar, tamanhos P/M/G, tirar e pôr widgets, salva por pessoa;
   vendas, desempenho da equipe, calendário com próximos horários, clientes sem resposta, galeria, funil, serviços mais vendidos,
@@ -86,6 +90,15 @@ Tudo o que dava para construir sem você está pronto. Isto é o que trava o res
   relatório por destinatária e planilha. **SAIR / VOLTAR A RECEBER** (LGPD) vale para campanhas e mensagens de divulgação.
 - ✅ **Etapa 6 — Multiatendimento:** transferir com recado e "urgente", assinatura automática (*Julya:*), mensagem de encerramento,
   encerrar inativas sozinho, **painel do atendimento** (esperando agora, sem atendente, conversas, mensagens e tempo médio de resposta por atendente).
+- ✅ **Pendências do WaSeller (rodada final):**
+  - Funil: **selecionar vários** cartões (mover, **copiar para outro funil**, excluir), **ocultar etapa**, **limpar etapa**, **pirâmide** no relatório.
+  - Respostas rápidas: passos de **Pix** e **cartão de contato**; arquivos como **figurinha**, **visualização única** ou **vídeo redondo**;
+    **"gravando áudio…"** antes de áudios.
+  - Mensagens agendadas que **se repetem** (todo dia, semana, mês, ano). **Atalhos de teclado** no WhatsApp (Ctrl+K, Alt+↑/↓, Alt+1…5).
+  - Robô com **submenus** (até 3 níveis; "0" volta). IA: **corrigir, deixar mais simpática, encurtar, variar, traduzir** e
+    **responder sozinha** quando o robô não entende (só com a base de conhecimento; desligado por padrão).
+  - **Integrações** (tela própria): backup completo, **contatos .vcf para o Google Contatos**, **webhooks** assinados,
+    **API própria** com chave, **Meta Pixel** (API de Conversões, telefone só em hash).
 
 ---
 
@@ -99,16 +112,17 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 | Vários CRMs com abas coloridas; criar, renomear, ordenar, excluir | ✅ | Funis com etapas |
 | Cards, arrastar entre abas, busca | ✅ | |
 | Exportar aba (planilha) | ✅ | Exporta o funil inteiro com a etapa de cada contato |
-| Ocultar aba, duplicar ao mover, ações em lote, limpar aba | ⬜ | Pouco usados; ficam para depois |
+| Ocultar aba, duplicar ao mover, ações em lote, limpar aba | ✅ | "Selecionar vários" (mover/copiar/excluir), menu da etapa |
 | Etiquetas do WhatsApp Business | ➖ | O funil substitui |
-| Zoom, posição do menu, atalhos de teclado | ⬜ | |
+| Atalhos de teclado | ✅ | No WhatsApp: Ctrl+K, Alt+↑/↓, Alt+1…5 |
+| Zoom, posição do menu | ➖ | O navegador já faz (Ctrl + / Ctrl −); o menu fica fixo do lado, como em todo o sistema |
 
 ### Funil de vendas (relatórios)
 | Funcionalidade | Status | Observação |
 |---|---|---|
 | Receita, conversão, média por etapa | ✅ | Também no widget Funil da tela inicial |
 | Exportar para Excel | ✅ | |
-| Gráfico pizza/pirâmide | ⬜ | Tabela com barras já mostra o mesmo |
+| Gráfico pizza/pirâmide | ✅ | Pirâmide do funil no Relatório |
 
 ### Perfil do contato (lead)
 | Funcionalidade | Status | Observação |
@@ -117,13 +131,13 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 | E-mail, cidade, origem do lead | ✅ | "Como conheceu o studio" |
 | Sexo, empresa, cargo | ➖ | Não fazem sentido para o studio |
 | Exportar perfis (.xlsx) | ✅ | CSV que o Excel abre direto |
-| Sincronizar com Google Contatos | ⬜ | |
+| Levar contatos para o Google Contatos | ✅ | Arquivo .vcf em Integrações (o Google importa). Sincronização automática exigiria login Google 🙋 |
 
 ### Respostas rápidas
 | Funcionalidade | Status |
 |---|---|
 | Texto, mídia, scripts, "digitando…", categorias, atalho "/", variáveis | ✅ |
-| Visualização única, vídeo circular, "gravando áudio…", Pix/contato/figurinha dentro da resposta rápida | ⬜ |
+| Visualização única, vídeo redondo, figurinha, "gravando áudio…", Pix e contato dentro da resposta rápida | ✅ |
 
 ### Envio em massa (campanhas)
 | Funcionalidade | Status |
@@ -137,9 +151,10 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 | Funcionalidade | Status | Observação |
 |---|---|---|
 | Autoatendimento (primeira mensagem, fora do horário, palavra-chave) | ✅ | Robô |
-| Fluxos com perguntas e opções | 🟡 | Menu de 1 nível + agendamento; editor visual ⬜ |
+| Fluxos com perguntas e opções | ✅ | Submenus até 3 níveis, editados em árvore na tela Robô, + agendamento |
 | Follow-up, agendamento de mensagens, relatório de não enviados | ✅ | |
-| Recorrência nas mensagens agendadas, gatilho por anúncio da Meta | ⬜ | Anúncio precisa da API oficial 🙋 |
+| Recorrência nas mensagens agendadas | ✅ | Todo dia / semana / mês / ano |
+| Gatilho por anúncio da Meta | ⬜ 🙋 | Só existe na API oficial (decisão do número) |
 
 ### Multiatendimento
 | Funcionalidade | Status |
@@ -154,30 +169,29 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 | Funcionalidade | Status | Observação |
 |---|---|---|
 | Sugerir resposta, resumo, base de conhecimento | ✅ 🙋 | Falta a chave |
-| IA respondendo sozinha | ⬜ | Só depois de testar bem a sugestão |
-| Transcrever áudio | ⬜ 🙋 | Precisa de outro serviço (Gemini ou Whisper) |
-| Tradutor, corretor, variar mensagem | ⬜ | |
+| IA respondendo sozinha | ✅ 🙋 | Quando o robô não entende; só com a base; desligado por padrão |
+| Tradutor, corretor, variar mensagem | ✅ 🙋 | Botão ✨ com texto escrito |
+| Transcrever áudio | ⬜ 🙋 | Precisa de outro serviço (Gemini ou Whisper) com conta própria |
 
 ### Integrações e sistema
 | Funcionalidade | Status | Observação |
 |---|---|---|
 | API oficial da Meta | 🟡 🙋 | Conector pronto; falta verificação da empresa |
-| Webhooks, API própria, Meta Pixel | ⬜ | Só se forem usar anúncios |
+| Webhooks, API própria | ✅ | Tela Integrações |
+| Meta Pixel / API de Conversões | ✅ 🙋 | Pronto e desligado; falta ID do Pixel e token |
 | Notificações | ✅ | No navegador (computador e celular com o app instalado) |
 | Instalar como app no celular | ✅ | "Adicionar à tela de início" |
-| Backup | ⬜ 🙋 | Automático no Supabase, junto com a hospedagem |
+| Backup | ✅ | Download completo em Integrações; automático 🙋 junto com a hospedagem |
 
 ---
 
 ## 4. Ficou para depois (registrado)
 
-- ⬜ Editor visual de fluxos do robô e submenus com vários níveis.
-- ⬜ Botões e listas de toque (só na API oficial da Meta; na conexão direta o menu é por números).
+- ⬜ 🙋 Botões e listas de toque e gatilho por anúncio (só na API oficial da Meta; na conexão direta o menu é por números).
+- ⬜ 🙋 Transcrição de áudio (outro serviço, com conta).
+- ⬜ 🙋 Sincronização automática com o Google Contatos (login Google); hoje é pelo arquivo .vcf.
 - ⬜ Remarcar e cancelar pelo robô (hoje ele marca; remarcar segue pelo aviso para a equipe).
-- ⬜ Sinal pelo Pix no agendamento do robô.
-- ⬜ IA respondendo sozinha; transcrição de áudio; tradutor/corretor.
-- ⬜ Recorrência nas mensagens agendadas; ocultar/duplicar abas; ações em lote no funil.
-- ⬜ Webhooks, API própria e Meta Pixel.
+- ⬜ Sinal pelo Pix no agendamento do robô (o Pix já existe nas respostas rápidas e no chat).
 
 ---
 
@@ -186,7 +200,7 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 ### Feito
 - [x] Login, convite, usuárias e permissões por tela
 - [x] Clientes (cadastro, busca, LGPD, importação, perfil com origem, exportação)
-- [x] Agenda (30 em 30 min, 07–20 h, prévia ao passar o mouse, duração editável)
+- [x] Agenda (30 em 30 min, marcar 07–20 h fora do expediente, prévia, arrastar para escolher a duração, puxar a borda)
 - [x] Ficha clínica
 - [x] Tela inicial em widgets (arrastar, tamanhos, filtros)
 - [x] Caixa, repasses, estoque
@@ -197,11 +211,16 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 - [x] Etapa 4 — IA (sugestão e resumo)
 - [x] Etapa 5 — Campanhas com SAIR
 - [x] Etapa 6 — Multiatendimento e painel do atendimento
+- [x] Funil: lote, copiar para outro funil, ocultar/limpar etapa, pirâmide
+- [x] Respostas rápidas: Pix, contato, figurinha, visualização única, vídeo redondo, "gravando áudio…"
+- [x] Mensagens que se repetem e atalhos de teclado
+- [x] Robô com submenus; IA corrige, varia, traduz e responde sozinha
+- [x] Integrações: backup, contatos para o Google, webhooks, API própria, Meta Pixel
+- [x] Expediente normal + marcar 07–20 h; mensagens da Julya ligadas
 
 ### Depende de você 🙋 (ver seção 0)
-- [ ] Expediente 07:00–20:00 em Serviços e horários
-- [ ] Ligar as mensagens da Julya em Automações
 - [ ] Chave da IA (Anthropic)
+- [ ] Meta Pixel (se for anunciar) e transcrição de áudio (outro serviço)
 - [ ] Número do studio: conexão direta × Meta
 - [ ] Hospedagem e domínio
 - [ ] Testes reais com cliente de teste (Pix, voz, 1/2, robô, SAIR)
