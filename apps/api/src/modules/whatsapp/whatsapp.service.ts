@@ -2,6 +2,7 @@ import { toVoiceNote } from './voice';
 import { onNewConversation } from '../funnel/funnel.service';
 import {
   contactBody,
+  withSignature,
   DELETE_WINDOW_HOURS,
   MESSAGE_TYPE_PLACEHOLDER,
   mediaKindFromMime,
@@ -19,6 +20,7 @@ import { writeAudit } from '../audit/audit.repo';
 import type { EventHub } from './events';
 import type { InboundEvent, MessageRef, SendOptions } from './provider';
 import { runInboundHooks } from './hooks';
+import { getDeskSettings } from '../desk/desk.settings';
 import {
   advanceStatus,
   findAvatar,
@@ -201,6 +203,11 @@ export async function sendMessage(
 ): Promise<ChatMessage> {
   const conversation = await getConversation(ctx.db, conversationId);
   const replyTo = await quotedRef(ctx.db, conversationId, replyToId);
+  // Assinatura automática (Multiatendimento): só nas mensagens escritas por alguém da equipe.
+  if (userId && (await getDeskSettings(ctx.db)).signature) {
+    const { rows } = await ctx.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId]);
+    if (rows[0]) text = withSignature(rows[0].name, text);
+  }
   return deliverOut(ctx, userId, conversation, { type: 'texto', body: text, replyTo }, (opts) =>
     ctx.whatsapp.sendText(conversation.phone, text, opts),
   );

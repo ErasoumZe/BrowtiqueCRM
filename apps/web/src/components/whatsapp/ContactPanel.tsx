@@ -1,12 +1,12 @@
 import { formatPhone, type ChatMessage, type Client, type Conversation } from '@browtique/shared';
-import { Archive, ArchiveRestore, ChevronRight, Pin, PinOff, Sparkles, UserPlus, UserRound, X } from 'lucide-react';
-import { useState } from 'react';
+import { Archive, ArchiveRestore, ChevronRight, Pin, PinOff, Send, Sparkles, UserPlus, UserRound, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../../api';
 import { useAuth } from '../../auth';
 import { ClientForm } from '../ClientForm';
-import { Modal } from '../Modal';
-import { Alert } from '../ui';
+import { Modal, Select } from '../Modal';
+import { Alert, Button, Field } from '../ui';
 import { useAiAvailable } from './ai';
 import { ConversationAvatar, displayName } from './ConversationAvatar';
 
@@ -26,6 +26,7 @@ export function ContactPanel({
 }) {
   const { me } = useAuth();
   const [registering, setRegistering] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = conversation.id;
   const aiOn = useAiAvailable();
@@ -155,12 +156,31 @@ export function ContactPanel({
             {conversation.pinned ? <PinOff className="size-5 text-tinta/60" strokeWidth={1.8} /> : <Pin className="size-5 text-tinta/60" strokeWidth={1.8} />}
             {conversation.pinned ? 'Desafixar conversa' : 'Fixar conversa no topo'}
           </button>
-          <button type="button" className={`${row} text-bordo`} onClick={() => void act('status', { status: closed ? 'aberta' : 'encerrada' })}>
+          <button type="button" className={row} onClick={() => setTransferring(true)}>
+            <Send className="size-5 text-tinta/60" strokeWidth={1.8} /> Transferir para outra atendente
+          </button>
+          <button
+            type="button"
+            className={`${row} text-bordo`}
+            onClick={() => void (closed ? act('status', { status: 'aberta' }) : act('close', {}))}
+          >
             {closed ? <ArchiveRestore className="size-5" strokeWidth={1.8} /> : <Archive className="size-5" strokeWidth={1.8} />}
             {closed ? 'Reabrir atendimento' : 'Encerrar atendimento'}
           </button>
         </section>
       </div>
+
+      {transferring && (
+        <TransferDialog
+          conversationId={id}
+          currentId={conversation.assignedTo?.id ?? null}
+          onClose={() => setTransferring(false)}
+          onDone={() => {
+            setTransferring(false);
+            onChanged();
+          }}
+        />
+      )}
 
       {registering && (
         <Modal title="Cadastrar cliente" onClose={() => setRegistering(false)}>
@@ -177,5 +197,45 @@ export function ContactPanel({
         </Modal>
       )}
     </aside>
+  );
+}
+
+/** Passa a conversa para outra atendente, com recado (aparece como aviso para ela). */
+function TransferDialog({ conversationId, currentId, onClose, onDone }: { conversationId: string; currentId: string | null; onClose: () => void; onDone: () => void }) {
+  const [agents, setAgents] = useState<{ id: string; name: string }[]>([]);
+  const [userId, setUserId] = useState('');
+  const [note, setNote] = useState('');
+  const [urgent, setUrgent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ id: string; name: string }[]>('/desk/agents').then((a) => setAgents(a.filter((x) => x.id !== currentId)), () => {});
+  }, [currentId]);
+  async function submit() {
+    try {
+      await api(`/whatsapp/conversations/${conversationId}/transfer`, { method: 'POST', body: { userId, note, urgent } });
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  return (
+    <Modal title="Transferir atendimento" onClose={onClose}>
+      {error && <Alert>{error}</Alert>}
+      <Select label="Para quem" value={userId} onChange={(e) => setUserId(e.target.value)}>
+        <option value="">Escolha</option>
+        {agents.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </Select>
+      <Field label="Recado (opcional)" placeholder="ex.: quer orçamento de brow lamination" value={note} onChange={(e) => setNote(e.target.value)} />
+      <label className="mb-5 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="size-4 accent-bordo" /> Urgente
+      </label>
+      <Button className="w-full" disabled={!userId} onClick={() => void submit()}>
+        Transferir
+      </Button>
+    </Modal>
   );
 }

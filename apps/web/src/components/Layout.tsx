@@ -1,5 +1,6 @@
 import {
   Bot,
+  Headset,
   Megaphone,
   BotMessageSquare,
   CalendarDays,
@@ -39,6 +40,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
   '/automacoes': Bot,
   '/robo': BotMessageSquare,
   '/campanhas': Megaphone,
+  '/atendimento': Headset,
 };
 
 /** Itens que cabem na barra de abas do celular; o resto vai para "Mais". */

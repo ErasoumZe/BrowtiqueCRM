@@ -26,6 +26,7 @@ import { registerPixRoutes } from './modules/payments/pix.routes';
 import { registerAutomationRoutes } from './modules/automations/automations.routes';
 import { registerDashboardRoutes } from './modules/dashboard/dashboard.routes';
 import { registerCampaignRoutes } from './modules/campaigns/campaigns.routes';
+import { registerDeskRoutes } from './modules/desk/desk.routes';
 import { registerChatbotRoutes } from './modules/chatbot/chatbot.routes';
 import { createAnthropicAi, type AiClient } from './modules/ai/ai.client';
 import { registerAiRoutes } from './modules/ai/ai.routes';
@@ -82,6 +83,7 @@ export async function buildApp({
   registerCampaignRoutes(app, ctx);
   registerChatbotRoutes(app, ctx);
   registerAiRoutes(app, ctx);
+  registerDeskRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;
