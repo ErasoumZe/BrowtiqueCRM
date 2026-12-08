@@ -1,4 +1,4 @@
-import { addDays, todaySp, type Conversation, type QueuedMessage, type QuickReply } from '@browtique/shared';
+import { addDays, REPEAT_LABELS, REPEATS, todaySp, type Conversation, type QueuedMessage, type QuickReply, type Repeat } from '@browtique/shared';
 import { AlertTriangle, Check, Clock, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../../api';
@@ -14,6 +14,7 @@ const when = (iso: string) =>
 export function ScheduleDialog({ conversationId, initialText, onClose, onDone }: { conversationId: string; initialText: string; onClose: () => void; onDone: () => void }) {
   const [date, setDate] = useState(addDays(todaySp(), 1));
   const [time, setTime] = useState('10:00');
+  const [repeat, setRepeat] = useState<Repeat>('nunca');
   const [text, setText] = useState(initialText);
   const [quickReplyId, setQuickReplyId] = useState('');
   const [replies, setReplies] = useState<QuickReply[]>([]);
@@ -29,7 +30,7 @@ export function ScheduleDialog({ conversationId, initialText, onClose, onDone }:
       // A data e a hora são de São Paulo.
       await api(`/whatsapp/conversations/${conversationId}/scheduled`, {
         method: 'POST',
-        body: { dueAt: `${date}T${time}:00-03:00`, text: quickReplyId ? '' : text, quickReplyId: quickReplyId || null },
+        body: { dueAt: `${date}T${time}:00-03:00`, repeat, text: quickReplyId ? '' : text, quickReplyId: quickReplyId || null },
       });
       onDone();
     } catch (err) {
@@ -45,6 +46,13 @@ export function ScheduleDialog({ conversationId, initialText, onClose, onDone }:
           <Field label="Dia" type="date" required min={todaySp()} value={date} onChange={(e) => setDate(e.target.value)} />
           <Field label="Hora" type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
         </div>
+        <Select label="Repetir" value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)}>
+          {REPEATS.map((r) => (
+            <option key={r} value={r}>
+              {REPEAT_LABELS[r]}
+            </option>
+          ))}
+        </Select>
         <Select label="Mensagem" value={quickReplyId} onChange={(e) => setQuickReplyId(e.target.value)}>
           <option value="">Escrever o texto</option>
           {replies.map((r) => (
@@ -118,6 +126,7 @@ export function ConversationBars({ conversation, refreshKey, onChanged }: { conv
                 <li key={q.id} className="flex items-center gap-2 rounded-lg bg-fundo px-2.5 py-1.5">
                   <span className="shrink-0 text-xs text-tinta/50 tabular-nums">{when(q.dueAt)}</span>
                   <span className="min-w-0 flex-1 truncate">{q.preview || 'Automação'}</span>
+                  {q.repeat !== 'nunca' && <span className="shrink-0 rounded-full bg-rosa-claro/30 px-2 text-[11px] text-bordo">{REPEAT_LABELS[q.repeat]}</span>}
                   {q.kind === 'agendada' && (
                     <button type="button" aria-label="Cancelar mensagem agendada" onClick={() => void cancel(q.id)} className="rounded-full p-1 text-tinta/45 hover:text-bordo">
                       <X className="size-3.5" />

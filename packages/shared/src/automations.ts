@@ -165,9 +165,37 @@ export const followUpRuleSchema = z
   .refine(needsMessage, MESSAGE_REQUIRED);
 export type FollowUpRuleInput = z.infer<typeof followUpRuleSchema>;
 
+export const REPEATS = ['nunca', 'diaria', 'semanal', 'mensal', 'anual'] as const;
+export type Repeat = (typeof REPEATS)[number];
+export const REPEAT_LABELS: Record<Repeat, string> = {
+  nunca: 'Não repetir',
+  diaria: 'Todo dia',
+  semanal: 'Toda semana',
+  mensal: 'Todo mês',
+  anual: 'Todo ano',
+};
+
+/** Próxima data de uma mensagem que se repete (mesma hora). Mês curto: cai no último dia. */
+export function nextRepeat(date: Date, repeat: Repeat): Date | null {
+  if (repeat === 'nunca') return null;
+  const d = new Date(date);
+  if (repeat === 'diaria') d.setUTCDate(d.getUTCDate() + 1);
+  else if (repeat === 'semanal') d.setUTCDate(d.getUTCDate() + 7);
+  else {
+    const day = d.getUTCDate();
+    d.setUTCDate(1);
+    if (repeat === 'mensal') d.setUTCMonth(d.getUTCMonth() + 1);
+    else d.setUTCFullYear(d.getUTCFullYear() + 1);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, last));
+  }
+  return d;
+}
+
 export const scheduleMessageSchema = z
   .object({
     dueAt: z.iso.datetime({ offset: true, message: 'Data e hora inválidas.' }),
+    repeat: z.enum(REPEATS).default('nunca'),
     ...ruleMessage,
   })
   .refine(needsMessage, MESSAGE_REQUIRED);
@@ -201,6 +229,8 @@ export interface QueuedMessage {
   note: string | null;
   sentAt: string | null;
   createdBy: string | null;
+  /** Mensagem agendada que se repete. */
+  repeat: Repeat;
 }
 
 /** Aviso na conversa para a equipe (ex.: "pediu para remarcar"). */

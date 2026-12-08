@@ -1,5 +1,6 @@
 import {
   addDays,
+  nextRepeat,
   appointmentVars,
   automationSettingsSchema,
   confirmationAnswer,
@@ -15,6 +16,7 @@ import {
   type FollowUpRuleInput,
   type QueuedMessage,
   type QueueStatus,
+  type Repeat,
 } from '@browtique/shared';
 import type { Ctx } from '../../context';
 import type { Db } from '../../db/db';
@@ -170,6 +172,8 @@ export async function deleteRule(db: Db, table: 'aftercare_rules' | 'followup_ru
 
 interface QueueRow {
   id: string;
+  repeat: Repeat;
+  created_by: string | null;
   kind: AutomationKind;
   phone: string;
   name: string;
@@ -206,6 +210,7 @@ const toQueued = (r: QueueRow): QueuedMessage => ({
   note: r.note,
   sentAt: iso(r.sent_at),
   createdBy: r.created_name,
+  repeat: r.repeat,
 });
 
 export async function listQueue(db: Db, opts: { status: 'pendente' | 'historico'; conversationId?: string }): Promise<QueuedMessage[]> {
@@ -235,14 +240,15 @@ interface Enqueue {
   moveToStageId?: string | null;
   awaitingReply?: boolean;
   createdBy?: string | null;
+  repeat?: Repeat;
 }
 
 /** Coloca na fila; com a mesma chave (dedupe), não repete. Devolve se entrou. */
 export async function enqueue(db: Db, e: Enqueue): Promise<string | null> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO automation_queue (kind, dedupe_key, phone, name, conversation_id, text, quick_reply_id, due_at, cancel_if_reply_since,
-                                   appointment_id, deal_id, move_to_stage_id, awaiting_reply, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                                   appointment_id, deal_id, move_to_stage_id, awaiting_reply, created_by, repeat)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
     [
       e.kind,
@@ -259,6 +265,7 @@ export async function enqueue(db: Db, e: Enqueue): Promise<string | null> {
       e.moveToStageId ?? null,
       e.awaitingReply ?? false,
       e.createdBy ?? null,
+      e.repeat ?? 'nunca',
     ],
   );
   return rows[0]?.id ?? null;
@@ -277,7 +284,7 @@ export async function scheduleMessage(
   db: Db,
   userId: string,
   conversationId: string,
-  input: { dueAt: string; text: string; quickReplyId: string | null },
+  input: { dueAt: string; text: string; quickReplyId: string | null; repeat?: Repeat },
   now = new Date(),
 ) {
   const due = new Date(input.dueAt);
@@ -296,6 +303,7 @@ export async function scheduleMessage(
     quickReplyId: input.quickReplyId,
     dueAt: due,
     createdBy: userId,
+    repeat: input.repeat ?? 'nunca',
   });
   return (await listQueue(db, { status: 'pendente', conversationId })).find((q) => q.id === id)!;
 }
@@ -569,6 +577,22 @@ export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 
     }
     if (!ok) return finish(db, item.id, 'falhou', 'O WhatsApp não aceitou a mensagem', conversationId, now).then(() => 'falhou');
     await finish(db, item.id, 'enviada', null, conversationId, now);
+    // Mensagem que se repete: já deixa a próxima na fila.
+    const next = item.kind === 'agendada' ? nextRepeat(new Date(item.due_at), item.repeat ?? 'nunca') : null;
+    if (next) {
+      await enqueue(db, {
+        kind: 'agendada',
+        dedupeKey: null,
+        phone: item.phone,
+        name: item.name,
+        conversationId,
+        text: item.text,
+        quickReplyId: item.quick_reply_id,
+        dueAt: next,
+        createdBy: item.created_by,
+        repeat: item.repeat,
+      });
+    }
     if (item.deal_id && item.move_to_stage_id) await moveDeal(db, null, item.deal_id, item.move_to_stage_id, 'automacao').catch(() => {});
     return 'enviada';
   } finally {

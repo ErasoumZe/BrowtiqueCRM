@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { notifySupported, useNotifyPref } from '../components/whatsapp/notify';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
@@ -489,6 +489,30 @@ export function WhatsAppPage() {
   const [dialog, setDialog] = useState<'new' | 'sim' | 'connection' | null>(null);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [typing, setTyping] = useTyping();
+  const navigateTo = useNavigate();
+
+  // Atalhos: Ctrl+K busca · Alt+↑/↓ conversa anterior/próxima · Alt+1…5 filtros.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>('input[aria-label="Buscar conversas"]')?.focus();
+        return;
+      }
+      if (!e.altKey || !conversations?.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const i = conversations.findIndex((c) => c.id === id);
+        const next = conversations[Math.min(conversations.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+        if (next) navigateTo(`/whatsapp/${next.id}`);
+      } else if (/^[1-5]$/.test(e.key)) {
+        e.preventDefault();
+        setFilter(FILTERS[Number(e.key) - 1]!.value);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [conversations, id, navigateTo]);
 
   const load = useCallback(async () => {
     try {
@@ -621,7 +645,7 @@ export function WhatsAppPage() {
       >
         <aside className={`flex w-full min-w-0 flex-col border-linha/70 md:w-[360px] md:shrink-0 md:border-r ${id ? 'hidden md:flex' : 'flex'}`}>
           <div className="space-y-3 border-b border-linha/70 p-3 [&>div]:mb-0">
-            <SearchField placeholder="Buscar nome ou telefone" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
+            <SearchField placeholder="Buscar nome ou telefone (Ctrl+K)" title="Atalhos: Ctrl+K busca · Alt+↑/↓ muda de conversa · Alt+1…5 filtros" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
             <div role="tablist" aria-label="Filtro" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
               {FILTERS.map((f) => (
                 <button

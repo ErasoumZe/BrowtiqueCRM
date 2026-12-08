@@ -1,4 +1,4 @@
-import type { Funnel, QueuedMessage } from '@browtique/shared';
+import { nextRepeat, type Funnel, type QueuedMessage } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '../src/context';
@@ -265,5 +265,28 @@ describe('mensagem agendada pela equipe', () => {
     await plan(ctx, at('2026-12-07', '09:00'));
     const auto = (await queue()).find((q) => q.kind === 'aniversario')!;
     expect((await call(app, 'POST', `/api/automations/queue/${auto.id}/cancel`, julya, {})).statusCode).toBe(403);
+  });
+});
+
+describe('mensagem agendada que se repete', () => {
+  it('toda semana: ao enviar, a próxima já fica na fila para 7 dias depois', async () => {
+    await clientSays('Oi');
+    const [conv] = (await call(app, 'GET', '/api/whatsapp/conversations', julya)).json();
+    const due = new Date(Date.now() + 3600_000);
+    const created = (
+      await call(app, 'POST', `/api/whatsapp/conversations/${conv.id}/scheduled`, julya, { dueAt: due.toISOString(), text: 'Bom dia! 💕', repeat: 'semanal' })
+    ).json();
+    expect(created.repeat).toBe('semanal');
+    expect(await sendNext(ctx, new Date(due.getTime() + 1000))).toBe('enviada');
+    const pending = (await queue()).filter((q) => q.kind === 'agendada');
+    expect(pending).toHaveLength(1);
+    expect(new Date(pending[0]!.dueAt).getTime() - due.getTime()).toBe(7 * 86_400_000);
+    expect(pending[0]).toMatchObject({ repeat: 'semanal', preview: 'Bom dia! 💕' });
+  });
+
+  it('todo mês no dia 31 cai no último dia dos meses curtos', () => {
+    expect(nextRepeat(new Date('2026-01-31T13:00:00Z'), 'mensal')!.toISOString()).toBe('2026-02-28T13:00:00.000Z');
+    expect(nextRepeat(new Date('2026-12-07T13:00:00Z'), 'anual')!.toISOString()).toBe('2027-12-07T13:00:00.000Z');
+    expect(nextRepeat(new Date(), 'nunca')).toBeNull();
   });
 });
