@@ -44,6 +44,8 @@ const idParams = z.object({ id: z.uuid('Conversa inválida.') });
 const listQuery = z.object({
   q: z.string().max(100).default(''),
   filter: z.enum(CONVERSATION_FILTERS).default('todas'),
+  stageId: z.uuid().optional(),
+  tagId: z.uuid().optional(),
 });
 const messagesQuery = z.object({ before: z.iso.datetime().optional() });
 const statusBody = z.object({ status: z.enum(['aberta', 'encerrada']) });
@@ -187,8 +189,8 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/whatsapp/conversations', async (req) => {
     const user = requireScreen(req, 'whatsapp');
-    const { q, filter } = listQuery.parse(req.query);
-    return listConversations(db, { q, filter, userId: user.id });
+    const { q, filter, stageId, tagId } = listQuery.parse(req.query);
+    return listConversations(db, { q, filter, userId: user.id, stageId: stageId ?? null, tagId: tagId ?? null });
   });
 
   app.post('/api/whatsapp/conversations', async (req, reply) => {

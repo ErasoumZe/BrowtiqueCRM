@@ -11,6 +11,8 @@ import {
   type AftercareRule,
   type AftercareRuleInput,
   type AutomationKind,
+  type AppointmentMessage,
+  type AppointmentMessages,
   type AutomationSettings,
   type FollowUpRule,
   type FollowUpRuleInput,
@@ -642,4 +644,87 @@ export async function handleInbound(ctx: Ctx, message: InboundText) {
     }
     ctx.events.emit({ type: 'conversation', conversationId: message.conversationId });
   }
+}
+
+// ---------- Mensagens prontas da agenda ----------
+
+const MONTH_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+/**
+ * Mensagens prontas de um horário (botão WhatsApp na agenda), já preenchidas:
+ * confirmação com políticas ou retorno, lembrete (primeiro atendimento ou não), todos os horários do dia,
+ * aniversário e cliente que sumiu. A atendente revisa na conversa antes de enviar.
+ */
+export async function appointmentMessages(db: Db, appointmentId: string, userId: string, now = new Date()): Promise<AppointmentMessages> {
+  const { rows } = await db.query<{
+    client_id: string;
+    starts_at: Date;
+    name: string;
+    phone: string;
+    service: string;
+    price_cents: number;
+    professional: string;
+    first_visit: boolean;
+  }>(
+    `SELECT a.client_id, a.starts_at, c.name, c.phone, s.name AS service, s.price_cents, p.name AS professional, (${FIRST_VISIT_SQL}) AS first_visit
+       FROM appointments a JOIN clients c ON c.id = a.client_id JOIN services s ON s.id = a.service_id
+       JOIN professionals p ON p.id = a.professional_id WHERE a.id = $1`,
+    [appointmentId],
+  );
+  const r = rows[0];
+  if (!r) throw new AppError(404, 'not_found', 'Horário não encontrado.');
+  const settings = await getSettings(db);
+  const sp = utcToSp(r.starts_at);
+  const vars = appointmentVars({
+    name: r.name,
+    service: r.service,
+    priceCents: r.price_cents,
+    professional: r.professional,
+    date: sp.date,
+    time: sp.time,
+    weekday: sp.weekday,
+    today: utcToSp(now).date,
+  });
+  const { rows: me } = await db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId]);
+  const atendente = me[0]?.name.split(' ')[0] ?? '';
+
+  // Todos os horários da cliente naquele dia.
+  const { rows: sameDay } = await db.query<{ starts_at: Date; service: string; professional: string }>(
+    `SELECT a.starts_at, s.name AS service, p.name AS professional FROM appointments a
+       JOIN services s ON s.id = a.service_id JOIN professionals p ON p.id = a.professional_id
+      WHERE a.client_id = $1 AND a.status NOT IN ('cancelado', 'faltou')
+        AND (a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $2::date ORDER BY a.starts_at`,
+    [r.client_id, sp.date],
+  );
+  const dayList = sameDay.map((a) => `• ${utcToSp(a.starts_at).time} – ${a.service} com a ${a.professional.split(' ')[0]}`).join('\n');
+  const dayText = `Olá #primeiroNome 💖 Passando pra te lembrar dos seus horários de (#dia) #dataExtenso:\n\n${dayList}\n\nCaso precise reagendar, informe com 48h de antecedência. Até lá! 💖`;
+
+  // Última visita (para a mensagem de cliente que sumiu).
+  const { rows: last } = await db.query<{ starts_at: Date; service: string }>(
+    `SELECT a.starts_at, s.name AS service FROM appointments a JOIN services s ON s.id = a.service_id
+      WHERE a.client_id = $1 AND a.status = 'atendido' ORDER BY a.starts_at DESC LIMIT 1`,
+    [r.client_id],
+  );
+  const lastSp = last[0] ? utcToSp(last[0].starts_at) : null;
+  const lastVisit = lastSp ? `${Number(lastSp.date.slice(8))} de ${MONTH_NAMES[Number(lastSp.date.slice(5, 7)) - 1]}` : '';
+
+  const fill = (t: string) =>
+    fillTemplate(t, { ...vars, atendente, ultimaVisita: lastVisit, ultimoServico: last[0]?.service ?? vars.servico ?? '' });
+  const messages: AppointmentMessage[] = [
+    {
+      key: 'confirmacao',
+      title: r.first_visit ? 'Confirmação com políticas (cliente nova)' : 'Próximo agendamento (retorno)',
+      text: fill(r.first_visit ? settings.booking.firstText : settings.booking.returnText),
+    },
+    {
+      key: 'lembrete',
+      title: r.first_visit ? 'Lembrete do primeiro atendimento' : 'Lembrete',
+      text: fill(r.first_visit ? settings.confirmation.firstVisitText : settings.confirmation.text),
+    },
+    { key: 'dia', title: `Lembrete com todos os horários do dia (${sameDay.length})`, text: fill(dayText) },
+    { key: 'retorno', title: 'Próximo agendamento', text: fill(settings.booking.returnText) },
+    { key: 'aniversario', title: 'Aniversário', text: fill(settings.birthday.text) },
+    { key: 'inativa', title: 'Cliente que sumiu (inativa)', text: fill(settings.messages.inactive) },
+  ];
+  return { phone: r.phone, clientName: r.name, messages };
 }

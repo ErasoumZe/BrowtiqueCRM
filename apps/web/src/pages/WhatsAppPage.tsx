@@ -1,4 +1,16 @@
-import { formatPhone, previewLabel, type ChatMessage, type Conversation, type WhatsAppStatus } from '@browtique/shared';
+import { formatPhone, previewLabel, type ChatMessage, type Conversation, type Tag, type WhatsAppStatus } from '@browtique/shared';
+import { STAGE_COLOR } from '../components/funnel/stageUi';
+import { TAG_STYLE } from '../components/whatsapp/tagUi';
+
+/** Aba do funil (pasta) com quantas conversas há nela. */
+interface StageTab {
+  id: string;
+  name: string;
+  color: string;
+  funnelId: string;
+  funnelName: string;
+  count: number;
+}
 import {
   AlertTriangle,
   ArrowDown,
@@ -119,7 +131,6 @@ function ConversationList({
                   )}
                   {c.attention && <AlertTriangle className="size-3.5 shrink-0 text-[#b07d12]" aria-label={c.attention.text} />}
                   {c.pinned && <Pin className="size-3.5 shrink-0 rotate-45 text-tinta/40" aria-label="Fixada" />}
-                  {c.pinned && <Pin className="size-3.5 shrink-0 rotate-45 text-tinta/40" aria-label="Fixada" />}
                   {c.unreadCount > 0 && (
                     <span
                       className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-bordo px-1.5 text-[11px] font-semibold text-white tabular-nums"
@@ -129,6 +140,15 @@ function ConversationList({
                     </span>
                   )}
                 </span>
+                {c.tags.length > 0 && (
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    {c.tags.map((t) => (
+                      <span key={t.id} className={`rounded-md px-1.5 py-px text-[10px] font-semibold tracking-wide ${TAG_STYLE[t.color]}`}>
+                        {t.name}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </span>
             </Link>
             <button
@@ -514,14 +534,21 @@ export function WhatsAppPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [conversations, id, navigateTo]);
 
+  // Abas do funil (pastas) e etiquetas em cima da lista, com contador (como no WaSeller).
+  const [tab, setTab] = useState<{ kind: 'stageId' | 'tagId'; id: string } | null>(null);
+  const [stageTabs, setStageTabs] = useState<StageTab[]>([]);
+  const [tags, setTags] = useState<(Tag & { count: number })[]>([]);
   const load = useCallback(async () => {
     try {
       const params = new URLSearchParams({ q, filter });
+      if (tab) params.set(tab.kind, tab.id);
       setConversations(await api<Conversation[]>(`/whatsapp/conversations?${params}`));
+      api<StageTab[]>('/whatsapp/stage-tabs').then(setStageTabs, () => {});
+      api<(Tag & { count: number })[]>('/whatsapp/tags').then(setTags, () => {});
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [q, filter]);
+  }, [q, filter, tab]);
 
   // A conversa aberta é buscada à parte: pode não estar na lista filtrada.
   const loadSelected = useCallback(async () => {
@@ -662,6 +689,43 @@ export function WhatsAppPage() {
                 </button>
               ))}
             </div>
+            {(stageTabs.length > 0 || tags.length > 0) && (
+              <div role="tablist" aria-label="Pastas do funil e etiquetas" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
+                {stageTabs.map((s) => {
+                  const on = tab?.kind === "stageId" && tab.id === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      title={`${s.funnelName} › ${s.name}`}
+                      onClick={() => setTab(on ? null : { kind: "stageId", id: s.id })}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-medium whitespace-nowrap ring-1 transition ${on ? "bg-bordo text-white ring-bordo" : "bg-white text-tinta/70 ring-linha hover:ring-rosa"}`}
+                    >
+                      <span className={`size-2 rounded-full ${STAGE_COLOR[s.color as keyof typeof STAGE_COLOR]?.dot ?? "bg-rosa"}`} aria-hidden />
+                      {s.name}
+                      <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${on ? "bg-white/20" : "bg-tinta/[0.06]"}`}>{s.count}</span>
+                    </button>
+                  );
+                })}
+                {tags.map((t) => {
+                  const on = tab?.kind === "tagId" && tab.id === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      onClick={() => setTab(on ? null : { kind: "tagId", id: t.id })}
+                      className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition ${on ? "bg-bordo text-white" : TAG_STYLE[t.color]}`}
+                    >
+                      {t.name} · {t.count}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {conversations && (

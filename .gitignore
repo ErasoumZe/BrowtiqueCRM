@@ -4,3 +4,6 @@ dist/
 .env
 test-results/
 playwright-report/
+
+# Prints dos vídeos da Julya: mostram nomes e telefones de clientes reais. Ficam só no computador.
+docs/julya/prints/

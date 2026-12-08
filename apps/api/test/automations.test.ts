@@ -171,7 +171,7 @@ describe('limites de envio', () => {
 
     await settings({ paused: false, dailyLimit: 1, birthday: { enabled: true, sendAt: '09:00' } });
     expect(await sendNext(ctx, at('2026-12-07', '10:00'))).toBe('enviada');
-    expect(sim.sent.at(-1)!.text).toContain('Feliz aniversário, Ana!');
+    expect(sim.sent.at(-1)!.text).toContain('Oii Ana!! Tudo bem? Vimos que esse mês é o seu aniversário');
   });
 
   it('respeita o intervalo entre mensagens', async () => {
@@ -288,5 +288,22 @@ describe('mensagem agendada que se repete', () => {
     expect(nextRepeat(new Date('2026-01-31T13:00:00Z'), 'mensal')!.toISOString()).toBe('2026-02-28T13:00:00.000Z');
     expect(nextRepeat(new Date('2026-12-07T13:00:00Z'), 'anual')!.toISOString()).toBe('2027-12-07T13:00:00.000Z');
     expect(nextRepeat(new Date(), 'nunca')).toBeNull();
+  });
+});
+
+describe('mensagens prontas da agenda', () => {
+  it('devolve confirmação, lembrete, horários do dia, aniversário e inativa já preenchidos', async () => {
+    const apptId = await book();
+    const res = await call(app, 'GET', `/api/appointments/${apptId}/messages`, admin);
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body).toMatchObject({ phone: '+5532991181088', clientName: 'Ana Souza' });
+    const byKey = Object.fromEntries(body.messages.map((m: { key: string; text: string }) => [m.key, m.text]));
+    expect(Object.keys(byKey)).toEqual(['confirmacao', 'lembrete', 'dia', 'retorno', 'aniversario', 'inativa']);
+    expect(byKey.confirmacao).toContain('Ana, seu horário está confirmado para dia (Terça) 8 de Dezembro às 10:00 com a profissional Yara');
+    expect(byKey.dia).toContain('• 10:00 – Design com a Yara');
+    expect(byKey.aniversario).toContain('Oii Ana!!');
+    expect(byKey.inativa).toContain('Aqui é a Loren da Browtique');
+    expect((await call(app, 'GET', `/api/appointments/${apptId}/messages`, julya)).statusCode).toBe(403);
   });
 });

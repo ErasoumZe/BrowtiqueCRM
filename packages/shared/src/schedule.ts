@@ -156,13 +156,19 @@ export type WeeklyHours = z.infer<typeof weeklyHoursSchema>[number];
 
 export const blockSchema = z
   .object({
-    professionalId: z.uuid('Profissional inválida.'),
+    /** Vazio com "todas" ligado: bloqueia todas as profissionais. */
+    professionalId: z.uuid('Profissional inválida.').nullable().default(null),
+    allProfessionals: z.boolean().default(false),
     date: dateField,
     start: timeField,
     end: timeField,
     reason: z.string().trim().max(120).default(''),
+    /** Repetir todo dia em que o studio abre até esta data (ex.: "Limpeza do Studio"). */
+    repeatUntil: dateField.nullable().default(null),
   })
-  .refine((v) => toMinutes(v.end) > toMinutes(v.start), endAfterStart);
+  .refine((v) => toMinutes(v.end) > toMinutes(v.start), endAfterStart)
+  .refine((v) => v.allProfessionals || Boolean(v.professionalId), { message: 'Escolha a profissional.', path: ['professionalId'] })
+  .refine((v) => !v.repeatUntil || v.repeatUntil >= v.date, { message: 'A data final precisa ser depois do início.', path: ['repeatUntil'] });
 export type BlockInput = z.infer<typeof blockSchema>;
 
 export const APPOINTMENT_STATUSES = [
@@ -203,6 +209,8 @@ export const appointmentPatchSchema = z
     time: timeField.optional(),
     endTime: timeField.optional(),
     status: z.enum(APPOINTMENT_STATUSES).optional(),
+    /** Observação do horário. */
+    notes: z.string().trim().max(1000).optional(),
   })
   .refine(notEmpty, 'Nada para alterar.');
 export type AppointmentPatch = z.infer<typeof appointmentPatchSchema>;
@@ -236,6 +244,8 @@ export interface Block {
   start: string;
   end: string;
   reason: string;
+  /** Bloqueio que se repete: os dias da série têm o mesmo id. */
+  seriesId: string | null;
 }
 
 export interface Appointment {
@@ -247,6 +257,8 @@ export interface Appointment {
   start: string;
   end: string;
   status: AppointmentStatus;
+  /** Observação do horário. */
+  notes: string;
   /** Preço do serviço e total já recebido, em centavos. */
   priceCents: number;
   paidCents: number;

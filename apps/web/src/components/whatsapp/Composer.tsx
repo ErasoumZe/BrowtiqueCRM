@@ -7,11 +7,12 @@ import {
   type ChatMessage,
   type MediaFile,
   type QuickReply,
+  type QuickReplyProgress,
   type QuickReplyStep,
 } from '@browtique/shared';
-import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, Sparkles, X, Zap } from 'lucide-react';
+import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, Sparkles, Undo2, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { api, errorMessage, upload } from '../../api';
 import { Alert, Button } from '../ui';
 import { ChargeDialog } from '../payments/PixUi';
@@ -21,6 +22,7 @@ import { ScheduleDialog } from './ScheduleUi';
 import { canRecordVoice, MicButton, VoiceRecorder } from './VoiceRecorder';
 import { MediaThumb, QR_COLOR_STYLE } from './quickReplyUi';
 import { useAiAvailable } from './ai';
+import { QuickReplyPanel } from './QuickReplyPanel';
 
 type Rendered = QuickReply & { editable: boolean };
 
@@ -74,6 +76,7 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const [replies, setReplies] = useState<QuickReply[] | null>(null);
   const [manualPicker, setManualPicker] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [preview, setPreview] = useState<Rendered | null>(null);
   const [editedReplyId, setEditedReplyId] = useState<string | null>(null);
@@ -180,13 +183,22 @@ export function Composer({
     };
   }, [attachMenu]);
 
+  // Mensagem pronta vinda da agenda (botão WhatsApp do horário): entra no campo para revisar e enviar.
+  const location = useLocation();
+  const navigateTo = useNavigate();
+  const draft = (location.state as { draft?: string } | null)?.draft;
   useEffect(() => {
-    setText('');
+    setText(draft ?? '');
     setFile(null);
     setPreview(null);
     setEditedReplyId(null);
     setError(null);
-  }, [conversationId]);
+    if (draft) {
+      navigateTo(location.pathname, { replace: true, state: null });
+      requestAnimationFrame(() => input.current?.focus());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, draft]);
 
   // Miniatura do anexo: criada uma vez por arquivo e liberada depois.
   const fileUrl = useMemo(() => (file?.type.startsWith('image/') ? URL.createObjectURL(file) : null), [file]);
@@ -219,19 +231,51 @@ export function Composer({
     }
   }
 
-  async function sendPreview() {
-    if (!preview) return;
+  /** Envia uma resposta rápida (com as partes tiradas/editadas no "olhinho") e acompanha o "2/3". */
+  async function sendReply(replyId: string, edit?: { skip: number[]; texts: Record<string, string> }) {
     setBusy(true);
     setError(null);
     try {
-      await api(`/whatsapp/conversations/${conversationId}/quick-replies/${preview.id}/send`, { method: 'POST' });
+      await api(`/whatsapp/conversations/${conversationId}/quick-replies/${replyId}/send`, { method: 'POST', body: edit ?? {} });
       setPreview(null);
+      setPreviewEdit({ skip: [], texts: {} });
       onSent();
+      watchProgress();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+  const sendPreview = () => (preview ? sendReply(preview.id, previewEdit) : Promise.resolve());
+
+  const [previewEdit, setPreviewEdit] = useState<{ skip: number[]; texts: Record<string, string> }>({ skip: [], texts: {} });
+  const [progress, setProgress] = useState<QuickReplyProgress | null>(null);
+  const progressTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  function watchProgress() {
+    if (progressTimer.current) clearInterval(progressTimer.current);
+    const tick = async () => {
+      const r = await api<{ progress: QuickReplyProgress | null }>(`/whatsapp/conversations/${conversationId}/quick-replies-progress`).catch(() => ({
+        progress: null,
+      }));
+      setProgress(r.progress);
+      if (!r.progress && progressTimer.current) {
+        clearInterval(progressTimer.current);
+        progressTimer.current = null;
+      }
+    };
+    void tick();
+    progressTimer.current = setInterval(() => void tick(), 700);
+  }
+  useEffect(
+    () => () => {
+      if (progressTimer.current) clearInterval(progressTimer.current);
+      setProgress(null);
+    },
+    [conversationId],
+  );
+  async function cancelSending() {
+    await api(`/whatsapp/conversations/${conversationId}/quick-replies-cancel`, { method: 'POST' }).catch(() => {});
   }
 
   async function send(e?: FormEvent) {
@@ -346,24 +390,83 @@ export function Composer({
         </div>
       )}
 
+      {panelOpen && (
+        <QuickReplyPanel
+          busy={busy}
+          onClose={() => setPanelOpen(false)}
+          onSend={(r) => void sendReply(r.id)}
+          onEdit={(r) => {
+            setPanelOpen(false);
+            void choose(r);
+          }}
+        />
+      )}
+
+      {progress && (
+        <div role="status" className="mb-2 flex items-center gap-3 rounded-2xl bg-rosa-claro/25 px-3 py-2 text-sm">
+          <Zap className="size-4 shrink-0 text-bordo" />
+          <span className="min-w-0 flex-1 truncate">
+            Enviando <strong>{progress.title}</strong> ({Math.min(progress.done + 1, progress.total)}/{progress.total})
+          </span>
+          <button type="button" onClick={() => void cancelSending()} className="shrink-0 rounded-full px-3 py-1 text-[13px] font-medium text-bordo hover:bg-white">
+            Cancelar envio
+          </button>
+        </div>
+      )}
+
       {preview && (
         <div className="mb-3 rounded-2xl bg-fundo p-3 ring-1 ring-linha" aria-label="Prévia da resposta rápida">
           <div className="mb-2 flex items-center gap-2">
             <Zap className="size-4 text-rosa" />
             <span className="flex-1 text-sm font-semibold">{preview.title}</span>
-            <button type="button" aria-label="Cancelar resposta" onClick={() => setPreview(null)} className="rounded-full p-1 text-tinta/50 hover:bg-tinta/[0.06]">
+            <button type="button" aria-label="Cancelar resposta" onClick={() => {
+                setPreview(null);
+                setPreviewEdit({ skip: [], texts: {} });
+              }} className="rounded-full p-1 text-tinta/50 hover:bg-tinta/[0.06]">
               <X className="size-4" />
             </button>
           </div>
-          <ol className="mb-3 max-h-48 space-y-2 overflow-y-auto">
-            {preview.steps.map((s, i) => (
-              <li key={i} className="rounded-xl bg-white px-3 py-2 ring-1 ring-linha/60">
-                <StepLine step={s} />
-              </li>
-            ))}
+          <p className="mb-2 text-xs text-tinta/50">Edite os textos ou tire as partes que não quer mandar agora.</p>
+          <ol className="mb-3 max-h-72 space-y-2 overflow-y-auto">
+            {preview.steps.map((s, i) => {
+              const skipped = previewEdit.skip.includes(i);
+              return (
+                <li key={i} className={`relative rounded-xl bg-white px-3 py-2 pr-9 ring-1 ring-linha/60 ${skipped ? 'opacity-40' : ''}`}>
+                  {s.kind === 'texto' && !skipped ? (
+                    <textarea
+                      aria-label={`Texto da parte ${i + 1}`}
+                      rows={Math.min(6, Math.max(2, Math.ceil(s.text.length / 60)))}
+                      value={previewEdit.texts[String(i)] ?? s.text}
+                      onChange={(e) => setPreviewEdit((p) => ({ ...p, texts: { ...p.texts, [String(i)]: e.target.value } }))}
+                      className="w-full resize-y bg-transparent text-sm outline-none"
+                    />
+                  ) : (
+                    <div className={skipped ? 'line-through' : ''}>
+                      <StepLine step={s} />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={skipped ? `Mandar a parte ${i + 1}` : `Não mandar a parte ${i + 1}`}
+                    title={skipped ? 'Mandar esta parte' : 'Não mandar esta parte'}
+                    onClick={() =>
+                      setPreviewEdit((p) => ({ ...p, skip: skipped ? p.skip.filter((x) => x !== i) : [...p.skip, i] }))
+                    }
+                    className="absolute top-1.5 right-1.5 rounded-full p-1 text-tinta/45 hover:bg-tinta/[0.06] hover:text-bordo"
+                  >
+                    {skipped ? <Undo2 className="size-3.5" /> : <X className="size-3.5" />}
+                  </button>
+                </li>
+              );
+            })}
           </ol>
-          <Button type="button" className="w-full" disabled={busy} onClick={() => void sendPreview()}>
-            Enviar {preview.steps.length > 1 ? `as ${preview.steps.length} mensagens` : ''}
+          <Button
+            type="button"
+            className="w-full"
+            disabled={busy || previewEdit.skip.length === preview.steps.length}
+            onClick={() => void sendPreview()}
+          >
+            Enviar {preview.steps.length - previewEdit.skip.length > 1 ? `as ${preview.steps.length - previewEdit.skip.length} mensagens` : ''}
           </Button>
         </div>
       )}
@@ -469,7 +572,7 @@ export function Composer({
             role="menuitem"
             onClick={() => {
               setAttachMenu(false);
-              setManualPicker(true);
+              setPanelOpen(true);
             }}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
           >
@@ -580,7 +683,7 @@ export function Composer({
             type="button"
             aria-label="Respostas rápidas"
             title="Respostas rápidas (/)"
-            onClick={() => setManualPicker((v) => !v)}
+            onClick={() => setPanelOpen((v) => !v)}
             className="hidden size-11 shrink-0 sm:flex items-center justify-center rounded-full text-bordo transition hover:bg-bordo/[0.06]"
           >
             <Zap className="size-5" strokeWidth={1.9} />

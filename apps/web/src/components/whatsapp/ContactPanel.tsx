@@ -1,4 +1,5 @@
-import { formatPhone, type ChatMessage, type Client, type Conversation } from '@browtique/shared';
+import { formatPhone, TAG_COLORS, type ChatMessage, type Client, type Conversation, type Tag, type TagColor } from '@browtique/shared';
+import { TAG_STYLE } from './tagUi';
 import { Archive, ArchiveRestore, ChevronRight, MailWarning, Pin, PinOff, Send, Sparkles, UserPlus, UserRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -103,6 +104,8 @@ export function ContactPanel({
             </button>
           )}
         </section>
+
+        <TagsSection conversation={conversation} onChanged={onChanged} />
 
         {aiOn && (
           <section className="mt-2 bg-white px-5 py-4">
@@ -240,5 +243,90 @@ function TransferDialog({ conversationId, currentId, onClose, onDone }: { conver
         Transferir
       </Button>
     </Modal>
+  );
+}
+
+/** Etiquetas de interesse da conversa: tocar liga/desliga; dá para criar uma nova na hora. */
+function TagsSection({ conversation, onChanged }: { conversation: Conversation; onChanged: () => void }) {
+  const [all, setAll] = useState<Tag[]>([]);
+  const [name, setName] = useState('');
+  const [color, setColor] = useState<TagColor>('rosa');
+  const [error, setError] = useState<string | null>(null);
+  const load = () => api<Tag[]>('/whatsapp/tags').then(setAll, () => {});
+  useEffect(() => {
+    void load();
+  }, []);
+  const mine = new Set(conversation.tags.map((t) => t.id));
+  async function save(ids: string[]) {
+    setError(null);
+    try {
+      await api(`/whatsapp/conversations/${conversation.id}/tags`, { method: 'PUT', body: { tagIds: ids } });
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  async function create() {
+    setError(null);
+    try {
+      const t = await api<Tag>('/whatsapp/tags', { method: 'POST', body: { name, color } });
+      setName('');
+      await load();
+      await save([...mine, t.id]);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  return (
+    <section className="mt-2 bg-white px-5 py-4">
+      <h4 className="mb-2 text-sm text-tinta/55">Etiquetas (interesse)</h4>
+      {error && <Alert>{error}</Alert>}
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {all.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={mine.has(t.id)}
+            onClick={() => void save(mine.has(t.id) ? [...mine].filter((x) => x !== t.id) : [...mine, t.id])}
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold tracking-wide transition ${
+              mine.has(t.id) ? `${TAG_STYLE[t.color]} ring-2 ring-bordo/50` : 'bg-tinta/[0.04] text-tinta/45 hover:text-tinta/70'
+            }`}
+          >
+            {mine.has(t.id) ? '✓ ' : ''}
+            {t.name}
+          </button>
+        ))}
+        {all.length === 0 && <span className="text-xs text-tinta/45">Nenhuma etiqueta ainda.</span>}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <input
+          aria-label="Nova etiqueta"
+          placeholder="Nova etiqueta (ex.: Tráfego pago)"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="h-9 min-w-0 flex-1 rounded-lg border border-linha bg-white px-2.5 text-sm outline-none focus:border-rosa"
+        />
+        <select
+          aria-label="Cor da etiqueta"
+          value={color}
+          onChange={(e) => setColor(e.target.value as TagColor)}
+          className="h-9 rounded-lg border border-linha bg-white px-1.5 text-xs"
+        >
+          {TAG_COLORS.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          disabled={name.trim().length < 2}
+          onClick={() => void create()}
+          className="h-9 rounded-lg bg-bordo px-3 text-xs font-medium text-white disabled:opacity-40"
+        >
+          Criar
+        </button>
+      </div>
+    </section>
   );
 }

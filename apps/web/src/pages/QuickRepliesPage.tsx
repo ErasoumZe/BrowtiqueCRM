@@ -19,21 +19,22 @@ import { Alert, BackLink, Button, Empty, Field, PageTitle, SearchField } from '.
 import { MediaThumb, QR_COLOR_STYLE, VARIABLES } from '../components/whatsapp/quickReplyUi';
 
 /** Parte em edição: a mídia já enviada fica junto para mostrar a miniatura. */
-type DraftStep =
+type DraftStep = (
   | { key: number; kind: 'texto'; text: string }
   | { key: number; kind: 'midia'; media: MediaFile; caption: string; mode: MediaSendMode }
   | { key: number; kind: 'contato'; name: string; phone: string }
-  | { key: number; kind: 'pix'; amount: string; description: string };
+  | { key: number; kind: 'pix'; amount: string; description: string }
+) & { typingSeconds: number };
 
 let nextKey = 1;
 
 function toDraft(r: QuickReply | undefined): DraftStep[] {
-  if (!r) return [{ key: nextKey++, kind: 'texto', text: '' }];
+  if (!r) return [{ key: nextKey++, typingSeconds: 2, kind: 'texto', text: '' }];
   return r.steps.flatMap((s): DraftStep[] => {
-    if (s.kind === 'texto') return [{ key: nextKey++, kind: 'texto', text: s.text }];
-    if (s.kind === 'contato') return [{ key: nextKey++, kind: 'contato', name: s.name, phone: formatPhone(s.phone) }];
-    if (s.kind === 'pix') return [{ key: nextKey++, kind: 'pix', amount: centsToMoney(s.amountCents), description: s.description }];
-    return s.media ? [{ key: nextKey++, kind: 'midia', media: s.media, caption: s.caption, mode: s.mode ?? 'normal' }] : [];
+    if (s.kind === 'texto') return [{ key: nextKey++, typingSeconds: s.typingSeconds ?? 2, kind: 'texto', text: s.text }];
+    if (s.kind === 'contato') return [{ key: nextKey++, typingSeconds: s.typingSeconds ?? 2, kind: 'contato', name: s.name, phone: formatPhone(s.phone) }];
+    if (s.kind === 'pix') return [{ key: nextKey++, typingSeconds: s.typingSeconds ?? 2, kind: 'pix', amount: centsToMoney(s.amountCents), description: s.description }];
+    return s.media ? [{ key: nextKey++, typingSeconds: s.typingSeconds ?? 2, kind: 'midia', media: s.media, caption: s.caption, mode: s.mode ?? 'normal' }] : [];
   });
 }
 
@@ -103,7 +104,7 @@ function ReplyEditor({
       const form = new FormData();
       form.append('file', file);
       const media = await upload<MediaFile>('/whatsapp/media', form);
-      setSteps((list) => [...list, { key: nextKey++, kind: 'midia', media, caption: '', mode: 'normal' }]);
+      setSteps((list) => [...list, { key: nextKey++, typingSeconds: 2, kind: 'midia', media, caption: '', mode: 'normal' }]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -135,10 +136,11 @@ function ReplyEditor({
       shortcut,
       categoryId: categoryId || null,
       steps: steps.map((s): QuickReplyStepInput => {
-        if (s.kind === 'texto') return { kind: 'texto', text: s.text };
-        if (s.kind === 'contato') return { kind: 'contato', name: s.name, phone: s.phone };
-        if (s.kind === 'pix') return { kind: 'pix', amountCents: moneyToCents(s.amount), description: s.description };
-        return { kind: 'midia', mediaId: s.media.id, caption: s.caption, mode: s.mode };
+        const typingSeconds = s.typingSeconds;
+        if (s.kind === 'texto') return { kind: 'texto', text: s.text, typingSeconds };
+        if (s.kind === 'contato') return { kind: 'contato', name: s.name, phone: s.phone, typingSeconds };
+        if (s.kind === 'pix') return { kind: 'pix', amountCents: moneyToCents(s.amount), description: s.description, typingSeconds };
+        return { kind: 'midia', mediaId: s.media.id, caption: s.caption, mode: s.mode, typingSeconds };
       }),
     };
     try {
@@ -194,6 +196,21 @@ function ReplyEditor({
                 <span className="flex-1">
                   {i + 1}. {STEP_LABEL[s.kind]}
                 </span>
+                {i > 0 && (
+                  <label className="mr-1 flex items-center gap-1 font-normal" title="Quanto tempo aparece “digitando…” antes desta mensagem">
+                    digitando
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      aria-label={`Segundos digitando antes da mensagem ${i + 1}`}
+                      value={s.typingSeconds}
+                      onChange={(e) => patch(s.key, { typingSeconds: Math.max(0, Math.min(30, Number(e.target.value))) })}
+                      className="h-7 w-12 rounded-lg border border-linha bg-white px-1.5 text-center text-xs tabular-nums outline-none focus:border-rosa"
+                    />
+                    s
+                  </label>
+                )}
                 <button type="button" aria-label="Subir" disabled={i === 0} onClick={() => move(i, -1)} className="rounded-full p-1 hover:bg-tinta/[0.06] disabled:opacity-30">
                   <ArrowUp className="size-4" />
                 </button>
@@ -308,7 +325,7 @@ function ReplyEditor({
         </ol>
 
         <div className="mb-4 flex flex-wrap gap-2">
-          <Button type="button" variant="ghost" disabled={steps.length >= 10} onClick={() => setSteps((l) => [...l, { key: nextKey++, kind: 'texto', text: '' }])}>
+          <Button type="button" variant="ghost" disabled={steps.length >= 10} onClick={() => setSteps((l) => [...l, { key: nextKey++, typingSeconds: 2, kind: 'texto', text: '' }])}>
             <Type className="size-4" /> Texto
           </Button>
           <Button type="button" variant="ghost" disabled={steps.length >= 10 || uploading} onClick={() => fileInput.current?.click()}>
@@ -318,7 +335,7 @@ function ReplyEditor({
             type="button"
             variant="ghost"
             disabled={steps.length >= 10}
-            onClick={() => setSteps((l) => [...l, { key: nextKey++, kind: 'contato', name: '', phone: '' }])}
+            onClick={() => setSteps((l) => [...l, { key: nextKey++, typingSeconds: 2, kind: 'contato', name: '', phone: '' }])}
           >
             <Contact className="size-4" /> Contato
           </Button>
@@ -326,7 +343,7 @@ function ReplyEditor({
             type="button"
             variant="ghost"
             disabled={steps.length >= 10}
-            onClick={() => setSteps((l) => [...l, { key: nextKey++, kind: 'pix', amount: '', description: '' }])}
+            onClick={() => setSteps((l) => [...l, { key: nextKey++, typingSeconds: 2, kind: 'pix', amount: '', description: '' }])}
           >
             <Landmark className="size-4" /> Pix
           </Button>

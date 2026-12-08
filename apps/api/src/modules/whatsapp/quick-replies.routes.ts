@@ -1,4 +1,4 @@
-import { quickReplyCategorySchema, quickReplySchema } from '@browtique/shared';
+import { quickReplyCategorySchema, quickReplySchema, quickReplySendSchema } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
@@ -17,6 +17,8 @@ import {
   listCategories,
   listQuickReplies,
   renderQuickReply,
+  cancelQuickReply,
+  quickReplyProgress,
   sendQuickReply,
   updateCategory,
   updateQuickReply,
@@ -106,11 +108,20 @@ export function registerQuickReplyRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { id, replyId } = useParams.parse(req.params);
     await getConversation(db, id);
     await getQuickReply(db, replyId);
-    const job = sendQuickReply(ctx, user.id, id, replyId).catch((err) =>
-      req.log.error({ err }, 'falha ao enviar resposta rápida'),
-    );
+    if (quickReplyProgress(id)) throw new AppError(409, 'busy', 'Já tem uma resposta rápida sendo enviada nesta conversa. Espere terminar ou cancele.');
+    const edit = quickReplySendSchema.parse(req.body ?? {});
+    const job = sendQuickReply(ctx, user.id, id, replyId, edit).catch((err) => req.log.error({ err }, 'falha ao enviar resposta rápida'));
     // Nos testes (sem pausa), espera terminar para o resultado já estar no banco.
     if (ctx.config.whatsapp.stepDelayMs === 0) await job;
     return reply.status(202).send({ ok: true });
+  });
+  // "Enviando 2/3" e "Cancelar envio".
+  app.get('/api/whatsapp/conversations/:id/quick-replies-progress', async (req) => {
+    requireScreen(req, 'whatsapp');
+    return { progress: quickReplyProgress(z.object({ id: z.uuid() }).parse(req.params).id) };
+  });
+  app.post('/api/whatsapp/conversations/:id/quick-replies-cancel', async (req) => {
+    requireScreen(req, 'whatsapp');
+    return { cancelled: cancelQuickReply(z.object({ id: z.uuid() }).parse(req.params).id) };
   });
 }

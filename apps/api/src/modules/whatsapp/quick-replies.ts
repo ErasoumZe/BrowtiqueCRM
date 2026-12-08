@@ -7,6 +7,8 @@ import {
   type QuickReply,
   type QuickReplyCategory,
   type QuickReplyInput,
+  type QuickReplyProgress,
+  type QuickReplySendInput,
   type QuickReplyStep,
   type QuickReplyStepInput,
 } from '@browtique/shared';
@@ -207,24 +209,68 @@ export async function countUse(db: Db, replyId: string) {
  * Envia todas as partes em sequência, com "digitando…" entre elas.
  * Roda em segundo plano: cada parte aparece na conversa conforme é enviada.
  */
-export async function sendQuickReply(ctx: Ctx, userId: string | null, conversationId: string, replyId: string): Promise<void> {
+/** Roteiros sendo enviados agora, por conversa (para mostrar "2/3" e poder cancelar). */
+const running = new Map<string, QuickReplyProgress & { cancelled: boolean }>();
+export const quickReplyProgress = (conversationId: string): QuickReplyProgress | null => {
+  const r = running.get(conversationId);
+  return r ? { title: r.title, done: r.done, total: r.total } : null;
+};
+export const cancelQuickReply = (conversationId: string) => {
+  const r = running.get(conversationId);
+  if (r) r.cancelled = true;
+  return Boolean(r);
+};
+
+export async function sendQuickReply(
+  ctx: Ctx,
+  userId: string | null,
+  conversationId: string,
+  replyId: string,
+  edit: QuickReplySendInput = { skip: [], texts: {} },
+): Promise<void> {
   const { db, whatsapp, config } = ctx;
   const reply = await getQuickReply(db, replyId);
   const { conversation, vars } = await templateVars(db, userId, conversationId);
   await countUse(db, replyId);
   const media = await mediaRows(db, reply.steps.flatMap((s) => (s.kind === 'midia' ? [s.mediaId] : [])));
+  // "Editar e enviar": partes tiradas não vão; textos trocados substituem os do roteiro.
+  const steps = reply.steps.flatMap((s, i) => (edit.skip.includes(i) ? [] : [s.kind === 'texto' && edit.texts[String(i)] ? { ...s, text: edit.texts[String(i)]! } : s]));
+  const job = { title: reply.title, done: 0, total: steps.length, cancelled: false };
+  running.set(conversationId, job);
 
-  for (const [i, step] of reply.steps.entries()) {
-    const m = step.kind === 'midia' ? media.get(step.mediaId) : undefined;
-    if (i > 0 && config.whatsapp.stepDelayMs > 0) {
-      // Antes de um áudio aparece "gravando áudio…"; antes do resto, "digitando…".
-      await whatsapp.setTyping?.(conversation.phone, true, m?.mime.startsWith('audio/') ? 'audio' : 'texto');
-      await sleep(config.whatsapp.stepDelayMs);
+  try {
+    for (const [i, step] of steps.entries()) {
+      if (job.cancelled) break;
+      const m = step.kind === 'midia' ? media.get(step.mediaId) : undefined;
+      if (i > 0 && config.whatsapp.stepDelayMs > 0) {
+        // Antes de um áudio aparece "gravando áudio…"; antes do resto, "digitando…", pelo tempo escolhido na parte.
+        await whatsapp.setTyping?.(conversation.phone, true, m?.mime.startsWith('audio/') ? 'audio' : 'texto');
+        await sleep((step.typingSeconds ?? 2) * 1000);
+        if (job.cancelled) break;
+      }
+      await sendStep(ctx, userId, conversationId, conversation, step, m, vars);
+      job.done++;
     }
+  } finally {
+    running.delete(conversationId);
+    await whatsapp.setTyping?.(conversation.phone, false);
+  }
+}
+
+async function sendStep(
+  ctx: Ctx,
+  userId: string | null,
+  conversationId: string,
+  conversation: Awaited<ReturnType<typeof templateVars>>['conversation'],
+  step: QuickReplyStep,
+  m: MediaRow | undefined,
+  vars: Awaited<ReturnType<typeof templateVars>>['vars'],
+) {
+  {
     if (step.kind === 'texto') {
       await sendMessage(ctx, userId, conversationId, renderTemplate(step.text, vars));
     } else if (step.kind === 'midia') {
-      if (!m) continue;
+      if (!m) return;
       const mode = step.mode ?? 'normal';
       await sendStoredMedia(ctx, userId, conversation, {
         key: m.storage_key,
@@ -242,5 +288,4 @@ export async function sendQuickReply(ctx: Ctx, userId: string | null, conversati
       await createCharge(ctx, userId, conversationId, { amountCents: step.amountCents, description: step.description });
     }
   }
-  await whatsapp.setTyping?.(conversation.phone, false);
 }

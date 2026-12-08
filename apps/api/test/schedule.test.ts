@@ -1,3 +1,4 @@
+import { addDays } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/db';
@@ -251,5 +252,35 @@ describe('permissões', () => {
     const res = await call(app, 'GET', '/api/appointments?from=2026-01-01&to=2026-12-31', julya);
     expect(res.statusCode).toBe(400);
     expect(res.json().message).toBe('Período máximo de 42 dias.');
+  });
+});
+
+describe('bloqueio que se repete e observação', () => {
+  it('"Limpeza do Studio" para todas, todo dia em que o studio abre; apagar a série a partir de um dia', async () => {
+    const res = await call(app, 'POST', '/api/blocks', julya, {
+      allProfessionals: true,
+      date: TUESDAY,
+      start: '09:00',
+      end: '10:00',
+      reason: 'Limpeza do Studio',
+      repeatUntil: addDays(TUESDAY, 7),
+    });
+    expect(res.statusCode).toBe(201);
+    const first = res.json();
+    expect(first.seriesId).toBeTruthy();
+    const blocks = (await call(app, 'GET', `/api/blocks?from=${TUESDAY}&to=${addDays(TUESDAY, 7)}`, julya)).json();
+    // Só nos dias em que o studio abre (WEDNESDAY fica fechado no teste) e para cada profissional ativa.
+    expect(blocks.every((b: { date: string }) => b.date !== WEDNESDAY)).toBe(true);
+    expect(first.count).toBe(blocks.length);
+    expect((await book('09:30')).statusCode).toBe(409); // bloqueado
+
+    const removed = (await call(app, 'DELETE', `/api/blocks/${first.id}?serie=1`, julya)).json();
+    expect(removed.removed).toBe(blocks.length);
+  });
+
+  it('observação do horário', async () => {
+    const appt = (await book('14:00')).json();
+    const res = await call(app, 'PATCH', `/api/appointments/${appt.id}`, julya, { notes: 'Alergia a henna' });
+    expect(res.json().notes).toBe('Alergia a henna');
   });
 });

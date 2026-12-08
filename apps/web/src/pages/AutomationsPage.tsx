@@ -527,6 +527,24 @@ export function AutomationsPage() {
       </Card>
 
       <Card
+        icon={<CalendarCheck className="size-5" />}
+        title="Mensagens prontas da agenda"
+        subtitle="Aparecem no botão “Mensagem pronta” de cada horário, junto com as de cima (confirmação, lembrete, retorno, aniversário e horários do dia)."
+      >
+        <TemplateField
+          label="Cliente que sumiu (inativa)"
+          value={s.messages.inactive}
+          onChange={(inactive) => set({ messages: { ...s.messages, inactive } })}
+          variables={['#primeiroNome', '#nome', '#atendente']}
+          rows={7}
+        />
+        <p className="-mt-2 mb-4 text-xs text-tinta/45">Também dá para usar #ultimaVisita (dia da última visita) e #ultimoServico.</p>
+        <Button variant="ghost" onClick={() => void save(s, 'mensagens prontas')}>
+          Salvar mensagens prontas
+        </Button>
+      </Card>
+
+      <Card
         icon={<HeartHandshake className="size-5" />}
         title="Pós-atendimento"
         subtitle="Cuidados no dia seguinte, pedido de avaliação, lembrete para refazer…"

@@ -49,8 +49,9 @@ export function registerScheduleRoutes(app: FastifyInstance, { db }: Ctx): void 
 
   app.delete('/api/blocks/:id', async (req) => {
     const user = requireScreen(req, 'agenda');
-    await removeBlock(db, user.id, idParams.parse(req.params).id);
-    return { ok: true };
+    const serie = ['1', 'true'].includes(z.object({ serie: z.string().optional() }).parse(req.query).serie ?? '');
+    const removed = await removeBlock(db, user.id, idParams.parse(req.params).id, serie);
+    return { ok: true, removed };
   });
 
   app.get('/api/clients/:id/appointments', async (req) => {

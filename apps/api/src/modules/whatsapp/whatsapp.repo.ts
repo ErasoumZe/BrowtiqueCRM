@@ -16,12 +16,15 @@ interface ConversationRow {
   pinned_at: Date | null;
   attention: string | null;
   attention_at: Date | null;
+  tags: { id: string; name: string; color: string }[] | null;
 }
 
 const CONVERSATION_SELECT = `
   SELECT cv.id, cv.phone, cv.contact_name, c.id AS client_id, c.name AS client_name,
          cv.last_message_at, cv.last_message_preview, cv.unread_count,
-         u.id AS assigned_id, u.name AS assigned_name, cv.status, cv.pinned_at, cv.attention, cv.attention_at
+         u.id AS assigned_id, u.name AS assigned_name, cv.status, cv.pinned_at, cv.attention, cv.attention_at,
+         (SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'color', t.color) ORDER BY t.name)
+            FROM conversation_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.conversation_id = cv.id) AS tags
     FROM conversations cv
     LEFT JOIN clients c ON c.phone = cv.phone AND c.anonymized_at IS NULL
     LEFT JOIN users u ON u.id = cv.assigned_user_id`;
@@ -38,6 +41,7 @@ const toConversation = (r: ConversationRow): Conversation => ({
   status: r.status,
   pinned: r.pinned_at !== null,
   attention: r.attention ? { text: r.attention, at: new Date(r.attention_at ?? Date.now()).toISOString() } : null,
+  tags: (r.tags ?? []) as Conversation['tags'],
 });
 
 export async function upsertConversation(db: Db, phone: string, contactName: string | null): Promise<string> {
@@ -60,7 +64,7 @@ export type ConversationFilter = (typeof CONVERSATION_FILTERS)[number];
 
 export async function listConversations(
   db: Db,
-  opts: { q: string; filter: ConversationFilter; userId: string },
+  opts: { q: string; filter: ConversationFilter; userId: string; stageId?: string | null; tagId?: string | null },
 ): Promise<Conversation[]> {
   const where: string[] = [];
   const params: unknown[] = [];
@@ -73,6 +77,15 @@ export async function listConversations(
   if (opts.filter === 'minhas') {
     params.push(opts.userId);
     where.push(`cv.assigned_user_id = $${params.length}`);
+  }
+  // Abas do funil (pastas) e etiquetas.
+  if (opts.stageId) {
+    params.push(opts.stageId);
+    where.push(`EXISTS (SELECT 1 FROM deals d WHERE d.phone = cv.phone AND d.stage_id = $${params.length})`);
+  }
+  if (opts.tagId) {
+    params.push(opts.tagId);
+    where.push(`EXISTS (SELECT 1 FROM conversation_tags ct WHERE ct.conversation_id = cv.id AND ct.tag_id = $${params.length})`);
   }
   const q = opts.q.trim();
   if (q) {

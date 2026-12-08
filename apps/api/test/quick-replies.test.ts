@@ -273,3 +273,28 @@ describe('mídia nas conversas', () => {
     expect((await call(app, 'GET', msg.media.url, semWhats)).statusCode).toBe(403);
   });
 });
+
+describe('editar e enviar um roteiro', () => {
+  it('tira partes e troca o texto de outras antes de mandar', async () => {
+    const id = await conversation();
+    const qr = (
+      await call(app, 'POST', '/api/whatsapp/quick-replies', julya, {
+        title: 'Design · Informações',
+        shortcut: 'design-info',
+        steps: [
+          { kind: 'texto', text: 'Nosso Design é feito com o Método Browtique®.' },
+          { kind: 'texto', text: 'No primeiro atendimento, o buço é de presente!' },
+          { kind: 'texto', text: 'Estamos no Calçadão da Rua Halfeld.' },
+        ],
+      })
+    ).json();
+    expect(qr.steps[0].typingSeconds).toBe(2);
+    const res = await call(app, 'POST', `/api/whatsapp/conversations/${id}/quick-replies/${qr.id}/send`, julya, {
+      skip: [1],
+      texts: { '2': 'Estamos no Calçadão da Rua Halfeld, 525 😊' },
+    });
+    expect(res.statusCode).toBe(202);
+    expect(sim.sent.map((s) => s.text)).toEqual(['Nosso Design é feito com o Método Browtique®.', 'Estamos no Calçadão da Rua Halfeld, 525 😊']);
+    expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/quick-replies-progress`, julya)).json()).toEqual({ progress: null });
+  });
+});

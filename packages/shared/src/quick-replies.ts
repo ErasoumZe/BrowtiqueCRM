@@ -59,23 +59,29 @@ export const MEDIA_SEND_MODE_LABELS: Record<MediaSendMode, string> = {
   figurinha: 'Figurinha',
 };
 
+/** Quantos segundos aparece "digitando…" (ou "gravando áudio…") antes desta parte. */
+const typingSeconds = z.number().int().min(0).max(30).default(2);
+
 const stepInput = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('texto'), text: z.string().trim().min(1, 'Escreva o texto da mensagem.').max(4000) }),
+  z.object({ kind: z.literal('texto'), text: z.string().trim().min(1, 'Escreva o texto da mensagem.').max(4000), typingSeconds }),
   z.object({
     kind: z.literal('midia'),
     mediaId: z.uuid('Arquivo inválido.'),
     caption: z.string().trim().max(1000).default(''),
     mode: z.enum(MEDIA_SEND_MODES).default('normal'),
+    typingSeconds,
   }),
   z.object({
     kind: z.literal('contato'),
     name: z.string().trim().min(2, 'Nome do contato.').max(80),
     phone: z.string().trim().min(8, 'Telefone do contato.').max(30),
+    typingSeconds,
   }),
   z.object({
     kind: z.literal('pix'),
     amountCents: z.number().int().min(100, 'Valor mínimo de R$ 1,00.').max(10_000_000),
     description: z.string().trim().min(2, 'Descreva a cobrança.').max(80),
+    typingSeconds,
   }),
 ]);
 export type QuickReplyStepInput = z.infer<typeof stepInput>;
@@ -97,10 +103,10 @@ export interface MediaFile {
 }
 
 export type QuickReplyStep =
-  | { kind: 'texto'; text: string }
-  | { kind: 'midia'; mediaId: string; caption: string; mode: MediaSendMode; media: MediaFile | null }
-  | { kind: 'contato'; name: string; phone: string }
-  | { kind: 'pix'; amountCents: number; description: string };
+  | { kind: 'texto'; text: string; typingSeconds?: number }
+  | { kind: 'midia'; mediaId: string; caption: string; mode: MediaSendMode; media: MediaFile | null; typingSeconds?: number }
+  | { kind: 'contato'; name: string; phone: string; typingSeconds?: number }
+  | { kind: 'pix'; amountCents: number; description: string; typingSeconds?: number };
 
 export interface QuickReplyCategory {
   id: string;
@@ -150,4 +156,22 @@ export function matchQuickReplies<T extends Pick<QuickReply, 'shortcut' | 'title
   return scored
     .sort((a, b) => Number(b.starts) - Number(a.starts) || b.r.usageCount - a.r.usageCount || a.r.title.localeCompare(b.r.title))
     .map((x) => x.r);
+}
+
+/** "Editar e enviar" um roteiro: tirar partes e trocar o texto de algumas antes de mandar. */
+export const quickReplySendSchema = z
+  .object({
+    /** Índices das partes que NÃO vão (0 = primeira). */
+    skip: z.array(z.number().int().min(0).max(9)).max(10).default([]),
+    /** Texto novo de partes de texto (índice → texto). */
+    texts: z.record(z.string(), z.string().trim().min(1).max(4000)).default({}),
+  })
+  .prefault({});
+export type QuickReplySendInput = z.infer<typeof quickReplySendSchema>;
+
+/** Envio de roteiro em andamento numa conversa. */
+export interface QuickReplyProgress {
+  title: string;
+  done: number;
+  total: number;
 }

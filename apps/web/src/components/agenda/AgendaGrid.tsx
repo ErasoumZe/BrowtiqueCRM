@@ -148,7 +148,7 @@ export function AgendaGrid({
                     className="absolute inset-x-1 flex items-start overflow-hidden rounded-lg bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,rgba(22,19,20,0.08)_6px,rgba(22,19,20,0.08)_12px)] px-2 py-1 text-left text-xs text-tinta/70 ring-1 ring-tinta/15"
                     style={{ top: top(toMinutes(b.start)), height: (toMinutes(b.end) - toMinutes(b.start)) * PX_PER_MIN }}
                   >
-                    Bloqueado{b.reason ? `: ${b.reason}` : ''}
+                    {b.seriesId ? "🔁 " : ""}{b.reason || "Bloqueado"}
                   </button>
                 ))}
 

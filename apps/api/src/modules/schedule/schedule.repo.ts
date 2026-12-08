@@ -12,6 +12,7 @@ interface AppointmentRow {
   starts_at: Date;
   ends_at: Date;
   status: AppointmentStatus;
+  notes: string;
   client_id: string;
   client_name: string;
   client_phone: string;
@@ -24,7 +25,7 @@ interface AppointmentRow {
 }
 
 const APPOINTMENT_SELECT = `
-  SELECT a.id, a.starts_at, a.ends_at, a.status,
+  SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes,
          c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
          p.id AS professional_id, p.name AS professional_name,
          s.id AS service_id, s.name AS service_name, s.price_cents,
@@ -46,6 +47,7 @@ function toAppointment(r: AppointmentRow): Appointment {
     start: start.time,
     end: utcToSp(r.ends_at).time,
     status: r.status,
+    notes: r.notes,
     priceCents: r.price_cents,
     paidCents: r.paid_cents,
   };
@@ -121,7 +123,7 @@ export async function insertAppointment(
 export async function updateAppointment(
   db: Db,
   id: string,
-  data: { professionalId?: string; serviceId?: string; period?: Period; status?: AppointmentStatus },
+  data: { professionalId?: string; serviceId?: string; period?: Period; status?: AppointmentStatus; notes?: string },
 ): Promise<void> {
   await db.query(
     `UPDATE appointments SET
@@ -130,6 +132,7 @@ export async function updateAppointment(
         starts_at = COALESCE($4::timestamptz, starts_at),
         ends_at = COALESCE($5::timestamptz, ends_at),
         status = COALESCE($6::text, status),
+        notes = COALESCE($7::text, notes),
         updated_at = now()
       WHERE id = $1`,
     [
@@ -139,6 +142,7 @@ export async function updateAppointment(
       data.period?.from ?? null,
       data.period?.to ?? null,
       data.status ?? null,
+      data.notes ?? null,
     ],
   );
 }
@@ -149,6 +153,7 @@ interface BlockRow {
   starts_at: Date;
   ends_at: Date;
   reason: string;
+  series_id: string | null;
 }
 
 const toBlock = (r: BlockRow): Block => {
@@ -160,12 +165,13 @@ const toBlock = (r: BlockRow): Block => {
     start: start.time,
     end: utcToSp(r.ends_at).time,
     reason: r.reason,
+    seriesId: r.series_id,
   };
 };
 
 export async function listBlocks(db: Db, period: Period): Promise<Block[]> {
   const { rows } = await db.query<BlockRow>(
-    `SELECT id, professional_id, starts_at, ends_at, reason FROM blocks
+    `SELECT id, professional_id, starts_at, ends_at, reason, series_id FROM blocks
       WHERE starts_at < $2::timestamptz AND ends_at > $1::timestamptz
       ORDER BY starts_at`,
     [period.from, period.to],
@@ -175,13 +181,13 @@ export async function listBlocks(db: Db, period: Period): Promise<Block[]> {
 
 export async function insertBlock(
   db: Db,
-  data: { professionalId: string; period: Period; reason: string; createdBy: string },
+  data: { professionalId: string; period: Period; reason: string; createdBy: string; seriesId?: string | null },
 ): Promise<Block> {
   const { rows } = await db.query<BlockRow>(
-    `INSERT INTO blocks (professional_id, starts_at, ends_at, reason, created_by)
-     VALUES ($1, $2::timestamptz, $3::timestamptz, $4, $5)
-     RETURNING id, professional_id, starts_at, ends_at, reason`,
-    [data.professionalId, data.period.from, data.period.to, data.reason, data.createdBy],
+    `INSERT INTO blocks (professional_id, starts_at, ends_at, reason, created_by, series_id)
+     VALUES ($1, $2::timestamptz, $3::timestamptz, $4, $5, $6)
+     RETURNING id, professional_id, starts_at, ends_at, reason, series_id`,
+    [data.professionalId, data.period.from, data.period.to, data.reason, data.createdBy, data.seriesId ?? null],
   );
   return toBlock(rows[0]!);
 }

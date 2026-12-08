@@ -10,6 +10,7 @@ import {
   cancelQueued,
   deleteRule,
   getSettings,
+  appointmentMessages,
   handleInbound,
   listAftercare,
   listFollowUps,
@@ -26,6 +27,12 @@ const idParams = z.object({ id: z.uuid('Item inválido.') });
 
 export function registerAutomationRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db, config, events } = ctx;
+
+  // Mensagens prontas do horário (botão WhatsApp na agenda).
+  app.get('/api/appointments/:id/messages', async (req) => {
+    const me = requireScreen(req, 'agenda');
+    return appointmentMessages(db, idParams.parse(req.params).id, me.id);
+  });
 
   // Resposta "1"/"2" da confirmação chega pelo WhatsApp.
   onInboundText(ctx, handleInbound);

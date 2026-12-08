@@ -71,6 +71,20 @@ Valor: #valor
 
 Podemos confirmar?`;
 
+/** Aniversário (texto do studio, lido do vídeo da Julya de 08/12 — conferir). */
+export const BIRTHDAY_TEXT = `Oii #primeiroNome!! Tudo bem? Vimos que esse mês é o seu aniversário e estamos passando pra te desejar um feliz aniversário! 🎉✨ Que seu novo ciclo seja repleto de momentos felizes e muitas realizações.
+
+E para tornar essa data ainda mais especial, *preparamos um PRESENTE para você:* agendando o design de sobrancelhas, você ganha um *(Design de Sobrancelhas 100% gratuito)* para ser utilizado durante todo o mês do seu aniversário 💝
+
+Será um prazer te receber novamente! Vamos resgatar seu presente e agendar um horário? 😊`;
+
+/** Cliente que sumiu (texto do studio, lido do vídeo da Julya de 08/12 — conferir). */
+export const INACTIVE_TEXT = `Oii #primeiroNome, tudo bem? ❤️ Aqui é a #atendente da Browtique! Vendo a agenda, percebi que seu último agendamento foi dia #ultimaVisita.
+
+Gostaria de saber se teve algum motivo especial para a sua pausa? Ou se tem alguma sugestão ou feedback que possa nos ajudar a melhorar ainda mais?
+
+Da última vez que você veio, fez #ultimoServico, e queremos garantir que suas experiências futuras sejam sempre melhores. Podemos agendar seu retorno? 💖`;
+
 const longText = (fallback: string) => z.string().trim().min(5).max(2000).default(fallback);
 
 export const automationSettingsSchema = z
@@ -117,12 +131,14 @@ export const automationSettingsSchema = z
       .object({
         enabled: z.boolean().default(false),
         sendAt: hhmm.default('09:00'),
-        text: z
-          .string()
-          .trim()
-          .min(5)
-          .max(1000)
-          .default('Feliz aniversário, #primeiroNome! 🎂✨ Que seu dia seja lindo. Com carinho, equipe Browtique 💕'),
+        text: longText(BIRTHDAY_TEXT),
+      })
+      .prefault({}),
+
+    /** Mensagens prontas que a equipe manda pela agenda (botão WhatsApp do horário). */
+    messages: z
+      .object({
+        inactive: longText(INACTIVE_TEXT),
       })
       .prefault({}),
   })
@@ -296,4 +312,18 @@ export function appointmentVars(a: {
     hora: a.time,
     profissional: a.professional.split(' ')[0] ?? a.professional,
   };
+}
+
+/** Mensagem pronta de um horário (botão WhatsApp na agenda), já com os dados preenchidos. */
+export interface AppointmentMessage {
+  key: string;
+  title: string;
+  text: string;
+}
+
+/** Dados para abrir a conversa da cliente a partir da agenda. */
+export interface AppointmentMessages {
+  phone: string;
+  clientName: string;
+  messages: AppointmentMessage[];
 }

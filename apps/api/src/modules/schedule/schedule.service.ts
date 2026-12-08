@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { onAppointmentBooked } from '../funnel/funnel.service';
 import {
   addDays,
@@ -226,6 +227,7 @@ export async function changeAppointment(
         serviceId: patch.serviceId,
         period,
         status: patch.status,
+        notes: patch.notes,
       });
       await writeAudit(tx, {
         actorUserId: actorId,
@@ -238,21 +240,54 @@ export async function changeAppointment(
   );
 }
 
-export async function createBlock(db: Db, actorId: string, input: BlockInput): Promise<Block> {
-  if (!(await findProfessional(db, input.professionalId))) throw notFound('Profissional');
-  const block = await insertBlock(db, {
-    professionalId: input.professionalId,
-    period: periodOf(input.date, toMinutes(input.start), toMinutes(input.end)),
-    reason: input.reason,
-    createdBy: actorId,
-  });
-  await writeAudit(db, { actorUserId: actorId, action: 'block.created', target: block.id });
-  return block;
+/**
+ * Cria o bloqueio. Com "todas as profissionais" e/ou "repetir até", cria um por profissional e por dia
+ * (só nos dias em que o studio abre), todos na mesma série. Devolve o primeiro e quantos foram criados.
+ */
+export async function createBlock(db: Db, actorId: string, input: BlockInput): Promise<Block & { count: number }> {
+  const professionals = input.allProfessionals
+    ? (await listProfessionals(db)).filter((p) => p.active).map((p) => p.id)
+    : [input.professionalId!];
+  if (!input.allProfessionals && !(await findProfessional(db, input.professionalId!))) throw notFound('Profissional');
+  const until = input.repeatUntil ?? input.date;
+  if (addDays(input.date, 366) < until) throw new AppError(400, 'validation', 'Repita por no máximo um ano.');
+  const hours = await getHours(db);
+  const repeating = Boolean(input.repeatUntil) || professionals.length > 1;
+  const seriesId = repeating ? randomUUID() : null;
+  const created: Block[] = [];
+  for (let date = input.date; date <= until; date = addDays(date, 1)) {
+    if (input.repeatUntil && !hours.studio.some((h) => h.weekday === weekdayOf(date))) continue;
+    for (const professionalId of professionals) {
+      created.push(
+        await insertBlock(db, {
+          professionalId,
+          period: periodOf(date, toMinutes(input.start), toMinutes(input.end)),
+          reason: input.reason,
+          createdBy: actorId,
+          seriesId,
+        }),
+      );
+    }
+  }
+  if (!created.length) throw new AppError(400, 'validation', 'Nenhum dia com o studio aberto nesse período.');
+  await writeAudit(db, { actorUserId: actorId, action: 'block.created', target: created[0]!.id, details: { count: created.length, seriesId } });
+  return { ...created[0]!, count: created.length };
 }
 
-export async function removeBlock(db: Db, actorId: string, id: string): Promise<void> {
+/** Exclui o bloqueio; com `serie`, também os próximos da mesma série (a partir deste dia). */
+export async function removeBlock(db: Db, actorId: string, id: string, serie = false): Promise<number> {
+  if (serie) {
+    const { rows } = await db.query<{ series_id: string | null; starts_at: Date }>('SELECT series_id, starts_at FROM blocks WHERE id = $1', [id]);
+    if (!rows[0]) throw notFound('Bloqueio');
+    if (rows[0].series_id) {
+      const { rows: gone } = await db.query('DELETE FROM blocks WHERE series_id = $1 AND starts_at >= $2 RETURNING id', [rows[0].series_id, rows[0].starts_at]);
+      await writeAudit(db, { actorUserId: actorId, action: 'block.series_deleted', target: id, details: { count: gone.length } });
+      return gone.length;
+    }
+  }
   if (!(await deleteBlock(db, id))) throw notFound('Bloqueio');
   await writeAudit(db, { actorUserId: actorId, action: 'block.deleted', target: id });
+  return 1;
 }
 
 export interface FreeSlot {

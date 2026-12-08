@@ -8,16 +8,17 @@ import {
   toMinutes,
   weekdayOf,
   type Appointment,
+  type AppointmentMessages,
   type AppointmentStatus,
 } from '@browtique/shared';
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api, errorMessage } from '../../api';
 import { brDateToIso } from '../../masks';
 import type { Catalog } from '../../catalog';
 import { Modal, Select } from '../Modal';
 import { Alert, Button, Field, Initials } from '../ui';
-import { Check, ChevronRight } from 'lucide-react';
+import { CalendarClock, Check, ChevronRight, MessageCircle, MessageSquareText } from 'lucide-react';
 import { useAuth } from '../../auth';
 import { centsToMoney, moneyToCents } from '../../masks';
 import { MethodPicker, MoneyField } from '../finance/EntryDialogs';
@@ -407,6 +408,10 @@ export function EditAppointmentDialog({
         ))}
       </div>
 
+      <NotesField appointment={appointment} />
+
+      {me?.screens.includes('whatsapp') && <WhatsAppActions appointmentId={appointment.id} />}
+
       {canReceive && appointment.status !== 'cancelado' && (
         <PaymentSection appointment={appointment} onSaved={onSaved} />
       )}
@@ -419,5 +424,136 @@ export function EditAppointmentDialog({
         </Button>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * WhatsApp direto do horário (como o botão WHATS que o studio usava), sem sair do sistema:
+ * abrir a conversa, mandar uma mensagem pronta já preenchida ou o lembrete com todos os horários do dia.
+ * A mensagem entra no campo da conversa para revisar antes de enviar.
+ */
+function WhatsAppActions({ appointmentId }: { appointmentId: string }) {
+  const navigate = useNavigate();
+  const [data, setData] = useState<AppointmentMessages | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [q, setQ] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    if (data) return data;
+    const d = await api<AppointmentMessages>(`/appointments/${appointmentId}/messages`);
+    setData(d);
+    return d;
+  }
+  async function open(draft?: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const d = await load();
+      const conv = await api<{ id: string }>('/whatsapp/conversations', { method: 'POST', body: { phone: d.phone } });
+      navigate(`/whatsapp/${conv.id}`, { state: draft ? { draft } : null });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function pick() {
+    setError(null);
+    try {
+      await load();
+      setPicking(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  const list = (data?.messages ?? []).filter((m) => !q.trim() || `${m.title} ${m.text}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <div className="mb-6">
+      {error && <Alert>{error}</Alert>}
+      <p className="mb-2 text-sm font-medium text-tinta/80">WhatsApp</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" disabled={busy} onClick={() => void open()}>
+          <MessageCircle className="size-4" /> Abrir conversa
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void pick()}>
+          <MessageSquareText className="size-4" /> Mensagem pronta
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => void load().then((d) => open(d.messages.find((m) => m.key === 'dia')?.text))}
+        >
+          <CalendarClock className="size-4" /> Lembrete do dia
+        </Button>
+      </div>
+      {picking && data && (
+        <Modal title={`Mensagem pronta para ${data.clientName.split(' ')[0]}`} onClose={() => setPicking(false)}>
+          <input
+            aria-label="Buscar mensagem"
+            placeholder="Buscar por nome…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="mb-3 h-11 w-full rounded-xl bg-tinta/[0.05] px-3.5 text-[15px] outline-none focus:bg-white focus:ring-4 focus:ring-rosa/15"
+          />
+          <ul className="space-y-2">
+            {list.map((m) => (
+              <li key={m.key}>
+                <button
+                  type="button"
+                  onClick={() => void open(m.text)}
+                  className="w-full rounded-2xl bg-fundo p-3 text-left transition hover:bg-rosa-claro/25"
+                >
+                  <span className="block text-sm font-semibold">{m.title}</span>
+                  <span className="mt-1 line-clamp-3 block text-[13px] whitespace-pre-line text-tinta/60">{m.text}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-tinta/45">A mensagem abre no campo da conversa para você revisar e enviar. Os textos se editam em Automações.</p>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/** Observação do horário (salva sozinha ao sair do campo). */
+function NotesField({ appointment }: { appointment: Appointment }) {
+  const [notes, setNotes] = useState(appointment.notes ?? '');
+  const [state, setState] = useState<'' | 'salvando' | 'salvo' | 'erro'>('');
+  async function save() {
+    if (notes === (appointment.notes ?? '')) return;
+    setState('salvando');
+    try {
+      await api(`/appointments/${appointment.id}`, { method: 'PATCH', body: { notes } });
+      appointment.notes = notes;
+      setState('salvo');
+    } catch {
+      setState('erro');
+    }
+  }
+  return (
+    <div className="mb-6">
+      <label htmlFor={`obs-${appointment.id}`} className="mb-1.5 flex items-center justify-between text-sm font-medium text-tinta/80">
+        Observação
+        <span className="text-xs font-normal text-tinta/45">
+          {state === 'salvando' ? 'Salvando…' : state === 'salvo' ? 'Salvo ✓' : state === 'erro' ? 'Não salvou, tente de novo' : ''}
+        </span>
+      </label>
+      <textarea
+        id={`obs-${appointment.id}`}
+        rows={2}
+        value={notes}
+        placeholder="Ex.: alergia a henna, vem com a filha, pagou sinal…"
+        onChange={(e) => {
+          setNotes(e.target.value);
+          setState('');
+        }}
+        onBlur={() => void save()}
+        className="w-full resize-y rounded-xl border border-linha bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-rosa focus:ring-4 focus:ring-rosa/15"
+      />
+    </div>
   );
 }

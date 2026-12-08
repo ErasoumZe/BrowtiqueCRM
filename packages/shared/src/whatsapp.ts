@@ -64,6 +64,8 @@ export interface Conversation {
   pinned: boolean;
   /** Aviso para a equipe (ex.: "pediu para remarcar"); some quando alguém responde. */
   attention: { text: string; at: string } | null;
+  /** Etiquetas de interesse. */
+  tags: Tag[];
 }
 
 export interface ChatMessage {
@@ -179,3 +181,17 @@ export function previewLabel(preview: string): string {
   }
   return preview;
 }
+
+/** Etiqueta de interesse da conversa. */
+export const TAG_COLORS = ['bordo', 'rosa', 'dourado', 'verde', 'azul', 'cinza'] as const;
+export type TagColor = (typeof TAG_COLORS)[number];
+export interface Tag {
+  id: string;
+  name: string;
+  color: TagColor;
+}
+export const tagSchema = z.object({
+  name: z.string().trim().min(2, 'Nome da etiqueta.').max(30).transform((s) => s.toUpperCase()),
+  color: z.enum(TAG_COLORS).default('rosa'),
+});
+export const conversationTagsSchema = z.object({ tagIds: z.array(z.uuid()).max(20) });
