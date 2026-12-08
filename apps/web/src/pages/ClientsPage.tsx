@@ -5,7 +5,7 @@ import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { ClientForm } from '../components/ClientForm';
 import { Alert, Button, Empty, ListRow, PageTitle, SearchField } from '../components/ui';
-import { Plus, Upload, Users } from 'lucide-react';
+import { Download, Plus, Upload, Users } from 'lucide-react';
 
 export function ClientsPage() {
   const { me } = useAuth();
@@ -53,6 +53,16 @@ export function ClientsPage() {
                 <Upload className="size-4" strokeWidth={2} />
                 Importar planilha
               </Link>
+            )}
+            {me?.role === 'admin' && (
+              <a
+                href="/api/export/clients.csv"
+                download
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4.5 text-sm font-medium transition hover:bg-tinta/[0.1]"
+              >
+                <Download className="size-4" strokeWidth={2} />
+                Exportar planilha
+              </a>
             )}
             {!creating && (
               <Button onClick={() => setCreating(true)}>

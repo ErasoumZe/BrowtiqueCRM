@@ -63,7 +63,7 @@ describe('clientInputSchema', () => {
   it('normaliza telefone e CPF', () => {
     expect(
       clientInputSchema.parse({ name: ' Ana ', phone: '(32) 99118-1088', birthDate, cpf: '529.982.247-25' }),
-    ).toEqual({ name: 'Ana', phone: '+5532991181088', birthDate, cpf: '52998224725' });
+    ).toEqual({ name: 'Ana', phone: '+5532991181088', birthDate, cpf: '52998224725', email: null, city: null, leadSource: null });
   });
   it('CPF vazio vira null', () => {
     expect(clientInputSchema.parse({ name: 'Ana', phone: '32991181088', birthDate, cpf: '' }).cpf).toBeNull();
@@ -93,5 +93,12 @@ describe('importRowsSchema', () => {
   it('limita a 5.000 linhas', () => {
     const rows = Array.from({ length: 5001 }, (_, i) => ({ line: i + 2, name: 'A', phone: '1' }));
     expect(importRowsSchema.safeParse({ rows }).success).toBe(false);
+  });
+});
+
+describe('perfil opcional da cliente', () => {
+  it('ao editar, campo que não veio continua de fora (não apaga o que já existe)', () => {
+    expect(clientPatchSchema.parse({ name: 'Ana Souza' })).toEqual({ name: 'Ana Souza' });
+    expect(clientPatchSchema.parse({ email: '' })).toEqual({ email: null });
   });
 });

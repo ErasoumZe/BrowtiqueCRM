@@ -137,7 +137,7 @@ export async function bookAppointment(
     db.transaction(async (tx) => {
       const clientId = input.clientId
         ? (await getClient(tx, input.clientId)).id
-        : (await createClient(tx, actorId, { ...input.newClient!, cpf: null })).id;
+        : (await createClient(tx, actorId, { ...input.newClient!, cpf: null, email: null, city: null, leadSource: null })).id;
       const service = await findService(tx, input.serviceId);
       const start = toMinutes(input.time);
       const end = input.endTime ? toMinutes(input.endTime) : start + (service?.durationMin ?? 0);

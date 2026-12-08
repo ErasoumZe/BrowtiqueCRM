@@ -46,6 +46,14 @@ export function registerDeskRoutes(app: FastifyInstance, ctx: Ctx): void {
     const me = requireScreen(req, 'whatsapp');
     return transfer(ctx, me, idParams.parse(req.params).id, transferSchema.parse(req.body));
   });
+  /** Marcar como não lida: volta a aparecer com a bolinha, para lembrar de responder. */
+  app.post('/api/whatsapp/conversations/:id/unread', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const { id } = idParams.parse(req.params);
+    await db.query('UPDATE conversations SET unread_count = GREATEST(unread_count, 1) WHERE id = $1', [id]);
+    ctx.events.emit({ type: 'conversation', conversationId: id });
+    return { ok: true };
+  });
   app.post('/api/whatsapp/conversations/:id/close', async (req) => {
     requireScreen(req, 'whatsapp');
     return closeConversation(ctx, idParams.parse(req.params).id);

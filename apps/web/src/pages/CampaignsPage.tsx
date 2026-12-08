@@ -12,7 +12,7 @@ import {
   type QuickReply,
   type Service,
 } from '@browtique/shared';
-import { Megaphone, Pause, Play, Plus, Send, Trash2, Users, X } from 'lucide-react';
+import { Download, Megaphone, Pause, Play, Plus, Send, Trash2, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '../api';
 import { Modal, Select } from '../components/Modal';
@@ -278,6 +278,13 @@ function CampaignDetail({ campaign, onClose, onChanged }: { campaign: Campaign; 
                 <Play className="size-4" /> Retomar
               </Button>
             )}
+            <a
+              href={`/api/export/campaigns/${c.id}.csv`}
+              download
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4 text-sm font-medium transition hover:bg-tinta/[0.1]"
+            >
+              <Download className="size-4" /> Relatório
+            </a>
             {(c.status === 'enviando' || c.status === 'pausada') && (
               <Button variant="quiet" onClick={() => window.confirm('Cancelar a campanha? Quem ainda não recebeu não vai receber.') && void run('cancelar')}>
                 <X className="size-4" /> Cancelar

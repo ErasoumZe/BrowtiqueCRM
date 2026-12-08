@@ -1,7 +1,8 @@
-import { formatPhone, type Client } from '@browtique/shared';
+import { formatPhone, LEAD_SOURCES, type Client } from '@browtique/shared';
 import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import { brDateToIso, isoToBrDate, maskBrDate, maskCpf, maskPhone } from '../masks';
+import { Select } from './Modal';
 import { Alert, Button, Field } from './ui';
 
 export interface ClientFormValues {
@@ -9,6 +10,9 @@ export interface ClientFormValues {
   phone: string;
   birthDate: string;
   cpf: string;
+  email: string;
+  city: string;
+  leadSource: string;
 }
 
 export const formatCpf = (cpf: string | null) =>
@@ -41,6 +45,9 @@ export function ClientForm({
   const [phone, setPhone] = useState(initial ? formatPhone(initial.phone) : '');
   const [birthDate, setBirthDate] = useState(isoToBrDate(initial?.birthDate ?? null));
   const [cpf, setCpf] = useState(formatCpf(initial?.cpf ?? null));
+  const [email, setEmail] = useState(initial?.email ?? '');
+  const [city, setCity] = useState(initial?.city ?? '');
+  const [leadSource, setLeadSource] = useState(initial?.leadSource ?? '');
   const [similar, setSimilar] = useState<Client[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,7 +67,7 @@ export function ClientForm({
     setBusy(true);
     setError(null);
     try {
-      await onSubmit({ name, phone, birthDate: brDateToIso(birthDate), cpf });
+      await onSubmit({ name, phone, birthDate: brDateToIso(birthDate), cpf, email, city, leadSource });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -106,6 +113,16 @@ export function ClientForm({
           value={cpf}
           onChange={(e) => setCpf(maskCpf(e.target.value))}
         />
+        <Field label="E-mail (opcional)" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Field label="Cidade (opcional)" autoComplete="off" value={city} onChange={(e) => setCity(e.target.value)} />
+        <Select label="Como conheceu o studio (opcional)" value={leadSource} onChange={(e) => setLeadSource(e.target.value)}>
+          <option value="">Não informado</option>
+          {[...LEAD_SOURCES, ...(leadSource && !(LEAD_SOURCES as readonly string[]).includes(leadSource) ? [leadSource] : [])].map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </Select>
       </div>
       {similar.length > 0 && (
         <div role="status" className="mb-4 rounded-lg bg-rosa/15 px-3 py-2 text-sm text-tinta">

@@ -156,7 +156,7 @@ export interface WhatsAppStatus {
 
 /** Evento de tempo real para as telas abertas. */
 export type WhatsAppEvent =
-  | { type: 'message' | 'conversation'; conversationId: string }
+  | { type: 'message' | 'conversation'; conversationId: string; /** Mensagem nova da cliente (para o aviso de mensagem). */ incoming?: { name: string; preview: string } }
   | { type: 'presence'; conversationId: string; typing: boolean }
   | { type: 'connection' };
 

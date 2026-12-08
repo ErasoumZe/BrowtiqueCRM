@@ -15,7 +15,7 @@ import {
   type StageColor,
   type StageKind,
 } from '@browtique/shared';
-import { ArrowLeft, ArrowRight, BarChart3, Columns3, MoreHorizontal, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, Columns3, Download, MoreHorizontal, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import { DealDialog } from '../components/funnel/DealDialog';
@@ -549,6 +549,15 @@ export function FunnelPage() {
             <Button variant="ghost" onClick={() => setDialog('funis')}>
               <Settings2 className="size-4" /> Funis
             </Button>
+            {funnel && (
+              <a
+                href={`/api/export/funnels/${funnel.id}.csv`}
+                download
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4 text-sm font-medium transition hover:bg-tinta/[0.1]"
+              >
+                <Download className="size-4" /> Exportar
+              </a>
+            )}
             <Button disabled={!funnel} onClick={() => setDialog('novo')}>
               <Plus className="size-4" strokeWidth={2.4} /> Novo cartão
             </Button>

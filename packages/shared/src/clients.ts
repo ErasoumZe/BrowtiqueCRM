@@ -91,11 +91,31 @@ const birthDateField = z
   .min(1, 'Informe a data de nascimento.')
   .refine(isValidBirthDate, 'Data de nascimento inválida.');
 
+/** De onde a cliente conheceu o studio. */
+export const LEAD_SOURCES = ['Instagram', 'Indicação', 'Google', 'Passou na frente', 'Facebook', 'TikTok', 'WhatsApp', 'Outro'] as const;
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => v || null);
+
 export const clientInputSchema = z.object({
   name: nameField,
   phone: phoneField,
   birthDate: birthDateField,
   cpf: cpfField,
+  email: z
+    .string()
+    .trim()
+    .max(120)
+    .nullish()
+    .transform((v) => v || null)
+    .refine((v) => v === null || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'E-mail inválido.'),
+  city: optionalText(80),
+  leadSource: optionalText(40),
 });
 export type ClientInput = z.output<typeof clientInputSchema>;
 
@@ -128,6 +148,10 @@ export interface Client {
   /** YYYY-MM-DD. Pode faltar em clientes importadas do WaSeller. */
   birthDate: string | null;
   cpf: string | null;
+  email: string | null;
+  city: string | null;
+  /** De onde conheceu o studio (Instagram, indicação…). */
+  leadSource: string | null;
   anonymized: boolean;
   createdAt: string;
   updatedAt: string;

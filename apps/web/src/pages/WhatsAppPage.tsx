@@ -15,7 +15,10 @@ import {
   Search,
   Smartphone,
   X,
+  Bell,
+  BellOff,
 } from 'lucide-react';
+import { notifySupported, useNotifyPref } from '../components/whatsapp/notify';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
@@ -477,6 +480,7 @@ function Thread({
 export function WhatsAppPage() {
   const { id } = useParams();
   const { me } = useAuth();
+  const [notifyOn, setNotify] = useNotifyPref();
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [status, setStatus] = useState<WhatsAppStatus | null>(null);
   const [q, setQ] = useState('');
@@ -557,6 +561,17 @@ export function WhatsAppPage() {
           }
           actions={
             <>
+              {notifySupported() && (
+                <Button
+                  variant="ghost"
+                  aria-pressed={notifyOn}
+                  title={notifyOn ? 'Avisos de mensagem nova ligados neste aparelho' : 'Ligar som e aviso de mensagem nova neste aparelho'}
+                  onClick={() => void setNotify(!notifyOn)}
+                >
+                  {notifyOn ? <Bell className="size-4" strokeWidth={2} /> : <BellOff className="size-4" strokeWidth={2} />}
+                  {notifyOn ? 'Avisos ligados' : 'Ligar avisos'}
+                </Button>
+              )}
               {usesQr && isAdmin && (
                 <Button variant="ghost" onClick={() => setDialog('connection')}>
                   <Smartphone className="size-4" strokeWidth={2} />

@@ -1,5 +1,5 @@
 import { formatPhone, type ChatMessage, type Client, type Conversation } from '@browtique/shared';
-import { Archive, ArchiveRestore, ChevronRight, Pin, PinOff, Send, Sparkles, UserPlus, UserRound, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronRight, MailWarning, Pin, PinOff, Send, Sparkles, UserPlus, UserRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../../api';
@@ -155,6 +155,9 @@ export function ContactPanel({
           <button type="button" className={row} onClick={() => void act('pin', { pinned: !conversation.pinned })}>
             {conversation.pinned ? <PinOff className="size-5 text-tinta/60" strokeWidth={1.8} /> : <Pin className="size-5 text-tinta/60" strokeWidth={1.8} />}
             {conversation.pinned ? 'Desafixar conversa' : 'Fixar conversa no topo'}
+          </button>
+          <button type="button" className={row} onClick={() => void act('unread', {}).then(onClose)}>
+            <MailWarning className="size-5 text-tinta/60" strokeWidth={1.8} /> Marcar como não lida
           </button>
           <button type="button" className={row} onClick={() => setTransferring(true)}>
             <Send className="size-5 text-tinta/60" strokeWidth={1.8} /> Transferir para outra atendente

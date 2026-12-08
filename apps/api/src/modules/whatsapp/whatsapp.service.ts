@@ -119,7 +119,11 @@ export async function ingest(
       }
     }
     await touchConversation(db, conversationId, preview(e.type, e.text), !e.fromMe);
-    events.emit({ type: 'message', conversationId });
+    events.emit({
+      type: 'message',
+      conversationId,
+      ...(e.fromMe ? {} : { incoming: { name: e.contactName ?? e.phone, preview: preview(e.type, e.text) } }),
+    });
     // Texto da cliente: automações podem reagir (ex.: "1" confirma o horário).
     if (!e.fromMe && e.type === 'texto' && e.text) await runInboundHooks(ctx, { conversationId, phone: e.phone, text: e.text });
   }

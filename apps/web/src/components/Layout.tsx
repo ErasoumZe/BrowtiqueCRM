@@ -18,6 +18,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
+import { useIncomingNotifications } from './whatsapp/notify';
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
@@ -104,6 +105,7 @@ function TabLink({ item }: { item: MenuItem }) {
 
 export function Layout() {
   const { me, loading, refresh, logout } = useAuth();
+  useIncomingNotifications(Boolean(me?.screens.includes('whatsapp')));
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
 

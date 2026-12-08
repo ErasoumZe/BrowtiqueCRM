@@ -7,12 +7,15 @@ interface ClientRow {
   phone: string;
   birth_date: string | null;
   cpf: string | null;
+  email: string | null;
+  city: string | null;
+  lead_source: string | null;
   anonymized_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
 
-const COLUMNS = `id, name, phone, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, cpf,
+const COLUMNS = `id, name, phone, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, cpf, email, city, lead_source,
   anonymized_at, created_at, updated_at`;
 export const PAGE_SIZE = 50;
 
@@ -22,6 +25,9 @@ const toClient = (r: ClientRow): Client => ({
   phone: r.phone,
   birthDate: r.birth_date,
   cpf: r.cpf,
+  email: r.email,
+  city: r.city,
+  leadSource: r.lead_source,
   anonymized: r.anonymized_at !== null,
   createdAt: new Date(r.created_at).toISOString(),
   updatedAt: new Date(r.updated_at).toISOString(),
@@ -83,10 +89,10 @@ export async function findConflict(
 
 export async function insertClient(db: Db, input: ClientInput): Promise<Client> {
   const { rows } = await db.query<ClientRow>(
-    `INSERT INTO clients (name, search_name, phone, birth_date, cpf)
-     VALUES ($1, $2, $3, $4::date, $5)
+    `INSERT INTO clients (name, search_name, phone, birth_date, cpf, email, city, lead_source)
+     VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8)
      RETURNING ${COLUMNS}`,
-    [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf],
+    [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf, input.email ?? null, input.city ?? null, input.leadSource ?? null],
   );
   return toClient(rows[0]!);
 }
@@ -103,6 +109,9 @@ export async function updateClient(
         phone = COALESCE($4::text, phone),
         cpf = CASE WHEN $5::boolean THEN $6::text ELSE cpf END,
         birth_date = COALESCE($7::date, birth_date),
+        email = CASE WHEN $8::boolean THEN $9::text ELSE email END,
+        city = CASE WHEN $10::boolean THEN $11::text ELSE city END,
+        lead_source = CASE WHEN $12::boolean THEN $13::text ELSE lead_source END,
         updated_at = now()
       WHERE id = $1 RETURNING ${COLUMNS}`,
     [
@@ -113,6 +122,12 @@ export async function updateClient(
       patch.cpf !== undefined,
       patch.cpf ?? null,
       patch.birthDate ?? null,
+      patch.email !== undefined,
+      patch.email ?? null,
+      patch.city !== undefined,
+      patch.city ?? null,
+      patch.leadSource !== undefined,
+      patch.leadSource ?? null,
     ],
   );
   return toClient(rows[0]!);
@@ -125,6 +140,8 @@ export async function anonymizeClient(db: Db, id: string): Promise<Client> {
         search_name = 'cliente removida',
         phone = '+000' || replace(id::text, '-', ''),
         cpf = NULL,
+        email = NULL,
+        city = NULL,
         birth_date = NULL,
         anonymized_at = now(),
         updated_at = now()

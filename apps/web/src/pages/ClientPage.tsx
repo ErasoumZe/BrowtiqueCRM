@@ -159,6 +159,9 @@ export function ClientPage() {
             {formatBirthDate(client.birthDate) || <span className="text-rosa">Falta cadastrar</span>}
           </InfoRow>
           <InfoRow label="CPF">{formatCpf(client.cpf) || <span className="text-tinta/35">—</span>}</InfoRow>
+          <InfoRow label="E-mail">{client.email || <span className="text-tinta/35">—</span>}</InfoRow>
+          <InfoRow label="Cidade">{client.city || <span className="text-tinta/35">—</span>}</InfoRow>
+          <InfoRow label="Como conheceu">{client.leadSource || <span className="text-tinta/35">—</span>}</InfoRow>
         </div>
       )}
 
