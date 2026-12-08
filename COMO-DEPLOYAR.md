@@ -1,0 +1,57 @@
+# Deploy no Coolify (produção)
+
+Mesmo caminho do Pralis: **Docker → Coolify**, banco Postgres no próprio Coolify, domínio na **Cloudflare**
+e e-mail pelo **Resend**. Os arquivos já estão prontos:
+
+- `Dockerfile`: imagem do sistema (API em `/api` e telas no mesmo endereço). Aplica as migrações e sobe.
+- `docker-compose.coolify.yaml`: Postgres + sistema.
+- `.dockerignore`: não envia node_modules, .env, dados locais, documentos.
+
+## O que precisa existir antes
+
+| O quê | Quem | Custo |
+|---|---|---|
+| Servidor com Coolify (conta própria, e-mail de administrador do José) | José cria a conta no primeiro acesso | grátis (Oracle Always Free) |
+| Domínio (ex.: `browtique.com.br`) com DNS na Cloudflare | José registra | ≈ R$ 40/ano |
+| Conta no Resend com o domínio verificado | José cria | grátis (3.000 e-mails/mês) |
+
+## Passos no Coolify
+
+1. **Código no GitHub:** https://github.com/ErasoumZe/BrowtiqueCRM (branch `main`).
+2. No Coolify: **New Resource → Docker Compose**, repositório `BrowtiqueCRM`, branch `main`,
+   arquivo compose = `docker-compose.coolify.yaml`.
+3. **Variáveis de ambiente** (painel do Coolify):
+
+   | Variável | Observação |
+   |---|---|
+   | `DB_USER` `DB_PASSWORD` `DB_NAME` | credenciais do Postgres; senha forte (ex.: `openssl rand -hex 24`) |
+   | `APP_URL` | endereço público, ex.: `https://sistema.browtique.com.br` (vai nos links de convite e senha) |
+   | `WHATSAPP_PROVIDER` | `simulador` até decidir o número; `baileys` (QR Code) ou `meta` (API oficial) |
+   | `ANTHROPIC_API_KEY` | opcional: liga a IA |
+   | `META_*` e `WHATSAPP_WEBHOOK_SECRET` | só se usar a API oficial da Meta |
+   | `S3_*` | opcional: fotos num bucket (Cloudflare R2). Sem isso, ficam no volume `browtique_data` |
+
+4. **Domínio:** no serviço **`app`**, coloque o domínio (= `APP_URL`). O proxy do Coolify cuida do HTTPS.
+   O compose usa `expose`, sem porta fixa no servidor: não conflita com outros sistemas.
+5. **Deploy.** O Coolify compila a imagem e sobe o Postgres e o sistema.
+6. **Primeira administradora:** no terminal do serviço `app` no Coolify:
+   `npm run create-admin -- "Loren" <email-da-loren>`. O comando mostra o link para ela criar a senha.
+7. **Cloudflare:** aponte o domínio para o servidor (registro `A`), com o proxy laranja ligado.
+
+## Volumes (não apagar)
+
+- `browtique_pg`: o banco de dados.
+- `browtique_data`: a sessão do WhatsApp (para não pedir QR Code de novo) e as fotos.
+
+## Deploy automático
+
+Ligue no Coolify o **redeploy automático no push da branch `main`**: cada atualização no GitHub
+publica sozinha. As migrações do banco rodam ao subir.
+
+## Testar localmente como em produção
+
+```powershell
+docker compose -p browtique-teste -f docker-compose.coolify.yaml --env-file .env.producao-teste up -d --build
+```
+
+O compose não publica portas no computador (é feito para o Coolify). Para o dia a dia, use `npm run dev`.
