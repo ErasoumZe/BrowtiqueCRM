@@ -9,6 +9,7 @@ import {
   type ImportRows,
 } from '@browtique/shared';
 import type { Db } from '../../db/db';
+import { emitEvent } from '../integrations/integrations.service';
 import { AppError, notFound } from '../../http/errors';
 import type { Storage } from '../../storage/storage';
 import { writeAudit } from '../audit/audit.repo';
@@ -40,12 +41,14 @@ export async function getClient(db: Db, id: string): Promise<Client> {
 }
 
 export async function createClient(db: Db, actorId: string | null, input: ClientInput): Promise<Client> {
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     await assertUnique(tx, input, null);
     const client = await insertClient(tx, input);
     await writeAudit(tx, { actorUserId: actorId, action: 'client.created', target: client.id });
     return client;
   });
+  emitEvent(db, 'cliente_cadastrada', { id: created.id, name: created.name, phone: created.phone, leadSource: created.leadSource });
+  return created;
 }
 
 export async function editClient(

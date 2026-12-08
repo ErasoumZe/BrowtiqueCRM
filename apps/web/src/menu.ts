@@ -27,6 +27,7 @@ export function buildMenu(me: Me): MenuItem[] {
       { to: '/robo', label: 'Robô' },
       { to: '/campanhas', label: 'Campanhas' },
       { to: '/atendimento', label: 'Atendimento' },
+      { to: '/integracoes', label: 'Integrações' },
       { to: '/usuarias', label: 'Usuárias' },
       { to: '/permissoes', label: 'Permissões' },
     );

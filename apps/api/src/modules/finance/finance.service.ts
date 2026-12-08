@@ -13,6 +13,7 @@ import {
   type PayoutInput,
 } from '@browtique/shared';
 import type { Db } from '../../db/db';
+import { emitEvent } from '../integrations/integrations.service';
 import { AppError, notFound } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import { findProfessional } from '../catalog/catalog.repo';
@@ -69,6 +70,7 @@ export async function recordPayment(db: Db, actorId: string, input: PaymentInput
   if (clientId) {
     const { rows } = await db.query<{ phone: string; name: string }>('SELECT phone, name FROM clients WHERE id = $1', [clientId]);
     if (rows[0]) await onPaymentRecorded(db, actorId, rows[0].phone, rows[0].name);
+    if (rows[0]) emitEvent(db, 'pagamento_recebido', { id: payment.id, phone: rows[0].phone, name: rows[0].name, valueCents: payment.amountCents, method: payment.method });
   }
   return payment;
 }

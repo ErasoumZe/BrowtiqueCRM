@@ -15,6 +15,7 @@ import type { Ctx } from '../../context';
 import { detectImageType, type Storage } from '../../storage/storage';
 import { storeFile } from './media';
 import type { Db } from '../../db/db';
+import { emitEvent } from '../integrations/integrations.service';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import type { EventHub } from './events';
@@ -124,6 +125,7 @@ export async function ingest(
       conversationId,
       ...(e.fromMe ? {} : { incoming: { name: e.contactName ?? e.phone, preview: preview(e.type, e.text) } }),
     });
+    if (!e.fromMe) emitEvent(db, 'mensagem_recebida', { conversationId, phone: e.phone, name: e.contactName, type: e.type, text: e.text ?? '' });
     // Texto da cliente: automações podem reagir (ex.: "1" confirma o horário).
     if (!e.fromMe && e.type === 'texto' && e.text) await runInboundHooks(ctx, { conversationId, phone: e.phone, text: e.text });
   }

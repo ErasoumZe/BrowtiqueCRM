@@ -15,6 +15,7 @@ import {
   type StageKind,
 } from '@browtique/shared';
 import type { Db } from '../../db/db';
+import { emitEvent } from '../integrations/integrations.service';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 
@@ -293,6 +294,7 @@ export async function moveDeal(db: Db, actorId: string | null, dealId: string, s
   if (deal.stageId === stageId) return deal;
   await db.query('UPDATE deals SET stage_id = $2, stage_entered_at = now(), updated_at = now() WHERE id = $1', [dealId, stageId]);
   await log(db, dealId, deal.stageId, stageId, reason, actorId);
+  emitEvent(db, 'cartao_movido', { dealId, phone: deal.phone, name: deal.name, fromStageId: deal.stageId, toStageId: stageId, reason });
   return getDeal(db, dealId);
 }
 

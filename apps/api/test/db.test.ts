@@ -31,6 +31,7 @@ describe('migrate', () => {
       'aftercare_rules',
       'anamneses',
       'anamnesis_templates',
+      'api_keys',
       'appointments',
       'audit_log',
       'automation_queue',
@@ -69,6 +70,7 @@ describe('migrate', () => {
       'user_permissions',
       'user_tokens',
       'users',
+      'webhooks',
     ]);
   });
 

@@ -15,6 +15,7 @@ import {
   type BlockInput,
 } from '@browtique/shared';
 import type { Db } from '../../db/db';
+import { emitEvent } from '../integrations/integrations.service';
 import { AppError, notFound } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import { findProfessional, findService, getHours, listProfessionals } from '../catalog/catalog.repo';
@@ -134,6 +135,22 @@ export async function bookAppointment(
   actorId: string | null,
   input: AppointmentCreate,
 ): Promise<Appointment> {
+  const appointment = await bookInTransaction(db, actorId, input);
+  emitEvent(db, 'horario_marcado', {
+    id: appointment.id,
+    date: appointment.date,
+    start: appointment.start,
+    end: appointment.end,
+    client: appointment.client,
+    phone: appointment.client.phone,
+    service: appointment.service.name,
+    professional: appointment.professional.name,
+    valueCents: appointment.priceCents,
+  });
+  return appointment;
+}
+
+function bookInTransaction(db: Db, actorId: string | null, input: AppointmentCreate): Promise<Appointment> {
   return guardRace(() =>
     db.transaction(async (tx) => {
       const clientId = input.clientId
