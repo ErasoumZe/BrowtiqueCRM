@@ -19,7 +19,10 @@ Todo o mapa do WaSeller que dava para construir sem você está pronto (seção 
 | 2 | 🙋 **Decidir o número do studio** | Conexão direta (grátis, risco de bloqueio do número) × API oficial da Meta (verificação da empresa; 1.000 conversas de atendimento grátis/mês, depois ≈ R$ 0,035 cada). | Usar no número de verdade; botões de toque e gatilho por anúncio só existem na API oficial. |
 | 3 | 🙋 **Hospedagem e domínio** | Conta e pagamento (ex.: Railway/Hostinger + Supabase). | Usar fora do seu computador, no celular da equipe, e backup automático. |
 | 4 | 🙋 **Testes reais** | Precisam de pessoas e aparelhos reais: Pix lido por app de banco, voz no celular, confirmação 1/2, robô, SAIR, visualização única e vídeo redondo com uma cliente de teste. | Confiança para desligar o WaSeller. |
-| 5 | 🙋 **Pagamento por cartão (link)** | Saber qual maquininha/banco o studio usa (Mercado Pago, Stone, InfinitePay…). | Cliente pagar com cartão pelo chat. |
+| 5 | 🙋 **Maquininha e taxas reais** | Estão no aplicativo/contrato da maquininha do studio. A Loren cadastra em **Pagamentos › Nova maquininha** (taxa de débito, crédito à vista e cada parcela; por bandeira, se for diferente). | Caixa descontando a taxa certa, saldo líquido real e o simulador "quanto fica". Depois disso dá para pensar no link de cartão pelo chat. |
+| 5b | 🙋 **Valores reais dos serviços** | Só o Design tem valor (R$ 50 no dinheiro/Pix, R$ 52 no cartão). Os outros estão "sob consulta" para a cliente. | Valores certos na agenda, no robô, na IA e nas mensagens. |
+| 5c | 🙋 **O que a Elisângela faz** | Não foi citada; ela segue só com "Depilação", que era serviço de teste. | Agenda dela com os serviços certos. |
+| 5d | 🙋 **Comissão: sobre o valor cobrado ou o líquido?** | Hoje é sobre o valor cobrado (antes da taxa da maquininha). | Repasse calculado do jeito que o studio combina com as profissionais. |
 | 6 | 🙋 **Meta Pixel** (se for anunciar) | ID do Pixel e token do Gerenciador de Eventos da sua conta Meta. | Anúncios aprendem com quem virou cliente, marcou e pagou (Integrações › Meta Pixel). |
 | 7 | 🙋 **Transcrever áudio** | Precisa de outro serviço com conta própria (Gemini ou Whisper da OpenAI); o Claude não ouve áudio. | Áudio da cliente vira texto na conversa. |
 | 8 | 🙋 **Revisar o menu do robô e a base de conhecimento da IA** | São informações do studio (valores, cuidados, formas de pagamento). | Respostas certas do robô e da IA. |
@@ -32,7 +35,9 @@ computador, em `docs/julya/prints/` (têm dados de clientes).
 **Dados zerados em 08/12** para a apresentação/entrega: clientes, conversas, mensagens, horários, funil, pagamentos, produtos e histórico.
 Ficaram só a configuração (usuárias, profissionais, serviços, expedientes, funil e etapas, respostas rápidas, automações, robô).
 Cópia de segurança do que havia: `apps/api/.data/backup-2026-12-08-antes-de-zerar` (fora do GitHub).
-⚠️ Os **valores dos serviços** cadastrados ainda são de teste (ex.: Design R$ 60): ajustar em Serviços e horários.
+**Serviços como no studio (08/12):** Design, Buço, Henna e Tintura com Yara, Raissa e Julya; Brow Lamination com a Yara; Limpeza de
+Pele e Micropigmentação (Brows e Labial) com a Loren. Durações pela média de mercado (a Julya ajusta ao agendar ou em Serviços).
+Serviço sem valor aparece como "sob consulta" para a cliente.
 
 **Já resolvido nesta rodada:** expediente voltou ao normal e a agenda aceita marcar das 07:00 às 20:00 (com aviso quando a profissional
 precisa chegar mais cedo); as mensagens da Julya estão **ligadas** em Automações; as clientes de teste "Fictícia" foram removidas.
@@ -76,6 +81,12 @@ precisa chegar mais cedo); as mensagens da Julya estão **ligadas** em Automaç�
 
 ### Fase 2 — Financeiro
 - ✅ Caixa, repasses por profissional e acerto do mês, estoque com venda pelo carrinho.
+- ✅ **Pagamentos** (menu da administradora): maquininhas com a logo da empresa (Stone, PagBank, Cielo, Getnet, Rede, Mercado Pago,
+  InfinitePay, Ton, SumUp, SafraPay), taxas de Pix, débito, crédito à vista e 2x–12x, iguais ou por bandeira (Visa, Mastercard, Elo,
+  Hipercard, Amex); simulador "quanto fica" (taxa, quanto cai e quanto cobrar para repassar a taxa, com valor da parcela); valor no
+  cartão por serviço com sugestão. No Caixa e na agenda, o recebimento no cartão pede maquininha, bandeira e parcelas e desconta a
+  taxa (guardada no dia; mudar a taxa depois não mexe no passado). O saldo do Caixa é líquido: entradas − taxas − despesas.
+  As logos são desenhadas no sistema nas cores de cada marca; se quiser as oficiais, é só mandar os arquivos.
 
 ### Fase 3 — WhatsApp, funil, automações, robô, IA, campanhas e multiatendimento
 - ✅ Caixa de entrada em tempo real, conexão direta por QR Code, conector Meta pronto, chat completo no estilo WhatsApp
@@ -226,6 +237,8 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 - [x] Robô com submenus; IA corrige, varia, traduz e responde sozinha
 - [x] Integrações: backup, contatos para o Google, webhooks, API própria, Meta Pixel
 - [x] Expediente normal + marcar 07–20 h; mensagens da Julya ligadas
+- [x] Serviços e quem faz cada um como no studio; "sob consulta" quando não tem valor
+- [x] Pagamentos: maquininhas, taxas por bandeira e parcela, simulador, valor no cartão, taxa descontada no Caixa
 
 ### Depende de você 🙋 (ver seção 0)
 - [ ] Chave da IA (Anthropic)
@@ -233,6 +246,9 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 - [ ] Número do studio: conexão direta × Meta
 - [ ] Hospedagem e domínio
 - [ ] Testes reais com cliente de teste (Pix, voz, 1/2, robô, SAIR)
-- [ ] Maquininha/banco para o link de cartão
+- [ ] Cadastrar a maquininha do studio com as taxas reais (Pagamentos)
+- [ ] Valores reais dos serviços (hoje só o Design tem valor)
+- [ ] Dizer o que a Elisângela faz
+- [ ] Comissão sobre o valor cobrado ou sobre o líquido
 - [ ] Revisar base de conhecimento da IA e o menu do robô
 - [ ] Treinar a equipe e desligar o WaSeller
