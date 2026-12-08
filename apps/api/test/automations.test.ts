@@ -154,7 +154,8 @@ describe('pós-atendimento e follow-up', () => {
   });
 
   it('follow-up: parado na etapa sem resposta manda e move o cartão; se a cliente responder antes, cancela', async () => {
-    await settings({}); // sem intervalo entre mensagens, para o teste
+    // Usa o relógio de verdade: abre a janela o dia todo para o teste não depender da hora em que roda.
+    await settings({ windowStart: '00:00', windowEnd: '23:59' });
     const [f] = (await call(app, 'GET', '/api/funnels', admin)).json() as Funnel[];
     const orc = f!.stages.find((s) => s.name === 'Orçamento enviado')!;
     const fu1 = f!.stages.find((s) => s.name === '1º follow-up')!;

@@ -24,6 +24,7 @@ import type { WhatsAppProvider } from './modules/whatsapp/provider';
 import { registerFunnelRoutes } from './modules/funnel/funnel.routes';
 import { registerPixRoutes } from './modules/payments/pix.routes';
 import { registerAutomationRoutes } from './modules/automations/automations.routes';
+import { registerDashboardRoutes } from './modules/dashboard/dashboard.routes';
 import { registerQuickReplyRoutes } from './modules/whatsapp/quick-replies.routes';
 import { registerWhatsAppRoutes } from './modules/whatsapp/whatsapp.routes';
 import type { Storage } from './storage/storage';
@@ -70,6 +71,7 @@ export async function buildApp({
   registerFunnelRoutes(app, ctx);
   registerPixRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
+  registerDashboardRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;

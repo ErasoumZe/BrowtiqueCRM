@@ -10,3 +10,4 @@ export * from './quick-replies';
 export * from './funnel';
 export * from './pix';
 export * from './automations';
+export * from './dashboard';

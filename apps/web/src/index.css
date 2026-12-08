@@ -65,3 +65,13 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Tremidinha dos widgets no modo de edição (como no iPhone). */
+@keyframes tremer {
+  from {
+    transform: rotate(-0.6deg);
+  }
+  to {
+    transform: rotate(0.6deg);
+  }
+}
