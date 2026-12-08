@@ -304,7 +304,8 @@ export function appointmentVars(a: {
     primeiroNome: a.name.split(' ')[0] ?? a.name,
     nome: a.name,
     servico: a.service,
-    valor: money.format(a.priceCents / 100).replace(/ /g, ' '),
+    // Serviço sem valor cadastrado: não inventa preço para a cliente.
+    valor: a.priceCents > 0 ? money.format(a.priceCents / 100).replace(/ /g, ' ') : 'sob consulta',
     data: `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`,
     dataExtenso: `${d} de ${MONTHS[m - 1]}`,
     diaSemana,

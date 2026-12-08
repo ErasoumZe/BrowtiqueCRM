@@ -90,7 +90,7 @@ async function conversationContext(db: Db, conversationId: string): Promise<stri
     parts.push('Ainda não é cliente cadastrada.');
   }
   const services = (await listServices(db)).filter((s) => s.active);
-  if (services.length) parts.push(`Serviços e valores do sistema:\n${services.map((s) => `- ${s.name}: ${formatCents(s.priceCents)} (${s.durationMin} min)`).join('\n')}`);
+  if (services.length) parts.push(`Serviços e valores do sistema:\n${services.map((s) => `- ${s.name}: ${(s.priceCents > 0 ? formatCents(s.priceCents) : "valor sob consulta (não informe preço)")} (${s.durationMin} min)`).join('\n')}`);
   parts.push(`Agora: ${when(new Date())}`);
 
   return `<dados_do_sistema>\n${parts.join('\n\n')}\n</dados_do_sistema>\n\n<conversa>\n${lines.join('\n')}\n</conversa>`;

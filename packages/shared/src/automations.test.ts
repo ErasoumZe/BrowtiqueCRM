@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aftercareRuleSchema, automationSettingsSchema, confirmationAnswer, DEFAULT_AUTOMATION_SETTINGS, fillTemplate } from './automations';
+import { aftercareRuleSchema, appointmentVars, automationSettingsSchema, confirmationAnswer, DEFAULT_AUTOMATION_SETTINGS, fillTemplate } from './automations';
 
 describe('automações', () => {
   it('preenche as variáveis e some com as que faltam', () => {
@@ -28,5 +28,13 @@ describe('automações', () => {
   it('regra precisa de texto ou resposta rápida', () => {
     expect(aftercareRuleSchema.safeParse({ name: 'Cuidados', daysAfter: 1 }).success).toBe(false);
     expect(aftercareRuleSchema.safeParse({ name: 'Cuidados', daysAfter: 1, text: 'Lembre de não molhar 😉' }).success).toBe(true);
+  });
+});
+
+describe('valor do serviço nas mensagens', () => {
+  it('sem valor cadastrado diz "sob consulta" (nunca R$ 0,00)', () => {
+    const base = { name: 'Ana Souza', service: 'Brow Lamination', professional: 'Yara', date: '2026-12-09', time: '10:00', weekday: 3, today: '2026-12-08' };
+    expect(appointmentVars({ ...base, priceCents: 0 }).valor).toBe('sob consulta');
+    expect(appointmentVars({ ...base, priceCents: 5000 }).valor).toBe('R$ 50,00');
   });
 });

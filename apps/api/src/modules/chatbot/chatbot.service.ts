@@ -244,7 +244,7 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
       if (option.action === 'precos') {
         await say(
           services.length
-            ? `Nossos serviços:\n${services.map((s) => `• ${s.name} – ${formatCents(s.priceCents)}`).join('\n')}\n\nResponda "menu" para agendar ou ver outras opções 💖`
+            ? `Nossos serviços:\n${services.map((s) => `• ${s.name} – ${(s.priceCents > 0 ? formatCents(s.priceCents) : "valor sob consulta")}`).join('\n')}\n\nResponda "menu" para agendar ou ver outras opções 💖`
             : 'Ainda não temos a lista de valores por aqui. Já chamei uma das meninas 💖',
         );
         if (!services.length) return handoff('Perguntou os valores (não há serviços cadastrados).');
