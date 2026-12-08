@@ -1,6 +1,7 @@
 import { onAppointmentBooked } from '../funnel/funnel.service';
 import {
   addDays,
+  BOOKING_HOURS,
   fromMinutes,
   spToUtc,
   toMinutes,
@@ -98,9 +99,11 @@ async function validateSlot(db: Db, slot: SlotRequest, exceptId: string | null):
 
   const weekday = weekdayOf(slot.date);
   const hours = await getHours(db);
+  // Dia: o studio precisa abrir e a profissional precisa trabalhar.
+  // Hora: pode ser fora do expediente (ela chega mais cedo / sai mais tarde), dentro da janela de agendamento.
   const studio = hours.studio.find((h) => h.weekday === weekday);
-  if (!studio || slot.start < toMinutes(studio.start) || slot.end > toMinutes(studio.end)) {
-    throw new AppError(400, 'studio_closed', 'O studio está fechado neste horário.');
+  if (!studio) {
+    throw new AppError(400, 'studio_closed', `O studio não abre ${WEEKDAY_LABELS[weekday]!.toLowerCase()}.`);
   }
   const shift = hours.professionals[professional.id]?.find((h) => h.weekday === weekday);
   if (!shift) {
@@ -110,12 +113,10 @@ async function validateSlot(db: Db, slot: SlotRequest, exceptId: string | null):
       `A ${professional.name} não trabalha ${WEEKDAY_LABELS[weekday]!.toLowerCase()}.`,
     );
   }
-  if (slot.start < toMinutes(shift.start) || slot.end > toMinutes(shift.end)) {
-    throw new AppError(
-      400,
-      'outside_hours',
-      `Fora do horário da ${professional.name} (${shift.start} às ${shift.end}).`,
-    );
+  const open = Math.min(toMinutes(BOOKING_HOURS.start), toMinutes(studio.start));
+  const close = Math.max(toMinutes(BOOKING_HOURS.end), toMinutes(studio.end));
+  if (slot.start < open || slot.end > close) {
+    throw new AppError(400, 'outside_hours', `Dá para marcar das ${fromMinutes(open)} às ${fromMinutes(close)}.`);
   }
 
   const period = periodOf(slot.date, slot.start, slot.end);

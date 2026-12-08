@@ -1,4 +1,5 @@
 import { fromMinutes, STATUS_LABELS, toMinutes, utcToSp, type Appointment, type Block } from '@browtique/shared';
+import { useEffect, useState } from 'react';
 import { PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
 
 const isPaid = (a: Appointment) => a.priceCents > 0 && a.paidCents >= a.priceCents;
@@ -22,16 +23,29 @@ export function AgendaGrid({
   onSlot,
   onAppointment,
   onBlock,
+  onResize,
 }: {
   columns: GridColumn[];
   start: number;
   end: number;
   appointments: Appointment[];
   blocks: Block[];
-  onSlot: (column: GridColumn, minute: number) => void;
+  /** `endMinute` vem quando a pessoa arrastou para escolher a duração. */
+  onSlot: (column: GridColumn, minute: number, endMinute?: number) => void;
   onAppointment: (a: Appointment) => void;
   onBlock: (b: Block) => void;
+  /** Puxou a borda de baixo do horário: novo fim ("HH:MM"). */
+  onResize?: (a: Appointment, endTime: string) => void;
 }) {
+  const [selecting, setSelecting] = useState<{ col: string; from: number; to: number } | null>(null);
+  const [resizing, setResizing] = useState<{ id: string; startY: number; baseEnd: number; end: number } | null>(null);
+  // Soltou o mouse fora da grade: cancela a seleção.
+  useEffect(() => {
+    if (!selecting) return;
+    const cancel = () => setSelecting(null);
+    window.addEventListener('pointerup', cancel);
+    return () => window.removeEventListener('pointerup', cancel);
+  }, [selecting]);
   const height = (end - start) * PX_PER_MIN;
   const nowSp = utcToSp(new Date());
   const now = { date: nowSp.date, minute: toMinutes(nowSp.time) };
@@ -76,6 +90,15 @@ export function AgendaGrid({
                     <span className="h-[1.5px] flex-1 bg-rosa" />
                   </div>
                 )}
+                {selecting?.col === col.key && (
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-1 z-10 flex items-start rounded-lg bg-bordo/85 px-2.5 py-1 text-xs font-medium text-white shadow-card"
+                    style={{ top: top(Math.min(selecting.from, selecting.to)) + 1, height: (Math.abs(selecting.to - selecting.from) + SLOT_MIN) * PX_PER_MIN - 2 }}
+                  >
+                    {fromMinutes(Math.min(selecting.from, selecting.to))} – {fromMinutes(Math.max(selecting.from, selecting.to) + SLOT_MIN)} · solte para marcar
+                  </div>
+                )}
                 {slotsBetween(start, end).map((m) => {
                   const working = col.shift && m >= col.shift.start && m < col.shift.end;
                   return (
@@ -83,7 +106,21 @@ export function AgendaGrid({
                       key={m}
                       type="button"
                       aria-label={`Marcar com ${col.professionalName} em ${col.date} às ${fromMinutes(m)}`}
-                      onClick={() => onSlot(col, m)}
+                      // Mouse: clicar marca no horário; arrastar escolhe início e fim. Teclado: Enter marca.
+                      onClick={(e) => e.detail === 0 && onSlot(col, m)}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        setSelecting({ col: col.key, from: m, to: m });
+                      }}
+                      onPointerEnter={() => setSelecting((s) => (s && s.col === col.key ? { ...s, to: m } : s))}
+                      onPointerUp={() => {
+                        if (!selecting || selecting.col !== col.key) return;
+                        const a = Math.min(selecting.from, selecting.to);
+                        const b = Math.max(selecting.from, selecting.to) + SLOT_MIN;
+                        setSelecting(null);
+                        onSlot(col, a, b - a > SLOT_MIN ? b : undefined);
+                      }}
                       className={`group absolute inset-x-0 border-t text-left ${
                         m % 60 === 0 ? 'border-linha' : 'border-linha/40'
                       } ${working ? 'hover:bg-rosa/10' : 'bg-tinta/[0.04] hover:bg-tinta/[0.08]'}`}
@@ -116,23 +153,54 @@ export function AgendaGrid({
                 ))}
 
                 {colAppointments.map((a) => {
-                  const h = (toMinutes(a.end) - toMinutes(a.start)) * PX_PER_MIN;
+                  const endMin = resizing?.id === a.id ? resizing.end : toMinutes(a.end);
+                  const h = (endMin - toMinutes(a.start)) * PX_PER_MIN;
+                  const canResize = onResize && (a.status === 'agendado' || a.status === 'confirmado');
                   return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      aria-label={`${a.start} às ${a.end}: ${a.client.name}, ${a.service.name}, ${STATUS_LABELS[a.status]}${isPaid(a) ? ', pago' : ''}`}
-                      onClick={() => onAppointment(a)}
-                      className={`absolute inset-x-1 flex flex-col items-start justify-start overflow-hidden rounded-lg px-2.5 py-1 text-left text-xs transition duration-200 ease-apple hover:brightness-[0.97] hover:shadow-card ${STATUS_STYLES[a.status]}`}
-                      style={{ top: top(toMinutes(a.start)) + 1, height: h - 2 }}
-                    >
-                      <span className="block truncate font-medium">{isPaid(a) && <span aria-hidden>✓ </span>}{a.client.name}</span>
-                      {h > 30 && (
-                        <span className="block truncate opacity-80">
-                          {a.start}–{a.end} · {a.service.name}
-                        </span>
+                    <div key={a.id} className="group/appt absolute inset-x-1" style={{ top: top(toMinutes(a.start)) + 1, height: h - 2 }}>
+                      <button
+                        type="button"
+                        aria-label={`${a.start} às ${a.end}: ${a.client.name}, ${a.service.name}, ${STATUS_LABELS[a.status]}${isPaid(a) ? ', pago' : ''}`}
+                        onClick={() => !resizing && onAppointment(a)}
+                        className={`flex size-full flex-col items-start justify-start overflow-hidden rounded-lg px-2.5 py-1 text-left text-xs transition duration-200 ease-apple hover:brightness-[0.97] hover:shadow-card ${STATUS_STYLES[a.status]}`}
+                      >
+                        <span className="block truncate font-medium">{isPaid(a) && <span aria-hidden>✓ </span>}{a.client.name}</span>
+                        {h > 30 && (
+                          <span className="block truncate opacity-80">
+                            {a.start}–{fromMinutes(endMin)} · {a.service.name}
+                          </span>
+                        )}
+                      </button>
+                      {canResize && (
+                        // Alça embaixo: puxar muda o fim (duração) de 5 em 5 minutos.
+                        <div
+                          role="separator"
+                          aria-label={`Puxar para mudar a duração de ${a.client.name}`}
+                          title="Puxe para aumentar ou diminuir a duração"
+                          className="absolute inset-x-3 -bottom-1 z-10 flex h-3 cursor-ns-resize items-center justify-center opacity-0 transition-opacity group-hover/appt:opacity-100"
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                            setResizing({ id: a.id, startY: e.clientY, baseEnd: toMinutes(a.end), end: toMinutes(a.end) });
+                          }}
+                          onPointerMove={(e) => {
+                            if (!resizing || resizing.id !== a.id) return;
+                            const delta = Math.round((e.clientY - resizing.startY) / PX_PER_MIN / 5) * 5;
+                            const next = Math.min(end, Math.max(toMinutes(a.start) + 5, resizing.baseEnd + delta));
+                            if (next !== resizing.end) setResizing({ ...resizing, end: next });
+                          }}
+                          onPointerUp={() => {
+                            if (!resizing || resizing.id !== a.id) return;
+                            const next = resizing.end;
+                            setTimeout(() => setResizing(null), 0);
+                            if (next !== toMinutes(a.end)) onResize(a, fromMinutes(next));
+                          }}
+                        >
+                          <span className="h-1 w-8 rounded-full bg-current opacity-50" />
+                        </div>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>

@@ -198,12 +198,25 @@ export function AgendaPage() {
               end={bounds.end}
               appointments={visibleAppointments}
               blocks={visibleBlocks}
-              onSlot={(col, minute) =>
+              onSlot={(col, minute, endMinute) =>
                 setDialog({
                   kind: 'new',
-                  preset: { date: col.date, time: fromMinutes(minute), professionalId: col.professionalId },
+                  preset: {
+                    date: col.date,
+                    time: fromMinutes(minute),
+                    professionalId: col.professionalId,
+                    ...(endMinute ? { endTime: fromMinutes(endMinute) } : {}),
+                  },
                 })
               }
+              onResize={(a, endTime) => {
+                api(`/appointments/${a.id}`, { method: 'PATCH', body: { endTime } })
+                  .then(() => void load())
+                  .catch((err) => {
+                    setError(errorMessage(err));
+                    void load();
+                  });
+              }}
               onAppointment={(a) => setDialog({ kind: 'edit', appointment: a })}
               onBlock={(b) => setDialog({ kind: 'blockDetail', block: b })}
             />

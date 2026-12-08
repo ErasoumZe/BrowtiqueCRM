@@ -114,20 +114,20 @@ describe('marcar horário', () => {
     expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
   });
 
-  it('respeita a jornada da profissional', async () => {
-    const res = await book('17:30');
-    expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({
-      code: 'outside_hours',
-      message: 'Fora do horário da Yara (09:00 às 18:00).',
-    });
+  it('marca fora do expediente (a profissional chega mais cedo), mas só das 07:00 às 20:00', async () => {
+    expect((await book('17:30')).statusCode).toBe(201); // Yara vai até 18:00; termina 18:10
+    expect((await book('07:00')).statusCode).toBe(201);
+    const late = await book('19:40'); // terminaria 20:20
+    expect(late.statusCode).toBe(400);
+    expect(late.json()).toEqual({ code: 'outside_hours', message: 'Dá para marcar das 07:00 às 20:00.' });
+    expect((await book('06:30')).statusCode).toBe(400);
   });
 
-  it('respeita o expediente do studio', async () => {
+  it('respeita os dias em que o studio abre', async () => {
     const res = await book('10:00', { date: WEDNESDAY });
     expect(res.json()).toEqual({
       code: 'studio_closed',
-      message: 'O studio está fechado neste horário.',
+      message: 'O studio não abre quarta.',
     });
   });
 
@@ -180,7 +180,7 @@ describe('remarcar e mudar situação', () => {
 
   it('remarcar revalida e mantém a duração', async () => {
     const appt = (await book('14:00')).json();
-    expect((await patch(appt.id, { time: '17:40' })).statusCode).toBe(400);
+    expect((await patch(appt.id, { time: '19:40' })).statusCode).toBe(400);
     const moved = await patch(appt.id, { time: '15:00' });
     expect(moved.json()).toMatchObject({ start: '15:00', end: '15:40' });
   });

@@ -6,6 +6,7 @@ import {
   fromMinutes,
   STATUS_LABELS,
   toMinutes,
+  weekdayOf,
   type Appointment,
   type AppointmentStatus,
 } from '@browtique/shared';
@@ -98,6 +99,8 @@ export interface NewPreset {
   date: string;
   time: string;
   professionalId?: string;
+  /** Fim escolhido arrastando na agenda ("HH:MM"). */
+  endTime?: string;
 }
 
 export interface Slot {
@@ -107,6 +110,8 @@ export interface Slot {
   time: string;
   /** Duração escolhida na hora de marcar (começa com a do serviço). */
   durationMin: number | null;
+  /** A duração foi escolhida à mão (arrastando ou no "Termina às"): trocar o serviço não muda. */
+  customDuration?: boolean;
 }
 
 /** Fim do horário ("HH:MM") a partir do início e da duração. */
@@ -123,6 +128,7 @@ function SlotFields({
   date,
   time,
   durationMin,
+  customDuration,
   set,
 }: Slot & {
   catalog: Catalog;
@@ -133,6 +139,12 @@ function SlotFields({
     (s) => (s.active && professional?.serviceIds.includes(s.id)) || s.id === serviceId,
   );
   const service = catalog.services.find((s) => s.id === serviceId);
+  const minutes = durationMin ?? service?.durationMin ?? null;
+  const endTime = time && minutes ? fromMinutes(toMinutes(time) + minutes) : null;
+  // Aviso (não bloqueia): marcar fora do expediente da profissional é permitido das 07:00 às 20:00.
+  const shift = professional && date ? catalog.hours.professionals[professional.id]?.find((h) => h.weekday === weekdayOf(date)) : undefined;
+  const outsideShift =
+    shift && time && endTime && (toMinutes(time) < toMinutes(shift.start) || toMinutes(endTime) > toMinutes(shift.end)) ? `${shift.start}–${shift.end}` : null;
   return (
     <>
       <div className="grid gap-x-4 sm:grid-cols-2">
@@ -162,7 +174,11 @@ function SlotFields({
           required
           value={serviceId}
           onChange={(e) =>
-            set({ serviceId: e.target.value, durationMin: catalog.services.find((s) => s.id === e.target.value)?.durationMin ?? null })
+            set({
+              serviceId: e.target.value,
+              // Se a duração já foi escolhida (arrastando ou no "Termina às"), mantém.
+              ...(customDuration ? {} : { durationMin: catalog.services.find((s) => s.id === e.target.value)?.durationMin ?? null }),
+            })
           }
         >
           <option value="">{professionalId ? 'Escolha' : 'Escolha a profissional antes'}</option>
@@ -174,23 +190,50 @@ function SlotFields({
         </Select>
         <Field label="Data" type="date" required value={date} onChange={(e) => set({ date: e.target.value })} />
         <Field label="Horário" type="time" step={300} required value={time} onChange={(e) => set({ time: e.target.value })} />
-        <Field
-          label="Duração (minutos)"
-          type="number"
-          min={5}
-          max={600}
-          step={5}
-          required
-          disabled={!service}
-          value={durationMin ?? service?.durationMin ?? ''}
-          onChange={(e) => set({ durationMin: e.target.value ? Number(e.target.value) : null })}
-          hint={service && durationMin !== null && durationMin !== service.durationMin ? `O serviço dura ${service.durationMin} min.` : undefined}
-        />
       </div>
-      {service && time && (durationMin ?? service.durationMin) > 0 && (
-        <p className="-mt-2 mb-4 text-sm text-tinta/60">
-          Termina às {fromMinutes(toMinutes(time) + (durationMin ?? service.durationMin))}.
-        </p>
+      {time && (minutes ?? 0) > 0 && (
+        <div className="-mt-1 mb-5 rounded-2xl bg-fundo p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="termina" className="text-sm text-tinta/70">
+              Termina às
+            </label>
+            <input
+              id="termina"
+              type="time"
+              step={300}
+              value={endTime ?? ''}
+              onChange={(e) => {
+                const next = toMinutes(e.target.value) - toMinutes(time);
+                if (e.target.value && next > 0) set({ durationMin: next, customDuration: true });
+              }}
+              className="h-9 rounded-xl border border-linha bg-white px-2.5 text-[15px] tabular-nums outline-none focus:border-rosa focus:ring-4 focus:ring-rosa/15"
+            />
+            <span className="text-sm text-tinta/50">({minutes} min)</span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Duração">
+            {[...new Set([service?.durationMin, 30, 40, 60, 90, 120].filter((m): m is number => Boolean(m)))]
+              .sort((a, b) => a - b)
+              .map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={minutes === m}
+                  onClick={() => set({ durationMin: m, customDuration: m !== service?.durationMin })}
+                  className={`rounded-full px-3 py-1 text-[13px] font-medium transition ${
+                    minutes === m ? 'bg-bordo text-white' : 'bg-white text-tinta/70 ring-1 ring-linha hover:ring-rosa'
+                  }`}
+                >
+                  {m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h${m % 60}` : `${m / 60}h`}
+                  {m === service?.durationMin ? ' · padrão' : ''}
+                </button>
+              ))}
+          </div>
+          {outsideShift && (
+            <p className="mt-2 text-[13px] text-amber-900">
+              Fora do expediente da {professional!.name.split(' ')[0]} ({outsideShift}): ela vai precisar chegar mais cedo ou sair mais tarde.
+            </p>
+          )}
+        </div>
       )}
     </>
   );
@@ -213,7 +256,8 @@ export function NewAppointmentDialog({
     serviceId: '',
     date: preset.date,
     time: preset.time,
-    durationMin: null,
+    durationMin: preset.endTime ? toMinutes(preset.endTime) - toMinutes(preset.time) : null,
+    customDuration: Boolean(preset.endTime),
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -292,6 +336,7 @@ export function EditAppointmentDialog({
     date: appointment.date,
     time: appointment.start,
     durationMin: toMinutes(appointment.end) - toMinutes(appointment.start),
+    customDuration: true,
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

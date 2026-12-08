@@ -251,3 +251,9 @@ export interface Appointment {
   priceCents: number;
   paidCents: number;
 }
+
+/**
+ * Horário em que dá para marcar, além do expediente: a profissional pode chegar mais cedo ou sair mais tarde.
+ * O expediente continua valendo para os horários que o robô oferece e para a ocupação.
+ */
+export const BOOKING_HOURS = { start: '07:00', end: '20:00' } as const;
