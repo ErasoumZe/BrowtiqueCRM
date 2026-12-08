@@ -183,8 +183,9 @@ async function deliverOut(
       await updateConversation(db, conversation.id, { assignedUserId: userId });
       conversation.assignedTo = { id: userId, name: '' };
     }
-    // Alguém da equipe respondeu: o aviso ("pediu para remarcar"...) some.
+    // Alguém da equipe respondeu: o aviso ("pediu para remarcar"...) some e o robô sai da conversa.
     if (conversation.attention) await setAttention(db, conversation.id, null);
+    await db.query(`UPDATE bot_sessions SET state = 'fim', updated_at = now() WHERE conversation_id = $1 AND state <> 'fim'`, [conversation.id]);
   }
   events.emit({ type: 'message', conversationId: conversation.id });
   return (await findMessage(db, id))!;

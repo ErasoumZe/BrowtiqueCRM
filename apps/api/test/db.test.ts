@@ -35,6 +35,7 @@ describe('migrate', () => {
       'audit_log',
       'automation_queue',
       'blocks',
+      'bot_sessions',
       'charges',
       'client_photos',
       'clients',

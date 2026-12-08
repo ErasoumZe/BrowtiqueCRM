@@ -22,7 +22,7 @@ const when = (iso: string) =>
   );
 
 /** Texto com botões para inserir variáveis (#primeiroNome, #servico…). */
-function TemplateField({
+export function TemplateField({
   label,
   value,
   onChange,
@@ -76,7 +76,7 @@ function TemplateField({
   );
 }
 
-function Card({ icon, title, subtitle, action, children }: { icon: ReactNode; title: string; subtitle: string; action?: ReactNode; children: ReactNode }) {
+export function Card({ icon, title, subtitle, action, children }: { icon: ReactNode; title: string; subtitle: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="card mb-5 p-5">
       <header className="mb-4 flex items-start gap-3">

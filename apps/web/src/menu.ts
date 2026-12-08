@@ -24,6 +24,7 @@ export function buildMenu(me: Me): MenuItem[] {
   if (me.role === 'admin') {
     items.push(
       { to: '/automacoes', label: 'Automações' },
+      { to: '/robo', label: 'Robô' },
       { to: '/usuarias', label: 'Usuárias' },
       { to: '/permissoes', label: 'Permissões' },
     );

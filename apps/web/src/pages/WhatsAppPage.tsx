@@ -21,7 +21,7 @@ import { Link, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
-import { Alert, Button, Empty, PageTitle, SearchField, Segmented } from '../components/ui';
+import { Alert, Button, Empty, PageTitle, SearchField } from '../components/ui';
 import { StageBar } from '../components/funnel/StageBar';
 import { PendingCharges } from '../components/payments/PixUi';
 import { ConversationBars } from '../components/whatsapp/ScheduleUi';
@@ -32,7 +32,14 @@ import { ConnectionDialog, NewConversationDialog, PROVIDER_LABEL, SimulatorDialo
 import { useWhatsAppEvents } from '../components/whatsapp/events';
 import { MessageBubble, type BubbleActions } from '../components/whatsapp/MessageBubble';
 
-type Filter = 'todas' | 'nao_lidas' | 'minhas';
+type Filter = 'todas' | 'nao_lidas' | 'minhas' | 'sem_atendimento' | 'robo';
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'todas', label: 'Todas' },
+  { value: 'nao_lidas', label: 'Não lidas' },
+  { value: 'minhas', label: 'Minhas' },
+  { value: 'sem_atendimento', label: 'Sem atendente' },
+  { value: 'robo', label: 'Robô atendendo' },
+];
 type Features = WhatsAppStatus['features'] | undefined;
 
 const TZ = 'America/Sao_Paulo';
@@ -600,16 +607,22 @@ export function WhatsAppPage() {
         <aside className={`flex w-full min-w-0 flex-col border-linha/70 md:w-[360px] md:shrink-0 md:border-r ${id ? 'hidden md:flex' : 'flex'}`}>
           <div className="space-y-3 border-b border-linha/70 p-3 [&>div]:mb-0">
             <SearchField placeholder="Buscar nome ou telefone" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
-            <Segmented
-              label="Filtro"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: 'todas', label: 'Todas' },
-                { value: 'nao_lidas', label: 'Não lidas' },
-                { value: 'minhas', label: 'Minhas' },
-              ]}
-            />
+            <div role="tablist" aria-label="Filtro" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === f.value}
+                  onClick={() => setFilter(f.value)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition duration-200 ease-apple ${
+                    filter === f.value ? 'bg-bordo text-white shadow-sm' : 'bg-tinta/[0.06] text-tinta/65 hover:text-tinta'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {conversations && (

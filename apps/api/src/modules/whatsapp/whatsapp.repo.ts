@@ -55,13 +55,21 @@ export async function findConversation(db: Db, id: string): Promise<Conversation
   return rows[0] ? toConversation(rows[0]) : null;
 }
 
+export const CONVERSATION_FILTERS = ['todas', 'nao_lidas', 'minhas', 'sem_atendimento', 'robo'] as const;
+export type ConversationFilter = (typeof CONVERSATION_FILTERS)[number];
+
 export async function listConversations(
   db: Db,
-  opts: { q: string; filter: 'todas' | 'nao_lidas' | 'minhas'; userId: string },
+  opts: { q: string; filter: ConversationFilter; userId: string },
 ): Promise<Conversation[]> {
   const where: string[] = [];
   const params: unknown[] = [];
   if (opts.filter === 'nao_lidas') where.push('cv.unread_count > 0');
+  if (opts.filter === 'sem_atendimento') where.push(`cv.assigned_user_id IS NULL AND cv.status = 'aberta'`);
+  if (opts.filter === 'robo')
+    where.push(
+      `EXISTS (SELECT 1 FROM bot_sessions b WHERE b.conversation_id = cv.id AND b.state NOT IN ('atendente', 'fim') AND b.updated_at > now() - interval '12 hours')`,
+    );
   if (opts.filter === 'minhas') {
     params.push(opts.userId);
     where.push(`cv.assigned_user_id = $${params.length}`);

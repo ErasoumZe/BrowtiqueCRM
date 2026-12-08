@@ -108,7 +108,7 @@ export async function findOverlappingBlock(
 
 export async function insertAppointment(
   db: Db,
-  data: { clientId: string; professionalId: string; serviceId: string; period: Period; createdBy: string },
+  data: { clientId: string; professionalId: string; serviceId: string; period: Period; createdBy: string | null },
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at, created_by)

@@ -39,7 +39,7 @@ export async function getClient(db: Db, id: string): Promise<Client> {
   return client;
 }
 
-export async function createClient(db: Db, actorId: string, input: ClientInput): Promise<Client> {
+export async function createClient(db: Db, actorId: string | null, input: ClientInput): Promise<Client> {
   return db.transaction(async (tx) => {
     await assertUnique(tx, input, null);
     const client = await insertClient(tx, input);

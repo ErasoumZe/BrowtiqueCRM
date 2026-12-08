@@ -359,7 +359,7 @@ export async function onNewConversation(db: Db, phone: string, name: string | nu
  * Horário marcado: os cartões do contato vão para a etapa "agendada" de cada funil
  * (cartões já atendidos ou perdidos ficam onde estão). Sem cartão, cria no funil padrão.
  */
-export async function onAppointmentBooked(db: Db, actorId: string, phone: string, name: string, serviceId: string | null) {
+export async function onAppointmentBooked(db: Db, actorId: string | null, phone: string, name: string, serviceId: string | null) {
   await moveByKind(db, actorId, phone, name, 'agendada', 'agenda', ['ganha', 'perdida', 'agendada'], serviceId);
 }
 
@@ -370,7 +370,7 @@ export async function onPaymentRecorded(db: Db, actorId: string, phone: string, 
 
 async function moveByKind(
   db: Db,
-  actorId: string,
+  actorId: string | null,
   phone: string,
   name: string,
   kind: StageKind,

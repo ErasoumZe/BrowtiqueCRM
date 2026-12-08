@@ -16,7 +16,7 @@ import {
 import type { Db } from '../../db/db';
 import { AppError, notFound } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
-import { findProfessional, findService, getHours } from '../catalog/catalog.repo';
+import { findProfessional, findService, getHours, listProfessionals } from '../catalog/catalog.repo';
 import { createClient, getClient } from '../clients/clients.service';
 import {
   deleteBlock,
@@ -130,7 +130,7 @@ async function validateSlot(db: Db, slot: SlotRequest, exceptId: string | null):
 
 export async function bookAppointment(
   db: Db,
-  actorId: string,
+  actorId: string | null,
   input: AppointmentCreate,
 ): Promise<Appointment> {
   return guardRace(() =>
@@ -235,4 +235,71 @@ export async function createBlock(db: Db, actorId: string, input: BlockInput): P
 export async function removeBlock(db: Db, actorId: string, id: string): Promise<void> {
   if (!(await deleteBlock(db, id))) throw notFound('Bloqueio');
   await writeAudit(db, { actorUserId: actorId, action: 'block.deleted', target: id });
+}
+
+export interface FreeSlot {
+  date: string;
+  start: string;
+  end: string;
+  professionalId: string;
+  professionalName: string;
+}
+
+/**
+ * Próximos horários livres para um serviço (qualquer profissional que faça), com as mesmas regras da
+ * agenda: expediente do studio e da profissional, bloqueios e horários já marcados.
+ * Usado pelo robô para oferecer horários. `minLeadMinutes`: antecedência mínima.
+ */
+export async function freeSlots(
+  db: Db,
+  serviceId: string,
+  opts: { now?: Date; days?: number; limit?: number; stepMinutes?: number; minLeadMinutes?: number } = {},
+): Promise<FreeSlot[]> {
+  const now = opts.now ?? new Date();
+  const { days = 14, limit = 3, stepMinutes = 30, minLeadMinutes = 120 } = opts;
+  const service = await findService(db, serviceId);
+  if (!service || !service.active) return [];
+  const professionals = (await listProfessionals(db)).filter((p) => p.active && p.serviceIds.includes(serviceId));
+  if (professionals.length === 0) return [];
+  const hours = await getHours(db);
+  const earliest = now.getTime() + minLeadMinutes * 60_000;
+  const today = utcToSp(now).date;
+  const found: FreeSlot[] = [];
+
+  for (let i = 0; i < days && found.length < limit; i++) {
+    const date = addDays(today, i);
+    const weekday = weekdayOf(date);
+    const studio = hours.studio.find((h) => h.weekday === weekday);
+    if (!studio) continue;
+    const dayPeriod = periodOf(date, 0, 24 * 60);
+    const busy = await db.query<{ professional_id: string; starts_at: Date; ends_at: Date }>(
+      `SELECT professional_id, starts_at, ends_at FROM appointments
+        WHERE status <> 'cancelado' AND starts_at < $2 AND ends_at > $1
+       UNION ALL
+       SELECT professional_id, starts_at, ends_at FROM blocks WHERE starts_at < $2 AND ends_at > $1`,
+      [dayPeriod.from, dayPeriod.to],
+    );
+    const daySlots: FreeSlot[] = [];
+    for (const p of professionals) {
+      const shift = hours.professionals[p.id]?.find((h) => h.weekday === weekday);
+      if (!shift) continue;
+      const open = Math.max(toMinutes(studio.start), toMinutes(shift.start));
+      const close = Math.min(toMinutes(studio.end), toMinutes(shift.end));
+      const mine = busy.rows.filter((b) => b.professional_id === p.id).map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
+      for (let start = Math.ceil(open / stepMinutes) * stepMinutes; start + service.durationMin <= close; start += stepMinutes) {
+        const s = spToUtc(date, fromMinutes(start)).getTime();
+        const e = s + service.durationMin * 60_000;
+        if (s < earliest) continue;
+        if (mine.some(([bs, be]) => s < be! && e > bs!)) continue;
+        daySlots.push({ date, start: fromMinutes(start), end: fromMinutes(start + service.durationMin), professionalId: p.id, professionalName: p.name });
+      }
+    }
+    // Mesmo horário com duas profissionais: oferece uma vez só.
+    daySlots.sort((a, b) => a.start.localeCompare(b.start));
+    for (const slot of daySlots) {
+      if (found.length >= limit) break;
+      if (!found.some((f) => f.date === slot.date && f.start === slot.start)) found.push(slot);
+    }
+  }
+  return found;
 }

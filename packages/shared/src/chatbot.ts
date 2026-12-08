@@ -1,0 +1,145 @@
+import { z } from 'zod';
+
+/**
+ * Robô de atendimento (Fase 3 · etapa 4): menu em números, palavras-chave, agendamento pelo robô
+ * e "falar com atendente". Fica quieto quando alguém da equipe respondeu há pouco.
+ */
+
+export const BOT_ACTIONS = ['texto', 'agendar', 'precos', 'atendente'] as const;
+export type BotAction = (typeof BOT_ACTIONS)[number];
+export const BOT_ACTION_LABELS: Record<BotAction, string> = {
+  texto: 'Responder com um texto',
+  agendar: 'Agendar horário',
+  precos: 'Mandar os serviços e valores (do cadastro)',
+  atendente: 'Falar com uma atendente',
+};
+
+const reply = {
+  text: z.string().trim().max(2000).default(''),
+  quickReplyId: z.uuid().nullable().default(null),
+};
+
+export const botOptionSchema = z
+  .object({
+    label: z.string().trim().min(1, 'Escreva o nome da opção.').max(60),
+    action: z.enum(BOT_ACTIONS),
+    ...reply,
+  })
+  .refine((o) => o.action !== 'texto' || Boolean(o.text) || Boolean(o.quickReplyId), {
+    message: 'Escreva a resposta ou escolha uma resposta rápida.',
+    path: ['text'],
+  });
+export type BotOption = z.infer<typeof botOptionSchema>;
+
+export const botKeywordSchema = z
+  .object({
+    /** Palavras separadas por vírgula ("preço, valor, quanto custa"). */
+    words: z.array(z.string().trim().min(2).max(40)).min(1, 'Escreva pelo menos uma palavra.').max(20),
+    ...reply,
+  })
+  .refine((k) => Boolean(k.text) || Boolean(k.quickReplyId), { message: 'Escreva a resposta ou escolha uma resposta rápida.', path: ['text'] });
+export type BotKeyword = z.infer<typeof botKeywordSchema>;
+
+export const DEFAULT_BOT_OPTIONS: BotOption[] = [
+  { label: 'Agendar horário', action: 'agendar', text: '', quickReplyId: null },
+  { label: 'Serviços e valores', action: 'precos', text: '', quickReplyId: null },
+  {
+    label: 'Endereço',
+    action: 'texto',
+    text: 'Rua Halfeld 525 loja 116 - Galeria Comercial Solar (próximo a Mega Vale do calçadão) 📍',
+    quickReplyId: null,
+  },
+  { label: 'Falar com uma atendente', action: 'atendente', text: '', quickReplyId: null },
+];
+
+export const chatbotSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** Quando começa a atender: conversa nova e/ou fora do expediente do studio. */
+  onFirstMessage: z.boolean().default(true),
+  onOutsideHours: z.boolean().default(true),
+  /** Fica quieto se alguém da equipe respondeu nas últimas X horas. */
+  quietHours: z.number().int().min(0).max(72).default(4),
+  welcomeText: z
+    .string()
+    .trim()
+    .min(2)
+    .max(1000)
+    .default('Olá, #primeiroNome! 💖 Bem-vinda à Browtique | Sobrancelhas & Estética. Como posso te ajudar?'),
+  outsideHoursText: z
+    .string()
+    .trim()
+    .min(2)
+    .max(1000)
+    .default('Olá, #primeiroNome! 💖 No momento estamos fora do horário de atendimento, mas eu posso te ajudar por aqui:'),
+  options: z.array(botOptionSchema).min(1).max(9).default(DEFAULT_BOT_OPTIONS),
+  keywords: z.array(botKeywordSchema).max(50).default([]),
+  notUnderstoodText: z.string().trim().min(2).max(500).default('Não entendi 🙈 Responda só com o número da opção (ou "menu" para ver de novo).'),
+  handoffText: z
+    .string()
+    .trim()
+    .min(2)
+    .max(500)
+    .default('Certo! Já chamei uma das meninas, ela te responde em instantes 💖'),
+  bookedText: z
+    .string()
+    .trim()
+    .min(2)
+    .max(1000)
+    .default('Prontinho, #primeiroNome! ✅ Seu horário de #servico ficou para #dia (#dataExtenso) às #hora com a #profissional. Até lá! 💖'),
+});
+export type ChatbotSettings = z.infer<typeof chatbotSettingsSchema>;
+export const DEFAULT_CHATBOT_SETTINGS: ChatbotSettings = chatbotSettingsSchema.parse({});
+
+/** Em que passo o robô está naquela conversa. */
+export const BOT_STATES = ['menu', 'servico', 'horario', 'nome', 'nascimento', 'atendente', 'fim'] as const;
+export type BotState = (typeof BOT_STATES)[number];
+
+const plain = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** "1", "1.", "opção 1", "1️⃣" → 1. Null se não for uma escolha por número. */
+export function pickNumber(text: string): number | null {
+  const t = text.replace(/️|⃣/g, '').trim();
+  const m = /^(?:op[cç][aã]o\s*)?(\d{1,2})\s*[.)!]?$/i.exec(t);
+  return m ? Number(m[1]) : null;
+}
+
+/** "menu", "voltar", "início" → mostra o menu de novo. */
+export const wantsMenu = (text: string) => /^(menu|voltar|inicio|comecar|recomecar|0)$/.test(plain(text));
+
+/** Palavra-chave encontrada no texto (palavra inteira, sem acento e sem diferenciar maiúsculas). */
+export function matchKeyword<T extends { words: string[] }>(text: string, keywords: T[]): T | null {
+  const t = ` ${plain(text)} `;
+  return keywords.find((k) => k.words.some((w) => plain(w) && t.includes(` ${plain(w)} `))) ?? null;
+}
+
+/** Menu numerado: "1. Agendar horário\n2. Valores…". */
+export function menuText(options: { label: string }[]): string {
+  return options.map((o, i) => `*${i + 1}.* ${o.label}`).join('\n');
+}
+
+/** "15/03/1990" ou "15031990" → "1990-03-15" (ou null se não for uma data válida). */
+export function parseBirthDate(text: string): string | null {
+  const digits = text.replace(/\D/g, '');
+  const m = /^(\d{2})(\d{2})(\d{4})$/.exec(digits);
+  if (!m) return null;
+  const [, d, mo, y] = m;
+  const iso = `${y}-${mo}-${d}`;
+  const date = new Date(`${iso}T12:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return null;
+  const year = Number(y);
+  if (year < 1900 || year > new Date().getUTCFullYear()) return null;
+  return iso;
+}
+
+export interface BotSessionView {
+  conversationId: string;
+  state: BotState;
+  updatedAt: string;
+}

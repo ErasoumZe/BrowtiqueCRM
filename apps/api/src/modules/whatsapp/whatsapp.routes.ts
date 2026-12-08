@@ -19,7 +19,7 @@ import { writeAudit } from '../audit/audit.repo';
 import { requireAdmin, requireScreen } from '../auth/guards';
 import { sendStoredFile } from './media';
 import { readUpload, fieldValue } from './upload';
-import { listConversations, listMessages } from './whatsapp.repo';
+import { CONVERSATION_FILTERS, listConversations, listMessages } from './whatsapp.repo';
 import {
   assign,
   getConversation,
@@ -43,7 +43,7 @@ import {
 const idParams = z.object({ id: z.uuid('Conversa inválida.') });
 const listQuery = z.object({
   q: z.string().max(100).default(''),
-  filter: z.enum(['todas', 'nao_lidas', 'minhas']).default('todas'),
+  filter: z.enum(CONVERSATION_FILTERS).default('todas'),
 });
 const messagesQuery = z.object({ before: z.iso.datetime().optional() });
 const statusBody = z.object({ status: z.enum(['aberta', 'encerrada']) });

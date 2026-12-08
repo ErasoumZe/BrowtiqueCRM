@@ -14,8 +14,8 @@ describe('buildMenu', () => {
     expect(menu.map((m) => m.to)).toEqual(['/', '/agenda', '/clientes']);
   });
 
-  it('admin vê também automações, usuárias e permissões', () => {
+  it('admin vê também automações, robô, usuárias e permissões', () => {
     const menu = buildMenu({ ...base, role: 'admin', screens: [] });
-    expect(menu.map((m) => m.label)).toEqual(['Início', 'Automações', 'Usuárias', 'Permissões']);
+    expect(menu.map((m) => m.label)).toEqual(['Início', 'Automações', 'Robô', 'Usuárias', 'Permissões']);
   });
 });
