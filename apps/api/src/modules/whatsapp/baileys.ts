@@ -32,7 +32,7 @@ export interface SocketLike {
     content: Record<string, unknown>,
     options?: Record<string, unknown>,
   ): Promise<{ key: { id?: string | null } } | undefined>;
-  sendPresenceUpdate?(type: 'composing' | 'paused', jid: string): Promise<void>;
+  sendPresenceUpdate?(type: 'composing' | 'recording' | 'paused', jid: string): Promise<void>;
   presenceSubscribe?(jid: string): Promise<void>;
   profilePictureUrl?(jid: string, type?: 'image' | 'preview'): Promise<string | undefined>;
   updateMediaMessage?(message: never): Promise<never>;
@@ -315,9 +315,11 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
         m.kind === 'figurinha'
           ? { sticker: m.data }
           : m.kind === 'imagem'
-          ? { image: m.data, mimetype: m.mime, caption }
+          ? { image: m.data, mimetype: m.mime, caption, ...(m.viewOnce ? { viewOnce: true } : {}) }
           : m.kind === 'video'
-            ? { video: m.data, mimetype: m.mime, caption }
+            ? m.round
+              ? { video: m.data, mimetype: m.mime, ptv: true }
+              : { video: m.data, mimetype: m.mime, caption, ...(m.viewOnce ? { viewOnce: true } : {}) }
             : m.kind === 'audio'
               ? m.voice
                 ? { audio: m.data, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: m.seconds }
@@ -360,10 +362,10 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       if (!s?.presenceSubscribe || info.state !== 'conectado') return;
       await s.presenceSubscribe(await jidFor(s, phoneE164)).catch(() => {});
     },
-    async setTyping(phoneE164, typing) {
+    async setTyping(phoneE164, typing, kind = 'texto') {
       const s = sock;
       if (!s?.sendPresenceUpdate || info.state !== 'conectado') return;
-      await s.sendPresenceUpdate(typing ? 'composing' : 'paused', await jidFor(s, phoneE164)).catch(() => {});
+      await s.sendPresenceUpdate(typing ? (kind === 'audio' ? 'recording' : 'composing') : 'paused', await jidFor(s, phoneE164)).catch(() => {});
     },
     parseWebhook: () => [],
     async status() {

@@ -15,7 +15,8 @@ import type { Db } from '../../db/db';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import type { StoredFile } from './media';
-import { getConversation, sendMessage, sendStoredMedia } from './whatsapp.service';
+import { createCharge } from '../payments/pix.service';
+import { getConversation, sendContactCard, sendMessage, sendStoredMedia } from './whatsapp.service';
 
 const notFound = () => new AppError(404, 'not_found', 'Resposta rápida não encontrada.');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -115,9 +116,10 @@ async function toReplies(db: Db, rows: ReplyRow[]): Promise<QuickReply[]> {
     usageCount: r.usage_count,
     category: r.category_id ? { id: r.category_id, name: r.category_name ?? '', color: r.category_color ?? 'rosa' } : null,
     steps: r.steps.map((s): QuickReplyStep => {
-      if (s.kind === 'texto') return s;
+      if (s.kind !== 'midia') return s;
       const m = media.get(s.mediaId);
-      return { ...s, media: m ? toMediaFile(m) : null };
+      // Respostas antigas não têm "mode": saem normais.
+      return { ...s, mode: s.mode ?? 'normal', media: m ? toMediaFile(m) : null };
     }),
   }));
 }
@@ -192,7 +194,7 @@ export async function renderQuickReply(db: Db, userId: string, conversationId: s
     ...reply,
     editable: isEditableReply(reply),
     steps: reply.steps.map((s) =>
-      s.kind === 'texto' ? { ...s, text: renderTemplate(s.text, vars) } : { ...s, caption: renderTemplate(s.caption, vars) },
+      s.kind === 'texto' ? { ...s, text: renderTemplate(s.text, vars) } : s.kind === 'midia' ? { ...s, caption: renderTemplate(s.caption, vars) } : s,
     ),
   };
 }
@@ -213,21 +215,31 @@ export async function sendQuickReply(ctx: Ctx, userId: string | null, conversati
   const media = await mediaRows(db, reply.steps.flatMap((s) => (s.kind === 'midia' ? [s.mediaId] : [])));
 
   for (const [i, step] of reply.steps.entries()) {
+    const m = step.kind === 'midia' ? media.get(step.mediaId) : undefined;
     if (i > 0 && config.whatsapp.stepDelayMs > 0) {
-      await whatsapp.setTyping?.(conversation.phone, true);
+      // Antes de um áudio aparece "gravando áudio…"; antes do resto, "digitando…".
+      await whatsapp.setTyping?.(conversation.phone, true, m?.mime.startsWith('audio/') ? 'audio' : 'texto');
       await sleep(config.whatsapp.stepDelayMs);
     }
     if (step.kind === 'texto') {
       await sendMessage(ctx, userId, conversationId, renderTemplate(step.text, vars));
-    } else {
-      const m = media.get(step.mediaId);
+    } else if (step.kind === 'midia') {
       if (!m) continue;
+      const mode = step.mode ?? 'normal';
       await sendStoredMedia(ctx, userId, conversation, {
         key: m.storage_key,
         mime: m.mime,
         name: m.file_name,
-        caption: renderTemplate(step.caption, vars),
+        caption: mode === 'figurinha' || mode === 'redondo' ? '' : renderTemplate(step.caption, vars),
+        ...(mode === 'figurinha' ? { kind: 'figurinha' as const } : {}),
+        viewOnce: mode === 'unica',
+        round: mode === 'redondo',
       });
+    } else if (step.kind === 'contato') {
+      await sendContactCard(ctx, userId, conversationId, { name: step.name, phone: step.phone });
+    } else {
+      // Cobrança Pix de verdade (QR + copia e cola), registrada em Cobranças como as do chat.
+      await createCharge(ctx, userId, conversationId, { amountCents: step.amountCents, description: step.description });
     }
   }
   await whatsapp.setTyping?.(conversation.phone, false);

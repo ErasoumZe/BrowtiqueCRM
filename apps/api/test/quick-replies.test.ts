@@ -137,6 +137,33 @@ describe('respostas rápidas', () => {
     expect((await call(app, 'GET', `/api/whatsapp/quick-replies/${qr.id}`, julya)).json().usageCount).toBe(1);
   });
 
+  it('passos novos: visualização única, cartão de contato e cobrança Pix', async () => {
+    await seedUser(db, { name: 'Loren', email: 'loren@browtique.test', role: 'admin' });
+    const admin = await loginAs(app, 'loren@browtique.test');
+    expect((await call(app, 'PUT', '/api/settings/pix', admin, { keyType: 'email', key: 'pix@browtique.com.br', receiverName: 'Browtique', city: 'Juiz de Fora' })).statusCode).toBe(200);
+    const id = await conversation();
+    const media = (await upload('/api/whatsapp/media', { name: 'antes.png', type: 'image/png', data: PNG })).json();
+    const qr = (
+      await call(app, 'POST', '/api/whatsapp/quick-replies', julya, {
+        title: 'Sinal',
+        shortcut: 'sinal',
+        steps: [
+          { kind: 'midia', mediaId: media.id, caption: 'Só para você', mode: 'unica' },
+          { kind: 'contato', name: 'Browtique', phone: '(32) 99999-0000' },
+          { kind: 'pix', amountCents: 2000, description: 'Sinal do Design' },
+        ],
+      })
+    ).json();
+    expect(qr.steps[0].mode).toBe('unica');
+    expect((await call(app, 'POST', `/api/whatsapp/conversations/${id}/quick-replies/${qr.id}/send`, julya, {})).statusCode).toBe(202);
+    expect(sim.sent[0]!.media).toMatchObject({ kind: 'imagem', viewOnce: true });
+    expect(sim.sent[1]!.text).toBe('[contato] Browtique (32) 99999-0000');
+    expect(sim.sent[2]!.text).toContain('Sinal do Design');
+    expect(sim.sent[3]!.text).toMatch(/^000201/); // copia e cola
+    const charges = (await call(app, 'GET', `/api/whatsapp/conversations/${id}/charges`, julya)).json();
+    expect(charges[0]).toMatchObject({ description: 'Sinal do Design', amountCents: 2000 });
+  });
+
   it('exige a tela WhatsApp', async () => {
     expect((await call(app, 'GET', '/api/whatsapp/quick-replies', semWhats)).statusCode).toBe(403);
     expect((await call(app, 'POST', '/api/whatsapp/quick-reply-categories', semWhats, { name: 'x' })).statusCode).toBe(403);

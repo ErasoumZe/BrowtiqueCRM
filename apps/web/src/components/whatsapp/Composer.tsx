@@ -26,6 +26,8 @@ const sizeLabel = (bytes: number) =>
 
 function StepLine({ step }: { step: QuickReplyStep }) {
   if (step.kind === 'texto') return <p className="whitespace-pre-wrap text-sm">{step.text}</p>;
+  if (step.kind === 'contato') return <p className="text-sm">👤 {step.name}</p>;
+  if (step.kind === 'pix') return <p className="text-sm">💳 Pix: {step.description}</p>;
   return (
     <div className="flex items-center gap-2.5">
       {step.media && <MediaThumb media={step.media as MediaFile} className="size-10" />}

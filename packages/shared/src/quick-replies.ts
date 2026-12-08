@@ -49,9 +49,34 @@ const shortcut = z
       .regex(/^[a-z0-9-]+$/, 'Use só letras sem acento, números e hífen no atalho.'),
   );
 
+/** Como o arquivo sai: normal, visualização única (foto/vídeo), vídeo redondo ou figurinha (imagem). */
+export const MEDIA_SEND_MODES = ['normal', 'unica', 'redondo', 'figurinha'] as const;
+export type MediaSendMode = (typeof MEDIA_SEND_MODES)[number];
+export const MEDIA_SEND_MODE_LABELS: Record<MediaSendMode, string> = {
+  normal: 'Normal',
+  unica: 'Visualização única',
+  redondo: 'Vídeo redondo',
+  figurinha: 'Figurinha',
+};
+
 const stepInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('texto'), text: z.string().trim().min(1, 'Escreva o texto da mensagem.').max(4000) }),
-  z.object({ kind: z.literal('midia'), mediaId: z.uuid('Arquivo inválido.'), caption: z.string().trim().max(1000).default('') }),
+  z.object({
+    kind: z.literal('midia'),
+    mediaId: z.uuid('Arquivo inválido.'),
+    caption: z.string().trim().max(1000).default(''),
+    mode: z.enum(MEDIA_SEND_MODES).default('normal'),
+  }),
+  z.object({
+    kind: z.literal('contato'),
+    name: z.string().trim().min(2, 'Nome do contato.').max(80),
+    phone: z.string().trim().min(8, 'Telefone do contato.').max(30),
+  }),
+  z.object({
+    kind: z.literal('pix'),
+    amountCents: z.number().int().min(100, 'Valor mínimo de R$ 1,00.').max(10_000_000),
+    description: z.string().trim().min(2, 'Descreva a cobrança.').max(80),
+  }),
 ]);
 export type QuickReplyStepInput = z.infer<typeof stepInput>;
 
@@ -73,7 +98,9 @@ export interface MediaFile {
 
 export type QuickReplyStep =
   | { kind: 'texto'; text: string }
-  | { kind: 'midia'; mediaId: string; caption: string; media: MediaFile | null };
+  | { kind: 'midia'; mediaId: string; caption: string; mode: MediaSendMode; media: MediaFile | null }
+  | { kind: 'contato'; name: string; phone: string }
+  | { kind: 'pix'; amountCents: number; description: string };
 
 export interface QuickReplyCategory {
   id: string;

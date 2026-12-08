@@ -222,7 +222,17 @@ export async function sendStoredMedia(
   ctx: SendCtx,
   userId: string | null,
   conversation: Conversation,
-  file: { key: string; mime: string; name: string; caption: string; voice?: boolean; seconds?: number; kind?: MediaKind },
+  file: {
+    key: string;
+    mime: string;
+    name: string;
+    caption: string;
+    voice?: boolean;
+    seconds?: number;
+    kind?: MediaKind;
+    viewOnce?: boolean;
+    round?: boolean;
+  },
   replyTo: MessageRefRow | null = null,
 ): Promise<ChatMessage> {
   const data = await ctx.storage.get(file.key);
@@ -236,7 +246,17 @@ export async function sendStoredMedia(
     (opts) =>
       ctx.whatsapp.sendMedia(
         conversation.phone,
-        { kind, data, mime: file.mime, fileName: file.name, caption: file.caption, voice: file.voice, seconds: file.seconds },
+        {
+          kind,
+          data,
+          mime: file.mime,
+          fileName: file.name,
+          caption: file.caption,
+          voice: file.voice,
+          seconds: file.seconds,
+          viewOnce: file.viewOnce,
+          round: file.round,
+        },
         opts,
       ),
   );
@@ -361,7 +381,7 @@ export async function recentStickers(db: Db): Promise<{ messageId: string; url: 
 /** Cartão de contato (ex.: o número de outra profissional ou de uma cliente indicada). */
 export async function sendContactCard(
   ctx: SendCtx,
-  userId: string,
+  userId: string | null,
   conversationId: string,
   contact: { name: string; phone: string },
 ): Promise<ChatMessage> {

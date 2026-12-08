@@ -1,12 +1,17 @@
 import {
+  formatPhone,
+  MEDIA_SEND_MODE_LABELS,
   QR_COLORS,
+  type MediaSendMode,
   type MediaFile,
   type QrColor,
   type QuickReply,
   type QuickReplyCategory,
   type QuickReplyStepInput,
 } from '@browtique/shared';
-import { ArrowDown, ArrowUp, ImagePlus, MessageSquareText, Plus, Tags, Trash2, Type, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, Contact, ImagePlus, Landmark, MessageSquareText, Plus, Tags, Trash2, Type, Zap } from 'lucide-react';
+import { centsToMoney, maskMoney, maskPhone, moneyToCents } from '../masks';
+import { imageToSticker } from '../components/whatsapp/ExtrasUi';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, errorMessage, upload } from '../api';
 import { Modal, Select } from '../components/Modal';
@@ -14,7 +19,11 @@ import { Alert, BackLink, Button, Empty, Field, PageTitle, SearchField } from '.
 import { MediaThumb, QR_COLOR_STYLE, VARIABLES } from '../components/whatsapp/quickReplyUi';
 
 /** Parte em edição: a mídia já enviada fica junto para mostrar a miniatura. */
-type DraftStep = { key: number; kind: 'texto'; text: string } | { key: number; kind: 'midia'; media: MediaFile; caption: string };
+type DraftStep =
+  | { key: number; kind: 'texto'; text: string }
+  | { key: number; kind: 'midia'; media: MediaFile; caption: string; mode: MediaSendMode }
+  | { key: number; kind: 'contato'; name: string; phone: string }
+  | { key: number; kind: 'pix'; amount: string; description: string };
 
 let nextKey = 1;
 
@@ -22,8 +31,19 @@ function toDraft(r: QuickReply | undefined): DraftStep[] {
   if (!r) return [{ key: nextKey++, kind: 'texto', text: '' }];
   return r.steps.flatMap((s): DraftStep[] => {
     if (s.kind === 'texto') return [{ key: nextKey++, kind: 'texto', text: s.text }];
-    return s.media ? [{ key: nextKey++, kind: 'midia', media: s.media, caption: s.caption }] : [];
+    if (s.kind === 'contato') return [{ key: nextKey++, kind: 'contato', name: s.name, phone: formatPhone(s.phone) }];
+    if (s.kind === 'pix') return [{ key: nextKey++, kind: 'pix', amount: centsToMoney(s.amountCents), description: s.description }];
+    return s.media ? [{ key: nextKey++, kind: 'midia', media: s.media, caption: s.caption, mode: s.mode ?? 'normal' }] : [];
   });
+}
+
+const STEP_LABEL: Record<DraftStep['kind'], string> = { texto: 'Texto', midia: 'Arquivo', contato: 'Cartão de contato', pix: 'Cobrança Pix' };
+
+/** Quais modos fazem sentido para cada arquivo. */
+function modesFor(media: MediaFile): MediaSendMode[] {
+  if (media.kind === 'imagem') return ['normal', 'unica', 'figurinha'];
+  if (media.kind === 'video') return ['normal', 'unica', 'redondo'];
+  return ['normal'];
 }
 
 function ReplyEditor({
@@ -57,6 +77,25 @@ function ReplyEditor({
       return copy;
     });
 
+  /** Figurinha precisa ser WebP: converte a foto no navegador e guarda como arquivo novo. */
+  async function chooseMode(step: Extract<DraftStep, { kind: 'midia' }>, mode: MediaSendMode) {
+    if (mode !== 'figurinha' || step.media.mime === 'image/webp') return patch(step.key, { mode });
+    setUploading(true);
+    setError(null);
+    try {
+      const original = await fetch(`/api/whatsapp/media/${step.media.id}`).then((r) => r.blob());
+      const sticker = await imageToSticker(new File([original], step.media.fileName, { type: step.media.mime }));
+      const form = new FormData();
+      form.append('file', new File([sticker], 'figurinha.webp', { type: 'image/webp' }));
+      const media = await upload<MediaFile>('/whatsapp/media', form);
+      patch(step.key, { media, mode, caption: '' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : errorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function addFile(file: File) {
     setUploading(true);
     setError(null);
@@ -64,7 +103,7 @@ function ReplyEditor({
       const form = new FormData();
       form.append('file', file);
       const media = await upload<MediaFile>('/whatsapp/media', form);
-      setSteps((list) => [...list, { key: nextKey++, kind: 'midia', media, caption: '' }]);
+      setSteps((list) => [...list, { key: nextKey++, kind: 'midia', media, caption: '', mode: 'normal' }]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -95,9 +134,12 @@ function ReplyEditor({
       title,
       shortcut,
       categoryId: categoryId || null,
-      steps: steps.map(
-        (s): QuickReplyStepInput => (s.kind === 'texto' ? { kind: 'texto', text: s.text } : { kind: 'midia', mediaId: s.media.id, caption: s.caption }),
-      ),
+      steps: steps.map((s): QuickReplyStepInput => {
+        if (s.kind === 'texto') return { kind: 'texto', text: s.text };
+        if (s.kind === 'contato') return { kind: 'contato', name: s.name, phone: s.phone };
+        if (s.kind === 'pix') return { kind: 'pix', amountCents: moneyToCents(s.amount), description: s.description };
+        return { kind: 'midia', mediaId: s.media.id, caption: s.caption, mode: s.mode };
+      }),
     };
     try {
       if (reply) await api(`/whatsapp/quick-replies/${reply.id}`, { method: 'PUT', body });
@@ -150,7 +192,7 @@ function ReplyEditor({
             <li key={s.key} className="rounded-2xl bg-fundo p-3 ring-1 ring-linha/70">
               <div className="mb-2 flex items-center gap-1 text-xs font-medium text-tinta/50">
                 <span className="flex-1">
-                  {i + 1}. {s.kind === 'texto' ? 'Texto' : 'Arquivo'}
+                  {i + 1}. {STEP_LABEL[s.kind]}
                 </span>
                 <button type="button" aria-label="Subir" disabled={i === 0} onClick={() => move(i, -1)} className="rounded-full p-1 hover:bg-tinta/[0.06] disabled:opacity-30">
                   <ArrowUp className="size-4" />
@@ -186,12 +228,70 @@ function ReplyEditor({
                   placeholder="Oi #primeiroNome! Tudo bem?"
                   className="w-full resize-y rounded-xl border border-linha bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-rosa focus:ring-4 focus:ring-rosa/15"
                 />
+              ) : s.kind === 'contato' ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    aria-label={`Nome do contato da mensagem ${i + 1}`}
+                    required
+                    value={s.name}
+                    onChange={(e) => patch(s.key, { name: e.target.value })}
+                    placeholder="Nome (ex.: Browtique)"
+                    className="h-10 rounded-lg border border-linha bg-white px-3 text-sm outline-none focus:border-rosa"
+                  />
+                  <input
+                    aria-label={`Telefone do contato da mensagem ${i + 1}`}
+                    required
+                    inputMode="tel"
+                    value={s.phone}
+                    onChange={(e) => patch(s.key, { phone: maskPhone(e.target.value) })}
+                    placeholder="(32) 99999-9999"
+                    className="h-10 rounded-lg border border-linha bg-white px-3 text-sm outline-none focus:border-rosa"
+                  />
+                </div>
+              ) : s.kind === 'pix' ? (
+                <div className="grid gap-2 sm:grid-cols-[8rem_1fr]">
+                  <input
+                    aria-label={`Valor do Pix da mensagem ${i + 1}`}
+                    required
+                    inputMode="decimal"
+                    value={s.amount}
+                    onChange={(e) => patch(s.key, { amount: maskMoney(e.target.value) })}
+                    placeholder="R$ 50,00"
+                    className="h-10 rounded-lg border border-linha bg-white px-3 text-sm outline-none focus:border-rosa"
+                  />
+                  <input
+                    aria-label={`Descrição do Pix da mensagem ${i + 1}`}
+                    required
+                    value={s.description}
+                    onChange={(e) => patch(s.key, { description: e.target.value })}
+                    placeholder="Sinal do Design"
+                    className="h-10 rounded-lg border border-linha bg-white px-3 text-sm outline-none focus:border-rosa"
+                  />
+                  <p className="text-xs text-tinta/50 sm:col-span-2">Gera QR Code e copia e cola com a chave Pix do studio, e fica em Cobranças.</p>
+                </div>
               ) : (
                 <div className="flex items-center gap-3">
                   <MediaThumb media={s.media} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{s.media.fileName}</p>
-                    {s.media.kind !== 'audio' && (
+                    {modesFor(s.media).length > 1 && (
+                      <div className="mt-1 flex flex-wrap gap-1" role="group" aria-label={`Como enviar a mensagem ${i + 1}`}>
+                        {modesFor(s.media).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            aria-pressed={s.mode === m}
+                            onClick={() => void chooseMode(s, m)}
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
+                              s.mode === m ? 'bg-bordo text-white' : 'bg-white text-tinta/65 ring-1 ring-linha hover:ring-rosa'
+                            }`}
+                          >
+                            {MEDIA_SEND_MODE_LABELS[m]}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {s.media.kind !== 'audio' && s.mode !== 'figurinha' && s.mode !== 'redondo' && (
                       <input
                         aria-label={`Legenda da mensagem ${i + 1}`}
                         value={s.caption}
@@ -213,6 +313,22 @@ function ReplyEditor({
           </Button>
           <Button type="button" variant="ghost" disabled={steps.length >= 10 || uploading} onClick={() => fileInput.current?.click()}>
             <ImagePlus className="size-4" /> {uploading ? 'Enviando…' : 'Foto, vídeo, áudio ou PDF'}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={steps.length >= 10}
+            onClick={() => setSteps((l) => [...l, { key: nextKey++, kind: 'contato', name: '', phone: '' }])}
+          >
+            <Contact className="size-4" /> Contato
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={steps.length >= 10}
+            onClick={() => setSteps((l) => [...l, { key: nextKey++, kind: 'pix', amount: '', description: '' }])}
+          >
+            <Landmark className="size-4" /> Pix
           </Button>
           <input
             ref={fileInput}

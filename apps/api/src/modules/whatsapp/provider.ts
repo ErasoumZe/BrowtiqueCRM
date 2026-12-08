@@ -65,6 +65,10 @@ export interface OutboundMedia {
   /** Mensagem de voz (Ogg/Opus): aparece com a onda e o microfone no celular da cliente. */
   voice?: boolean;
   seconds?: number;
+  /** Some depois de aberta (foto ou vídeo). */
+  viewOnce?: boolean;
+  /** Vídeo redondo (recado em vídeo). */
+  round?: boolean;
 }
 
 /**
@@ -98,7 +102,8 @@ export interface WhatsAppProvider {
   /** Passa a receber o "digitando…" desta conversa. */
   watchPresence?(phoneE164: string): Promise<void>;
   /** Mostra "digitando…" para a cliente (quando a conexão permite). */
-  setTyping?(phoneE164: string, typing: boolean): Promise<void>;
+  /** "digitando…" ou "gravando áudio…" para a cliente. */
+  setTyping?(phoneE164: string, typing: boolean, kind?: 'texto' | 'audio'): Promise<void>;
   parseWebhook(body: unknown): InboundEvent[];
   status(): Promise<{ connected: boolean; detail: string }>;
   live?: LiveConnection;
@@ -114,7 +119,7 @@ export interface SimulatedSend {
   to: string;
   text: string;
   quoted?: string;
-  media?: { kind: MediaKind; mime: string; fileName: string; size: number };
+  media?: { kind: MediaKind; mime: string; fileName: string; size: number; viewOnce?: boolean; round?: boolean };
 }
 
 /** Simulador: não fala com o WhatsApp. Serve para desenvolvimento e testes. */
@@ -145,7 +150,7 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     },
     async sendMedia(to: string, m: OutboundMedia, opts?: SendOptions) {
       provider.check();
-      provider.sent.push({ to, text: m.caption, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}), media: { kind: m.kind, mime: m.mime, fileName: m.fileName, size: m.data.length } });
+      provider.sent.push({ to, text: m.caption, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}), media: { kind: m.kind, mime: m.mime, fileName: m.fileName, size: m.data.length, ...(m.viewOnce ? { viewOnce: true } : {}), ...(m.round ? { round: true } : {}) } });
       return { providerMessageId: `sim-${randomUUID()}` };
     },
     async setTyping(to: string, typing: boolean) {

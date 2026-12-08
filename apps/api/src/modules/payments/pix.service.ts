@@ -149,7 +149,7 @@ const brDate = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/');
  * Cria a cobrança e manda para a cliente: a imagem do QR Code com a explicação e,
  * em seguida, só o código "copia e cola" (fica fácil de copiar no celular).
  */
-export async function createCharge(ctx: Ctx, userId: string, conversationId: string, input: ChargeCreate): Promise<Charge> {
+export async function createCharge(ctx: Ctx, userId: string | null, conversationId: string, input: ChargeCreate): Promise<Charge> {
   const { db, storage } = ctx;
   const settings = await getPixSettings(db);
   if (!settings) throw new AppError(400, 'pix_not_configured', 'Cadastre a chave Pix do studio antes (Caixa › Chave Pix).');
