@@ -1,4 +1,4 @@
-import type { Expense, ExpenseCategory, Payment, PaymentMethod } from '@browtique/shared';
+import type { CardBrand, Expense, ExpenseCategory, Payment, PaymentMethod } from '@browtique/shared';
 import { utcToSp } from '@browtique/shared';
 import type { Db } from '../../db/db';
 
@@ -14,6 +14,11 @@ interface PaymentRow {
   appointment_starts_at: Date | null;
   service_name: string | null;
   professional_name: string | null;
+  machine_id: string | null;
+  machine_name: string | null;
+  card_brand: CardBrand | null;
+  installments: number | null;
+  fee_cents: number;
   created_at: Date;
 }
 
@@ -21,7 +26,8 @@ const PAYMENT_SELECT = `
   SELECT p.id, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on, p.amount_cents, p.method, p.description,
          c.id AS client_id, c.name AS client_name,
          a.id AS appointment_id, a.starts_at AS appointment_starts_at,
-         s.name AS service_name, pr.name AS professional_name, p.created_at
+         s.name AS service_name, pr.name AS professional_name, p.created_at,
+         p.machine_id, p.machine_name, p.card_brand, p.installments, p.fee_cents
     FROM payments p
     LEFT JOIN clients c ON c.id = p.client_id
     LEFT JOIN appointments a ON a.id = p.appointment_id
@@ -34,6 +40,11 @@ const toPayment = (r: PaymentRow): Payment => ({
   amountCents: r.amount_cents,
   method: r.method,
   description: r.description,
+  machine: r.machine_name ? { id: r.machine_id ?? '', name: r.machine_name } : null,
+  cardBrand: r.card_brand,
+  installments: r.installments,
+  feeCents: r.fee_cents,
+  netCents: r.amount_cents - r.fee_cents,
   client: r.client_id ? { id: r.client_id, name: r.client_name ?? '' } : null,
   appointment:
     r.appointment_id && r.appointment_starts_at
@@ -58,13 +69,19 @@ export async function insertPayment(
     appointmentId: string | null;
     professionalId: string | null;
     commissionPct: number | null;
+    machineId?: string | null;
+    machineName?: string | null;
+    cardBrand?: CardBrand | null;
+    installments?: number | null;
+    feeCents?: number;
     createdBy: string;
   },
 ): Promise<Payment> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO payments
-       (paid_on, amount_cents, method, description, client_id, appointment_id, professional_id, commission_pct, created_by)
-     VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+       (paid_on, amount_cents, method, description, client_id, appointment_id, professional_id, commission_pct, created_by,
+        machine_id, machine_name, card_brand, installments, fee_cents)
+     VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
     [
       data.date,
       data.amountCents,
@@ -75,6 +92,11 @@ export async function insertPayment(
       data.professionalId,
       data.commissionPct,
       data.createdBy,
+      data.machineId ?? null,
+      data.machineName ?? null,
+      data.cardBrand ?? null,
+      data.installments ?? null,
+      data.feeCents ?? 0,
     ],
   );
   const { rows: full } = await db.query<PaymentRow>(`${PAYMENT_SELECT} WHERE p.id = $1`, [rows[0]!.id]);

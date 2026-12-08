@@ -1,4 +1,5 @@
 import {
+  CreditCard,
   Bot,
   Plug,
   Headset,
@@ -44,6 +45,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
   '/campanhas': Megaphone,
   '/atendimento': Headset,
   '/integracoes': Plug,
+  '/pagamentos': CreditCard,
 };
 
 /** Itens que cabem na barra de abas do celular; o resto vai para "Mais". */

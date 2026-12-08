@@ -68,6 +68,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
   const [name, setName] = useState(service?.name ?? '');
   const [duration, setDuration] = useState(String(service?.durationMin ?? 40));
   const [price, setPrice] = useState(service ? centsToMoney(service.priceCents) : '');
+  const [cardPrice, setCardPrice] = useState(service?.cardPriceCents ? centsToMoney(service.cardPriceCents) : '');
   const [share, setShare] = useState(String(service?.commissionPct ?? DEFAULT_COMMISSION_PCT));
   const [active, setActive] = useState(service?.active ?? true);
   const { busy, error, submit } = useSubmit(async () => {
@@ -75,6 +76,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
       name,
       durationMin: Number(duration),
       priceCents: moneyToCents(price),
+      cardPriceCents: moneyToCents(cardPrice) && moneyToCents(cardPrice) !== moneyToCents(price) ? moneyToCents(cardPrice) : null,
       commissionPct: Number(share),
       active,
     };
@@ -102,11 +104,19 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
           onChange={(e) => setDuration(e.target.value)}
         />
         <Field
-          label="Preço (R$)"
+          label="Preço no dinheiro/Pix (R$)"
           inputMode="numeric"
           placeholder="R$ 0,00"
           value={price}
           onChange={(e) => setPrice(maskMoney(e.target.value))}
+        />
+        <Field
+          label="Preço no cartão (R$)"
+          inputMode="numeric"
+          placeholder="Mesmo valor"
+          value={cardPrice}
+          onChange={(e) => setCardPrice(maskMoney(e.target.value))}
+          hint="Só se for diferente. As taxas das maquininhas ficam em Pagamentos."
         />
         <Field
           label="Parte da profissional (%)"
@@ -160,7 +170,8 @@ function ServicesTab({ catalog, reload }: TabProps) {
               <div>
                 <p className={`font-medium ${s.active ? '' : 'text-tinta/40 line-through'}`}>{s.name}</p>
                 <p className="text-sm text-tinta/60">
-                  {s.durationMin} min · {formatPrice(s.priceCents)} · {s.commissionPct}% para a profissional
+                  {s.durationMin} min · {s.priceCents > 0 ? formatPrice(s.priceCents) : 'sob consulta'}
+                  {s.cardPriceCents ? ` (${formatPrice(s.cardPriceCents)} no cartão)` : ''} · {s.commissionPct}% para a profissional
                   {!s.active && ' · inativo'}
                 </p>
               </div>

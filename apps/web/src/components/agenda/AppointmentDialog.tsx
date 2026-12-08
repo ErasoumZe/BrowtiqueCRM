@@ -22,13 +22,23 @@ import { CalendarClock, Check, ChevronRight, MessageCircle, MessageSquareText } 
 import { useAuth } from '../../auth';
 import { centsToMoney, moneyToCents } from '../../masks';
 import { MethodPicker, MoneyField } from '../finance/EntryDialogs';
+import { CardFields, cardBody, NO_CARD, useMachines, type CardChoice } from '../payments/CardFields';
 import { ClientPicker, type ClientChoice } from './ClientPicker';
 
 /** Pagamento do atendimento: quanto foi pago e registro do restante (só para quem tem o Caixa). */
 function PaymentSection({ appointment, onSaved }: { appointment: Appointment; onSaved: () => void }) {
   const remaining = Math.max(0, appointment.priceCents - appointment.paidCents);
+  // Valor no cartão (ex.: R$ 50 no dinheiro, R$ 52 no cartão): vale quando ainda não pagou nada.
+  const cardPrice = appointment.cardPriceCents && appointment.paidCents === 0 ? appointment.cardPriceCents : null;
   const [amount, setAmount] = useState(remaining > 0 ? centsToMoney(remaining) : '');
-  const [method, setMethod] = useState<PaymentMethod>('pix');
+  const [method, setMethodState] = useState<PaymentMethod>('pix');
+  const [card, setCard] = useState<CardChoice>(NO_CARD);
+  const machines = useMachines();
+  const setMethod = (next: PaymentMethod) => {
+    const isCard = (m: PaymentMethod) => m === 'debito' || m === 'credito';
+    if (cardPrice && isCard(next) !== isCard(method)) setAmount(centsToMoney(isCard(next) ? cardPrice : remaining));
+    setMethodState(next);
+  };
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,7 +51,7 @@ function PaymentSection({ appointment, onSaved }: { appointment: Appointment; on
     try {
       await api('/finance/payments', {
         method: 'POST',
-        body: { appointmentId: appointment.id, amountCents: moneyToCents(amount), method, date: appointment.date },
+        body: { appointmentId: appointment.id, amountCents: moneyToCents(amount), method, date: appointment.date, ...cardBody(method, card) },
       });
       onSaved();
     } catch (err) {
@@ -82,6 +92,12 @@ function PaymentSection({ appointment, onSaved }: { appointment: Appointment; on
           {error && <Alert>{error}</Alert>}
           <MoneyField label="Valor recebido" value={amount} onChange={setAmount} />
           <MethodPicker value={method} onChange={setMethod} />
+          {cardPrice && (
+            <p className="-mt-2 mb-4 text-xs text-tinta/50">
+              {formatCents(appointment.priceCents)} no dinheiro/Pix · {formatCents(cardPrice)} no cartão
+            </p>
+          )}
+          <CardFields method={method} amountCents={moneyToCents(amount)} value={card} onChange={setCard} machines={machines} />
           <div className="flex gap-2">
             <Button type="submit" disabled={busy}>
               Confirmar recebimento

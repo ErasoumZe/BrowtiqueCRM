@@ -23,6 +23,7 @@ import { createProviderFromConfig } from './modules/whatsapp/factory';
 import type { WhatsAppProvider } from './modules/whatsapp/provider';
 import { registerFunnelRoutes } from './modules/funnel/funnel.routes';
 import { registerPixRoutes } from './modules/payments/pix.routes';
+import { registerCardMachineRoutes } from './modules/payments/card-machines';
 import { registerAutomationRoutes } from './modules/automations/automations.routes';
 import { registerDashboardRoutes } from './modules/dashboard/dashboard.routes';
 import { registerCampaignRoutes } from './modules/campaigns/campaigns.routes';
@@ -80,6 +81,7 @@ export async function buildApp({
   registerQuickReplyRoutes(app, ctx);
   registerFunnelRoutes(app, ctx);
   registerPixRoutes(app, ctx);
+  registerCardMachineRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
   registerDashboardRoutes(app, ctx);
   // Antes do robô: o "SAIR" da cliente é tratado primeiro.

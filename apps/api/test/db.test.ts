@@ -39,6 +39,7 @@ describe('migrate', () => {
       'bot_sessions',
       'campaign_recipients',
       'campaigns',
+      'card_machines',
       'charges',
       'client_photos',
       'clients',

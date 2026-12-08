@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CARD_BRANDS, MAX_INSTALLMENTS, type CardBrand } from './card-machines';
 
 export const PAYMENT_METHODS = ['pix', 'dinheiro', 'debito', 'credito'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -44,6 +45,10 @@ export const paymentInputSchema = z
     method: methodField,
     date: dateField,
     description: z.string().trim().max(120, 'Descrição muito longa.').optional(),
+    /** Maquininha usada (cartão ou Pix na maquininha): a taxa é calculada e guardada. */
+    machineId: z.uuid('Maquininha inválida.').nullable().optional(),
+    cardBrand: z.enum(CARD_BRANDS, 'Bandeira inválida.').nullable().optional(),
+    installments: z.number().int().min(1).max(MAX_INSTALLMENTS).nullable().optional(),
   })
   .refine((v) => Boolean(v.appointmentId) || (v.description?.length ?? 0) >= 2, 'Descreva o recebimento.');
 export type PaymentInput = z.infer<typeof paymentInputSchema>;
@@ -63,6 +68,13 @@ export interface Payment {
   amountCents: number;
   method: PaymentMethod;
   description: string;
+  /** Maquininha, bandeira e parcelas (quando passou na maquininha). */
+  machine: { id: string; name: string } | null;
+  cardBrand: CardBrand | null;
+  installments: number | null;
+  /** Taxa da maquininha em centavos e o que cai na conta. */
+  feeCents: number;
+  netCents: number;
   client: { id: string; name: string } | null;
   appointment: { id: string; start: string; service: string; professional: string } | null;
   createdAt: string;
@@ -82,6 +94,8 @@ export interface CashSummary {
   from: string;
   to: string;
   incomeCents: number;
+  /** Taxas das maquininhas no período. */
+  feeCents: number;
   expenseCents: number;
   balanceCents: number;
   incomeByMethod: Record<PaymentMethod, number>;

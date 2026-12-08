@@ -4,12 +4,14 @@ import {
   formatCents,
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHODS,
+  CARD_BRAND_LABELS,
   todaySp,
   type CashSummary,
   type Expense,
   type Payment,
 } from '@browtique/shared';
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Landmark, Minus, Plus, Trash2, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, CreditCard, Landmark, Minus, Percent, Plus, Trash2, Wallet } from 'lucide-react';
+import { Link } from 'react-router';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
@@ -146,7 +148,10 @@ export function CashPage() {
       view === 'mes' ? formatNumericDate(p.date).slice(0, 5) : null,
       p.client?.name,
       p.appointment ? `${p.appointment.start} com ${p.appointment.professional}` : null,
-      PAYMENT_METHOD_LABELS[p.method],
+      PAYMENT_METHOD_LABELS[p.method] + (p.installments && p.installments > 1 ? ` ${p.installments}x` : ''),
+      p.cardBrand ? CARD_BRAND_LABELS[p.cardBrand] : null,
+      p.machine?.name,
+      p.feeCents > 0 ? `taxa ${formatCents(p.feeCents)}` : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -159,6 +164,15 @@ export function CashPage() {
         subtitle={<span className="inline-block first-letter:uppercase">{range.label}</span>}
         actions={
           <>
+            {isAdmin && (
+              <Link
+                to="/pagamentos"
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4.5 text-sm font-medium transition hover:bg-tinta/[0.1]"
+              >
+                <CreditCard className="size-4" strokeWidth={2} />
+                Maquininhas e taxas
+              </Link>
+            )}
             {isAdmin && (
               <Button variant="ghost" onClick={() => setPixOpen(true)}>
                 <Landmark className="size-4" strokeWidth={2} />
@@ -231,8 +245,9 @@ export function CashPage() {
 
       {section === 'movimento' && summary && (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Entradas" value={summary.incomeCents} tone="in" icon={<ArrowDownLeft className="size-4" />} />
+            <Stat label="Taxas das maquininhas" value={summary.feeCents} tone="out" icon={<Percent className="size-4" />} />
             <Stat label="Saídas" value={summary.expenseCents} tone="out" icon={<ArrowUpRight className="size-4" />} />
             <Stat label="Saldo" value={summary.balanceCents} tone="total" icon={<Wallet className="size-4" />} />
           </div>

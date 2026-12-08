@@ -95,6 +95,8 @@ const durationMin = z
   .min(5, 'Duração entre 5 e 600 minutos.')
   .max(600, 'Duração entre 5 e 600 minutos.');
 const priceCents = z.number().int().min(0, 'Preço inválido.');
+/** Valor no cartão, quando é diferente do dinheiro/Pix (ex.: R$ 50 no dinheiro, R$ 52 no cartão). */
+const cardPriceCents = z.number().int().min(1, 'Valor no cartão inválido.').nullable();
 /** Comissão da profissional sobre o valor recebido, em %. */
 export const DEFAULT_COMMISSION_PCT = 50;
 const commissionPct = z.number().int().min(0, 'Comissão entre 0 e 100%.').max(100, 'Comissão entre 0 e 100%.');
@@ -104,6 +106,7 @@ export const serviceSchema = z.object({
   name: serviceName,
   durationMin,
   priceCents,
+  cardPriceCents: cardPriceCents.optional(),
   commissionPct: commissionPct.optional(),
   active: z.boolean().optional(),
 });
@@ -114,6 +117,7 @@ export const servicePatchSchema = z
     name: serviceName.optional(),
     durationMin: durationMin.optional(),
     priceCents: priceCents.optional(),
+    cardPriceCents: cardPriceCents.optional(),
     commissionPct: commissionPct.optional(),
     active: z.boolean().optional(),
   })
@@ -220,6 +224,8 @@ export interface Service {
   name: string;
   durationMin: number;
   priceCents: number;
+  /** Valor no cartão; `null` = o mesmo do dinheiro. */
+  cardPriceCents: number | null;
   commissionPct: number;
   active: boolean;
 }
@@ -262,6 +268,8 @@ export interface Appointment {
   /** Preço do serviço e total já recebido, em centavos. */
   priceCents: number;
   paidCents: number;
+  /** Valor no cartão do serviço; `null` = o mesmo. */
+  cardPriceCents: number | null;
 }
 
 /**

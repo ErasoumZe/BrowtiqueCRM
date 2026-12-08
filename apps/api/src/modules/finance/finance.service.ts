@@ -18,6 +18,7 @@ import { AppError, notFound } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import { findProfessional } from '../catalog/catalog.repo';
 import { findAppointment } from '../schedule/schedule.repo';
+import { machineFee } from '../payments/card-machines';
 import {
   commissionContext,
   deleteRow,
@@ -49,7 +50,9 @@ export async function recordPayment(db: Db, actorId: string, input: PaymentInput
     clientId = appointment.client.id;
     description ||= appointment.service.name;
   }
+  const card = await machineFee(db, input);
   const payment = await insertPayment(db, {
+    ...card,
     date: input.date,
     amountCents: input.amountCents,
     method: input.method,
@@ -183,12 +186,15 @@ export async function cashSummary(db: Db, from: string, to: string): Promise<Cas
   for (const p of payments) incomeByMethod[p.method] += p.amountCents;
   const incomeCents = payments.reduce((sum, p) => sum + p.amountCents, 0);
   const expenseCents = expenses.reduce((sum, e) => sum + e.amountCents, 0);
+  const feeCents = payments.reduce((sum, p) => sum + p.feeCents, 0);
   return {
     from,
     to,
     incomeCents,
+    feeCents,
     expenseCents,
-    balanceCents: incomeCents - expenseCents,
+    // O saldo é o que fica de verdade: entradas menos taxas das maquininhas menos despesas.
+    balanceCents: incomeCents - feeCents - expenseCents,
     incomeByMethod,
     payments,
     expenses,

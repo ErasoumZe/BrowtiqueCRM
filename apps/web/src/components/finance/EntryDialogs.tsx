@@ -11,6 +11,7 @@ import { api, errorMessage } from '../../api';
 import { maskMoney, moneyToCents } from '../../masks';
 import { Modal, Select } from '../Modal';
 import { Alert, Button, Field, Segmented } from '../ui';
+import { CardFields, cardBody, NO_CARD, useMachines, type CardChoice } from '../payments/CardFields';
 
 export function MethodPicker({ value, onChange }: { value: PaymentMethod; onChange: (m: PaymentMethod) => void }) {
   return (
@@ -62,10 +63,12 @@ export function PaymentDialog({ date, onClose, onSaved }: { date: string; onClos
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('pix');
   const [day, setDay] = useState(date);
+  const [card, setCard] = useState<CardChoice>(NO_CARD);
+  const machines = useMachines();
   const { busy, error, submit } = useSave(async () => {
     await api('/finance/payments', {
       method: 'POST',
-      body: { description, amountCents: moneyToCents(amount), method, date: day },
+      body: { description, amountCents: moneyToCents(amount), method, date: day, ...cardBody(method, card) },
     });
     onSaved();
   });
@@ -85,6 +88,7 @@ export function PaymentDialog({ date, onClose, onSaved }: { date: string; onClos
           <Field label="Data" type="date" required value={day} onChange={(e) => setDay(e.target.value)} />
         </div>
         <MethodPicker value={method} onChange={setMethod} />
+        <CardFields method={method} amountCents={moneyToCents(amount)} value={card} onChange={setCard} machines={machines} />
         <Button type="submit" size="lg" disabled={busy} className="mt-2 w-full">
           Registrar recebimento
         </Button>

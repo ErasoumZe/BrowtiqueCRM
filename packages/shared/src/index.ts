@@ -16,3 +16,4 @@ export * from './ai';
 export * from './campaigns';
 export * from './desk';
 export * from './integrations';
+export * from './card-machines';
