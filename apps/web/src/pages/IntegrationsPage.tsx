@@ -13,7 +13,7 @@ import { Alert, Button, Field, PageTitle, Switch } from '../components/ui';
 import { Card } from './AutomationsPage';
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—');
-const link = 'inline-flex h-10 items-center gap-2 rounded-full bg-tinta/[0.06] px-4 text-sm font-medium transition hover:bg-tinta/[0.1]';
+const link = 'inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full bg-tinta/[0.06] px-4 text-sm font-medium transition hover:bg-tinta/[0.1]';
 
 /** Integrações: baixar dados, webhooks, API própria e Meta Pixel. Só a admin. */
 export function IntegrationsPage() {
@@ -57,7 +57,7 @@ export function IntegrationsPage() {
             <Download className="size-4" /> Backup completo
           </a>
           <a href="/api/export/contacts.vcf" download className={link}>
-            <Download className="size-4" /> Contatos (Google Contatos / celular)
+            <Download className="size-4" /> Contatos (Google/celular)
           </a>
           <a href="/api/export/clients.csv" download className={link}>
             <Download className="size-4" /> Clientes (planilha)

@@ -166,8 +166,8 @@ function ServicesTab({ catalog, reload }: TabProps) {
       ) : (
         <ul className="list-card">
           {catalog.services.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div>
+            <li key={s.id} className="flex items-center justify-between gap-3 p-4">
+              <div className="min-w-0">
                 <p className={`font-medium ${s.active ? '' : 'text-tinta/40 line-through'}`}>{s.name}</p>
                 <p className="text-sm text-tinta/60">
                   {s.durationMin} min · {s.priceCents > 0 ? formatPrice(s.priceCents) : 'sob consulta'}
@@ -175,7 +175,7 @@ function ServicesTab({ catalog, reload }: TabProps) {
                   {!s.active && ' · inativo'}
                 </p>
               </div>
-              <Button variant="ghost" onClick={() => setEditing(s)}>
+              <Button variant="ghost" className="shrink-0" onClick={() => setEditing(s)}>
                 Editar
               </Button>
             </li>
@@ -286,14 +286,14 @@ function ProfessionalsTab({ catalog, reload }: TabProps) {
       ) : (
         <ul className="list-card">
           {catalog.professionals.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div>
+            <li key={p.id} className="flex items-center justify-between gap-3 p-4">
+              <div className="min-w-0">
                 <p className={`font-medium ${p.active ? '' : 'text-tinta/40 line-through'}`}>{p.name}</p>
                 <p className="text-sm text-tinta/60">
                   {p.serviceIds.map((id) => names.get(id)).filter(Boolean).join(', ') || 'Nenhum serviço'}
                 </p>
               </div>
-              <Button variant="ghost" onClick={() => setEditing(p)}>
+              <Button variant="ghost" className="shrink-0" onClick={() => setEditing(p)}>
                 Editar
               </Button>
             </li>

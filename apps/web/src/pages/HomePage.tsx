@@ -236,7 +236,7 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
           )}
 
           {!data || !layout ? (
-            <div className="grid auto-rows-[172px] grid-cols-2 gap-4 md:grid-cols-4" aria-busy>
+            <div className="grid auto-rows-[172px] grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-busy>
               {[...Array(6)].map((_, i) => (
                 <div key={i} className={`animate-pulse rounded-[26px] bg-tinta/[0.05] ${i % 3 === 0 ? 'col-span-2' : ''}`} />
               ))}
@@ -256,7 +256,7 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
               onDragCancel={() => setActiveId(null)}
             >
               <SortableContext items={visible.map((w) => w.kind)} strategy={() => null}>
-                <div className="grid auto-rows-[172px] grid-flow-row-dense grid-cols-2 gap-4 md:grid-cols-4" data-testid="painel">
+                <div className="grid auto-rows-[172px] grid-flow-row-dense grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" data-testid="painel">
                   {visible.map((w, i) => (
                     <Tile
                       key={w.kind}

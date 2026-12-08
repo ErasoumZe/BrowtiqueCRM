@@ -39,10 +39,10 @@ function shiftMonth(date: string, delta: number) {
 
 function Stat({ label, value, tone, icon }: { label: string; value: number; tone: 'in' | 'out' | 'total'; icon: ReactNode }) {
   return (
-    <div className="card p-5">
-      <div className="flex items-center gap-2 text-sm text-tinta/55">
+    <div className="card p-4 sm:p-5">
+      <div className="flex items-center gap-2 text-[13px] leading-tight text-tinta/55 sm:text-sm">
         <span
-          className={`flex size-7 items-center justify-center rounded-full ${
+          className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
             tone === 'in' ? 'bg-rosa-claro/40 text-bordo' : tone === 'out' ? 'bg-tinta/[0.06] text-tinta/60' : 'bg-bordo text-white'
           }`}
         >
@@ -51,7 +51,7 @@ function Stat({ label, value, tone, icon }: { label: string; value: number; tone
         {label}
       </div>
       <p
-        className={`mt-3 text-[28px] leading-none font-semibold tracking-tight tabular-nums ${
+        className={`mt-3 text-[22px] leading-none sm:text-[28px] font-semibold tracking-tight tabular-nums ${
           tone === 'total' && value < 0 ? 'text-bordo' : ''
         }`}
       >
@@ -245,14 +245,14 @@ export function CashPage() {
 
       {section === 'movimento' && summary && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <Stat label="Entradas" value={summary.incomeCents} tone="in" icon={<ArrowDownLeft className="size-4" />} />
             <Stat label="Taxas das maquininhas" value={summary.feeCents} tone="out" icon={<Percent className="size-4" />} />
             <Stat label="Saídas" value={summary.expenseCents} tone="out" icon={<ArrowUpRight className="size-4" />} />
             <Stat label="Saldo" value={summary.balanceCents} tone="total" icon={<Wallet className="size-4" />} />
           </div>
 
-          <div className="card mt-4 grid gap-4 p-5 sm:grid-cols-4">
+          <div className="card mt-4 grid grid-cols-2 gap-4 p-4 sm:grid-cols-4 sm:p-5">
             {PAYMENT_METHODS.map((m) => (
               <div key={m}>
                 <p className="text-sm text-tinta/50">{PAYMENT_METHOD_LABELS[m]}</p>

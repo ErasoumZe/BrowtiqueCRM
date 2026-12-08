@@ -36,7 +36,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
-import { Alert, Button, Empty, PageTitle, SearchField } from '../components/ui';
+import { Alert, Button, Empty, PageTitle, ScrollRow, SearchField } from '../components/ui';
 import { StageBar } from '../components/funnel/StageBar';
 import { PendingCharges } from '../components/payments/PixUi';
 import { ConversationBars } from '../components/whatsapp/ScheduleUi';
@@ -357,7 +357,7 @@ function Thread({
     <div className="relative flex h-full min-h-0">
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-[62px] shrink-0 items-center gap-2 border-b border-linha/70 bg-white px-3">
-          <Link to="/whatsapp" className="-ml-1 rounded-full p-1 text-bordo md:hidden" aria-label="Voltar para conversas">
+          <Link to="/whatsapp" className="-ml-1 rounded-full p-1 text-bordo lg:hidden" aria-label="Voltar para conversas">
             <ChevronLeft className="size-6" strokeWidth={2.2} />
           </Link>
           <button type="button" onClick={() => setPanel(true)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label="Dados do contato">
@@ -601,7 +601,7 @@ export function WhatsAppPage() {
   return (
     <section>
       {/* No celular, com a conversa aberta, o chat ocupa a tela toda. */}
-      <div className={id ? 'hidden md:block' : undefined}>
+      <div className={id ? 'hidden lg:block' : undefined}>
         <PageTitle
           subtitle={
             conversations
@@ -656,7 +656,7 @@ export function WhatsAppPage() {
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-bordo/[0.07] px-4 py-3 text-sm text-bordo" role="alert">
             <span className="min-w-0 flex-1">WhatsApp desconectado. {status.detail}</span>
             {usesQr && isAdmin && (
-              <Button size="md" onClick={() => setDialog('connection')}>
+              <Button size="md" className="w-full sm:w-auto" onClick={() => setDialog('connection')}>
                 Conectar celular
               </Button>
             )}
@@ -666,14 +666,14 @@ export function WhatsAppPage() {
       </div>
 
       <div
-        className={`card flex overflow-hidden md:h-[calc(100dvh-13.5rem)] md:min-h-[460px] ${
+        className={`card flex overflow-hidden lg:h-[calc(100dvh-13.5rem)] lg:min-h-[460px] ${
           id ? 'h-[calc(100dvh-10rem)] min-h-[360px]' : 'h-[calc(100dvh-17rem)] min-h-[360px]'
         }`}
       >
-        <aside className={`flex w-full min-w-0 flex-col border-linha/70 md:w-[360px] md:shrink-0 md:border-r ${id ? 'hidden md:flex' : 'flex'}`}>
+        <aside className={`flex w-full min-w-0 flex-col border-linha/70 lg:w-[340px] lg:shrink-0 lg:border-r xl:w-[360px] ${id ? 'hidden lg:flex' : 'flex'}`}>
           <div className="space-y-3 border-b border-linha/70 p-3 [&>div]:mb-0">
             <SearchField placeholder="Buscar nome ou telefone (Ctrl+K)" title="Atalhos: Ctrl+K busca · Alt+↑/↓ muda de conversa · Alt+1…5 filtros" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
-            <div role="tablist" aria-label="Filtro" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
+            <ScrollRow label="Filtro" className="pb-0.5">
               {FILTERS.map((f) => (
                 <button
                   key={f.value}
@@ -688,9 +688,9 @@ export function WhatsAppPage() {
                   {f.label}
                 </button>
               ))}
-            </div>
+            </ScrollRow>
             {(stageTabs.length > 0 || tags.length > 0) && (
-              <div role="tablist" aria-label="Pastas do funil e etiquetas" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
+              <ScrollRow label="Pastas do funil e etiquetas" className="pb-0.5">
                 {stageTabs.map((s) => {
                   const on = tab?.kind === "stageId" && tab.id === s.id;
                   return (
@@ -724,7 +724,7 @@ export function WhatsAppPage() {
                     </button>
                   );
                 })}
-              </div>
+              </ScrollRow>
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -740,7 +740,7 @@ export function WhatsAppPage() {
           </div>
         </aside>
 
-        <div className={`min-w-0 flex-1 ${id ? 'block' : 'hidden md:block'}`}>
+        <div className={`min-w-0 flex-1 ${id ? 'block' : 'hidden lg:block'}`}>
           {selected ? (
             <Thread conversation={selected} features={status?.features} typing={typing[selected.id] ?? false} onChanged={refresh} />
           ) : (

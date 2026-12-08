@@ -24,7 +24,7 @@ import { useIncomingNotifications } from './whatsapp/notify';
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
-import { Logo } from '../brand/Logo';
+import { Logo, Monogram } from '../brand/Logo';
 import { buildMenu, type MenuItem } from '../menu';
 import { Modal } from './Modal';
 
@@ -73,16 +73,17 @@ function SidebarLink({ item }: { item: MenuItem }) {
     <NavLink
       to={item.to}
       end={item.to === '/'}
+      title={item.label}
       className={({ isActive }) =>
-        `group flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] transition duration-200 ease-apple ${
+        `group flex items-center justify-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] lg:justify-start lg:py-2 transition duration-200 ease-apple ${
           isActive ? 'bg-bordo font-medium text-white shadow-sm' : 'text-tinta/75 hover:bg-tinta/[0.05] hover:text-tinta'
         }`
       }
     >
       {({ isActive }) => (
         <>
-          <Icon className={`size-[18px] ${isActive ? 'text-white' : 'text-bordo/80'}`} strokeWidth={1.8} />
-          {item.label}
+          <Icon className={`size-[18px] shrink-0 ${isActive ? 'text-white' : 'text-bordo/80'}`} strokeWidth={1.8} />
+          <span className="sr-only lg:not-sr-only">{item.label}</span>
         </>
       )}
     </NavLink>
@@ -135,11 +136,12 @@ export function Layout() {
   return (
     <div className="min-h-dvh md:flex">
       {/* Computador: barra lateral translúcida */}
-      <aside className="glass sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-linha/80 md:flex">
-        <div className="px-6 pt-8 pb-7">
-          <Logo className="h-[27px] text-bordo" />
+      <aside className="glass sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col border-r border-linha/80 md:flex lg:w-64">
+        <div className="flex justify-center px-3 pt-7 pb-6 lg:justify-start lg:px-6 lg:pt-8 lg:pb-7">
+          <Monogram className="h-8 text-bordo lg:hidden" />
+          <Logo className="hidden h-[27px] text-bordo lg:block" />
         </div>
-        <nav aria-label="Menu principal" className="flex-1 overflow-y-auto px-3">
+        <nav aria-label="Menu principal" className="flex-1 overflow-y-auto px-3 [scrollbar-width:thin]">
           <ul className="space-y-0.5">
             {menu.map((item) => (
               <li key={item.to}>
@@ -148,9 +150,9 @@ export function Layout() {
             ))}
           </ul>
         </nav>
-        <div className="m-3 flex items-center gap-3 rounded-2xl bg-white/70 p-3 ring-1 ring-linha/70">
+        <div className="m-3 flex flex-col items-center gap-2 rounded-2xl bg-white/70 p-2 ring-1 ring-linha/70 lg:flex-row lg:gap-3 lg:p-3">
           <Avatar name={me.name} />
-          <div className="min-w-0 flex-1">
+          <div className="hidden min-w-0 flex-1 lg:block">
             <p className="truncate text-sm font-medium">{me.name}</p>
             <p className="text-xs text-tinta/50">{me.role === 'admin' ? 'Administradora' : 'Equipe'}</p>
           </div>
@@ -172,7 +174,7 @@ export function Layout() {
         <Avatar name={me.name} />
       </header>
 
-      <main className="min-w-0 flex-1 px-4 pt-6 pb-28 md:px-10 md:pt-10 md:pb-12">
+      <main className="min-w-0 flex-1 px-4 pt-6 pb-28 md:px-8 md:pt-10 md:pb-12 lg:px-10">
         <div className="mx-auto max-w-6xl">
           <Outlet />
         </div>

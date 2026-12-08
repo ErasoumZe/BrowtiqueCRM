@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
-import { Alert, AuthCard, Button, Field } from '../components/ui';
+import { Alert, AuthCard, Button, PasswordField } from '../components/ui';
 
 export function AcceptInvitePage() {
   const { token = '' } = useParams();
@@ -36,18 +36,16 @@ export function AcceptInvitePage() {
     <AuthCard title="Crie sua senha">
       <form onSubmit={onSubmit}>
         {error && <Alert>{error}</Alert>}
-        <Field
+        <PasswordField
           label="Nova senha"
-          type="password"
           autoComplete="new-password"
           minLength={8}
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <Field
+        <PasswordField
           label="Repita a senha"
-          type="password"
           autoComplete="new-password"
           minLength={8}
           required

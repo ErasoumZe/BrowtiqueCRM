@@ -549,7 +549,7 @@ export function QuickRepliesPage() {
                     </span>
                     <Preview reply={r} />
                   </span>
-                  {r.usageCount > 0 && <span className="shrink-0 text-xs text-tinta/40">{r.usageCount}× usada</span>}
+                  {r.usageCount > 0 && <span className="hidden shrink-0 text-xs text-tinta/40 sm:inline">{r.usageCount}× usada</span>}
                 </button>
               </li>
             ))}

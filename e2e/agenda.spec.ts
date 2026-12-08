@@ -6,7 +6,7 @@ const DAY = '2026-12-15';
 async function loginAdmin(page: Page) {
   await page.goto('/login');
   await page.getByLabel('E-mail').fill('loren@browtique.test');
-  await page.getByLabel('Senha').fill('senha-e2e-123');
+  await page.getByLabel('Senha', { exact: true }).fill('senha-e2e-123');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: /Bom dia|Boa tarde|Boa noite/ })).toBeVisible();
 }
@@ -22,7 +22,7 @@ test('configura o studio, marca, recusa conflito e registra no histórico', asyn
   await page.getByRole('button', { name: 'Novo serviço' }).click();
   await page.getByLabel('Nome do serviço').fill('Design de sobrancelhas');
   await page.getByLabel('Duração (minutos)').fill('40');
-  await page.getByLabel('Preço (R$)').fill('65,00');
+  await page.getByLabel('Preço no dinheiro/Pix (R$)').fill('65,00');
   await page.getByRole('button', { name: 'Salvar serviço' }).click();
   await expect(page.getByText('40 min · R$ 65,00')).toBeVisible();
 

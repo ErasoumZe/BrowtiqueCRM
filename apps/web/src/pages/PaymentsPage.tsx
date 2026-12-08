@@ -460,8 +460,8 @@ function CardPriceRow({ service, machine, onSaved }: { service: Service; machine
   }
 
   return (
-    <li className="grid items-center gap-3 p-4 sm:grid-cols-[1fr_auto_auto]">
-      <div className="min-w-0">
+    <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
         <p className="font-medium">{service.name}</p>
         <p className="text-sm text-tinta/50">
           Dinheiro/Pix: {service.priceCents > 0 ? formatCents(service.priceCents) : 'sob consulta'}
@@ -477,17 +477,19 @@ function CardPriceRow({ service, machine, onSaved }: { service: Service; machine
         </p>
         {error && <p className="mt-1 text-sm text-bordo">{error}</p>}
       </div>
-      <input
-        aria-label={`Valor no cartão de ${service.name}`}
-        inputMode="numeric"
-        placeholder="Mesmo valor"
-        value={value}
-        onChange={(e) => setValue(maskMoney(e.target.value))}
-        className="h-10 w-36 rounded-xl border border-linha bg-white px-3 text-right text-[15px] tabular-nums outline-none transition placeholder:text-tinta/35 focus:border-rosa focus:ring-4 focus:ring-rosa/15"
-      />
-      <Button variant={dirty ? 'primary' : 'ghost'} disabled={busy || !dirty} onClick={() => void save(cents || null)}>
-        Salvar
-      </Button>
+      <div className="flex shrink-0 gap-2">
+        <input
+          aria-label={`Valor no cartão de ${service.name}`}
+          inputMode="numeric"
+          placeholder="Mesmo valor"
+          value={value}
+          onChange={(e) => setValue(maskMoney(e.target.value))}
+          className="h-10 min-w-0 flex-1 rounded-xl border border-linha bg-white px-3 text-right text-[15px] tabular-nums outline-none transition placeholder:text-tinta/35 focus:border-rosa focus:ring-4 focus:ring-rosa/15 sm:w-36 sm:flex-none"
+        />
+        <Button variant={dirty ? 'primary' : 'ghost'} disabled={busy || !dirty} onClick={() => void save(cents || null)}>
+          Salvar
+        </Button>
+      </div>
     </li>
   );
 }

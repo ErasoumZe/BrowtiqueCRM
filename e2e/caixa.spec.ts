@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 async function loginAdmin(page: Page) {
   await page.goto('/login');
   await page.getByLabel('E-mail').fill('loren@browtique.test');
-  await page.getByLabel('Senha').fill('senha-e2e-123');
+  await page.getByLabel('Senha', { exact: true }).fill('senha-e2e-123');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: /Bom dia|Boa tarde|Boa noite/ })).toBeVisible();
 }

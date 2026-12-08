@@ -1,7 +1,11 @@
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Search } from 'lucide-react';
 import { Link } from 'react-router';
 import {
+  useCallback,
+  useEffect,
   useId,
+  useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -23,7 +27,9 @@ export function PageTitle({
         <h1 className="text-[28px] font-semibold leading-tight md:text-[34px]">{children}</h1>
         {subtitle && <p className="mt-1 text-[15px] text-tinta/55">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto [&>*]:grow [&>*]:basis-auto [&>*]:justify-center [&>*]:whitespace-nowrap sm:[&>*]:grow-0">{actions}</div>
+      )}
     </header>
   );
 }
@@ -39,10 +45,12 @@ export function SectionTitle({ children, actions }: { children: ReactNode; actio
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-offwhite p-5">
-      {/* Luzes suaves da paleta ao fundo */}
-      <div aria-hidden className="pointer-events-none absolute -top-40 -left-32 h-[28rem] w-[28rem] rounded-full bg-rosa-claro/50 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -right-40 -bottom-48 h-[32rem] w-[32rem] rounded-full bg-rosa/25 blur-3xl" />
+    <main className="relative flex min-h-dvh items-center justify-center bg-offwhite p-5">
+      {/* Luzes suaves da paleta ao fundo, numa camada própria: assim o cartão não desliza quando o celular foca um campo. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-40 -left-32 h-[28rem] w-[28rem] rounded-full bg-rosa-claro/50 blur-3xl" />
+        <div className="absolute -right-40 -bottom-48 h-[32rem] w-[32rem] rounded-full bg-rosa/25 blur-3xl" />
+      </div>
       <div className="relative w-full max-w-[400px] rounded-[28px] bg-white/80 p-8 shadow-float ring-1 ring-white/60 backdrop-blur-2xl sm:p-10">
         <Logo className="mx-auto h-7 text-bordo" />
         <h1 className="mt-8 text-center text-2xl font-semibold">{title}</h1>
@@ -76,6 +84,98 @@ export function Field({
 }
 
 export { inputBase };
+
+/**
+ * Linha que desliza para o lado (filtros, etiquetas): esmaece na borda quando tem mais coisa,
+ * rola com a roda do mouse e mostra setinhas no computador. No celular, é só arrastar.
+ */
+export function ScrollRow({ children, className = '', label }: { children: ReactNode; className?: string; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    setEdges({ left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    for (const child of Array.from(el.children)) ro.observe(child);
+    // Roda do mouse (para cima/baixo) vira rolagem para o lado.
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      el.scrollLeft += e.deltaY;
+      e.preventDefault();
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [update, children]);
+  const mask = `linear-gradient(to right, ${edges.left ? 'transparent, #000 28px' : '#000, #000'}, ${edges.right ? '#000 calc(100% - 28px), transparent' : '#000, #000'})`;
+  const nudge = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.7, behavior: 'smooth' });
+  const arrow = 'absolute top-1/2 hidden size-7 -translate-y-1/2 items-center justify-center rounded-full bg-white text-tinta/60 shadow-card ring-1 ring-linha/80 transition hover:text-bordo pointer-fine:flex';
+  return (
+    <div className="relative">
+      <div
+        ref={ref}
+        role="tablist"
+        aria-label={label}
+        onScroll={update}
+        style={{ maskImage: mask, WebkitMaskImage: mask }}
+        className={`flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${className}`}
+      >
+        {children}
+      </div>
+      {edges.left && (
+        <button type="button" tabIndex={-1} aria-hidden onClick={() => nudge(-1)} className={`${arrow} left-0`}>
+          <ChevronLeft className="size-4" />
+        </button>
+      )}
+      {edges.right && (
+        <button type="button" tabIndex={-1} aria-hidden onClick={() => nudge(1)} className={`${arrow} right-0`}>
+          <ChevronRight className="size-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Campo de senha com o olhinho para mostrar/esconder. */
+export function PasswordField({
+  label,
+  id,
+  hint,
+  ...props
+}: { label: string; hint?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const autoId = useId();
+  const inputId = id ?? autoId;
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="mb-4">
+      <label htmlFor={inputId} className="mb-1.5 block text-[13px] font-medium text-tinta/70">
+        {label}
+      </label>
+      <div className="relative">
+        <input id={inputId} type={visible ? 'text' : 'password'} className={`${inputBase} pr-12`} {...props} />
+        <button
+          type="button"
+          onClick={() => setVisible(!visible)}
+          aria-label={visible ? 'Esconder senha' : 'Mostrar senha'}
+          aria-pressed={visible}
+          className="absolute top-1/2 right-1.5 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-tinta/45 transition hover:bg-tinta/[0.05] hover:text-bordo focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rosa/25"
+        >
+          {visible ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+        </button>
+      </div>
+      {hint && <p className="mt-1 text-xs text-tinta/45">{hint}</p>}
+    </div>
+  );
+}
 
 export function SearchField(props: InputHTMLAttributes<HTMLInputElement>) {
   return (
