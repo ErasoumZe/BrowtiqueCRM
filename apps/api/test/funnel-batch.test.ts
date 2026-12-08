@@ -14,7 +14,7 @@ beforeEach(async () => {
   ({ app, db } = await makeTestApp());
   await seedUser(db, { name: 'Julya', email: 'julya@browtique.test', screens: ['funil'] });
   julya = await loginAs(app, 'julya@browtique.test');
-  [main] = (await call(app, 'GET', '/api/funnels', julya)).json() as Funnel[];
+  main = ((await call(app, 'GET', '/api/funnels', julya)).json() as Funnel[])[0]!;
   other = (await call(app, 'POST', '/api/funnels', julya, { name: 'Pós-venda' })).json() as Funnel;
 });
 afterEach(async () => {
