@@ -1,6 +1,7 @@
 import {
   BOT_ACTION_LABELS,
   BOT_ACTIONS,
+  BOT_MAX_DEPTH,
   menuText,
   type BotAction,
   type BotKeyword,
@@ -48,6 +49,104 @@ function ReplyPicker({
   );
 }
 
+/** Lista de opções de um menu; "Abrir outro menu" mostra outra lista dentro (até 3 níveis). */
+function OptionsEditor({
+  options,
+  onChange,
+  replies,
+  depth,
+}: {
+  options: BotOption[];
+  onChange: (next: BotOption[]) => void;
+  replies: QuickReply[];
+  depth: number;
+}) {
+  const setOption = (i: number, patch: Partial<BotOption>) => onChange(options.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const moveOption = (i: number, d: -1 | 1) => {
+    const list = [...options];
+    const [item] = list.splice(i, 1);
+    list.splice(i + d, 0, item!);
+    onChange(list);
+  };
+  const actions = BOT_ACTIONS.filter((a) => a !== 'submenu' || depth < BOT_MAX_DEPTH);
+  return (
+    <div className="mb-4">
+      <ul className="mb-3 space-y-3">
+        {options.map((o, i) => (
+          <li key={i} className={`rounded-2xl p-4 ${depth % 2 ? 'bg-fundo' : 'bg-white ring-1 ring-linha'}`}>
+            <div className="mb-2 flex items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-bordo text-sm font-semibold text-white">{i + 1}</span>
+              <input
+                aria-label={`Nome da opção ${i + 1}${depth > 1 ? ` (submenu nível ${depth})` : ''}`}
+                value={o.label}
+                onChange={(e) => setOption(i, { label: e.target.value })}
+                className="h-10 min-w-0 flex-1 rounded-xl border border-linha bg-white px-3 text-[15px] outline-none focus:border-rosa"
+              />
+              <button type="button" aria-label="Subir" disabled={i === 0} onClick={() => moveOption(i, -1)} className="rounded-lg p-1.5 text-tinta/50 hover:bg-white disabled:opacity-30">
+                <ArrowUp className="size-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Descer"
+                disabled={i === options.length - 1}
+                onClick={() => moveOption(i, 1)}
+                className="rounded-lg p-1.5 text-tinta/50 hover:bg-white disabled:opacity-30"
+              >
+                <ArrowDown className="size-4" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Tirar opção ${i + 1}`}
+                disabled={options.length === 1}
+                onClick={() => onChange(options.filter((_, j) => j !== i))}
+                className="rounded-lg p-1.5 text-tinta/50 hover:bg-white hover:text-rose-700 disabled:opacity-30"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+            <Select
+              label="O que acontece"
+              value={o.action}
+              onChange={(e) => {
+                const action = e.target.value as BotAction;
+                setOption(i, {
+                  action,
+                  ...(action === 'submenu' && o.options.length === 0
+                    ? { options: [{ label: 'Opção', action: 'texto', text: '', quickReplyId: null, options: [] }] }
+                    : {}),
+                });
+              }}
+            >
+              {actions.map((a) => (
+                <option key={a} value={a}>
+                  {BOT_ACTION_LABELS[a]}
+                </option>
+              ))}
+            </Select>
+            {o.action === 'texto' && (
+              <ReplyPicker label="Resposta" text={o.text} quickReplyId={o.quickReplyId} replies={replies} onChange={(v) => setOption(i, v)} />
+            )}
+            {o.action === 'submenu' && (
+              <>
+                <Field label="Frase antes das opções (opcional)" placeholder="Sobre qual procedimento?" value={o.text} onChange={(e) => setOption(i, { text: e.target.value })} />
+                <p className="mb-2 text-[13px] font-medium text-tinta/70">Opções deste submenu ("0" volta):</p>
+                <OptionsEditor options={o.options} onChange={(next) => setOption(i, { options: next })} replies={replies} depth={depth + 1} />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Button
+        variant="ghost"
+        disabled={options.length >= 9}
+        onClick={() => onChange([...options, { label: 'Nova opção', action: 'texto', text: '', quickReplyId: null, options: [] }])}
+      >
+        <Plus className="size-4" /> Opção{depth > 1 ? ' no submenu' : ''}
+      </Button>
+    </div>
+  );
+}
+
 export function ChatbotPage() {
   const [s, setS] = useState<ChatbotSettings | null>(null);
   const [replies, setReplies] = useState<QuickReply[]>([]);
@@ -73,13 +172,6 @@ export function ChatbotPage() {
 
   if (!s) return <p className="py-10 text-center text-sm text-tinta/45">{error ?? 'Carregando…'}</p>;
   const set = (patch: Partial<ChatbotSettings>) => setS({ ...s, ...patch });
-  const setOption = (i: number, patch: Partial<BotOption>) => set({ options: s.options.map((o, j) => (j === i ? { ...o, ...patch } : o)) });
-  const moveOption = (i: number, d: -1 | 1) => {
-    const list = [...s.options];
-    const [item] = list.splice(i, 1);
-    list.splice(i + d, 0, item!);
-    set({ options: list });
-  };
   const setKeyword = (i: number, patch: Partial<BotKeyword>) => set({ keywords: s.keywords.map((k, j) => (j === i ? { ...k, ...patch } : k)) });
 
   return (
@@ -125,62 +217,8 @@ export function ChatbotPage() {
       </Card>
 
       <Card icon={<ListOrdered className="size-5" />} title="Menu" subtitle='A cliente responde com o número. "menu" mostra de novo.'>
-        <ul className="mb-4 space-y-3">
-          {s.options.map((o, i) => (
-            <li key={i} className="rounded-2xl bg-fundo p-4">
-              <div className="mb-2 flex items-center gap-2">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-bordo text-sm font-semibold text-white">{i + 1}</span>
-                <input
-                  aria-label={`Nome da opção ${i + 1}`}
-                  value={o.label}
-                  onChange={(e) => setOption(i, { label: e.target.value })}
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-linha bg-white px-3 text-[15px] outline-none focus:border-rosa"
-                />
-                <button type="button" aria-label="Subir" disabled={i === 0} onClick={() => moveOption(i, -1)} className="rounded-lg p-1.5 text-tinta/50 hover:bg-white disabled:opacity-30">
-                  <ArrowUp className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Descer"
-                  disabled={i === s.options.length - 1}
-                  onClick={() => moveOption(i, 1)}
-                  className="rounded-lg p-1.5 text-tinta/50 hover:bg-white disabled:opacity-30"
-                >
-                  <ArrowDown className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Tirar opção ${i + 1}`}
-                  disabled={s.options.length === 1}
-                  onClick={() => set({ options: s.options.filter((_, j) => j !== i) })}
-                  className="rounded-lg p-1.5 text-tinta/50 hover:bg-white hover:text-rose-700 disabled:opacity-30"
-                >
-                  <Trash2 className="size-4" />
-                </button>
-              </div>
-              <Select label="O que acontece" value={o.action} onChange={(e) => setOption(i, { action: e.target.value as BotAction })}>
-                {BOT_ACTIONS.map((a) => (
-                  <option key={a} value={a}>
-                    {BOT_ACTION_LABELS[a]}
-                  </option>
-                ))}
-              </Select>
-              {o.action === 'texto' && (
-                <ReplyPicker label="Resposta" text={o.text} quickReplyId={o.quickReplyId} replies={replies} onChange={(v) => setOption(i, v)} />
-              )}
-            </li>
-          ))}
-        </ul>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="ghost"
-            disabled={s.options.length >= 9}
-            onClick={() => set({ options: [...s.options, { label: 'Nova opção', action: 'texto', text: '', quickReplyId: null }] })}
-          >
-            <Plus className="size-4" /> Opção
-          </Button>
-          <Button onClick={() => void save(s)}>Salvar menu</Button>
-        </div>
+        <OptionsEditor options={s.options} onChange={(options) => set({ options })} replies={replies} depth={1} />
+        <Button onClick={() => void save(s)}>Salvar menu</Button>
         <p className="mt-4 mb-1 text-xs font-medium text-tinta/50">Como a cliente vê:</p>
         <pre className="rounded-2xl bg-[#e7ffdb] p-3 font-sans text-sm whitespace-pre-wrap text-tinta">{menuText(s.options).replace(/\*/g, '')}</pre>
       </Card>
@@ -274,6 +312,15 @@ function AiCard() {
         </Alert>
       )}
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      <label className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-fundo p-3 text-sm">
+        <span>
+          IA responde sozinha quando o robô não entende
+          <span className="block text-xs text-tinta/50">
+            Só com o que está na base de conhecimento. Se não souber, ou se for marcar, remarcar ou reclamar, chama a equipe.
+          </span>
+        </span>
+        <Switch checked={s.autoReply} label="IA responde sozinha" onChange={() => void save({ ...s, autoReply: !s.autoReply })} />
+      </label>
       <TemplateField
         label="Base de conhecimento (tudo o que a IA pode usar: serviços, cuidados, políticas, pagamento…)"
         value={s.knowledgeBase}

@@ -9,10 +9,12 @@ import {
   isOptOut,
   matchKeyword,
   menuText,
+  optionsAt,
   parseBirthDate,
   pickNumber,
   toMinutes,
   utcToSp,
+  wantsBack,
   wantsMenu,
   weekdayOf,
   type BotState,
@@ -20,6 +22,7 @@ import {
 } from '@browtique/shared';
 import type { Ctx } from '../../context';
 import type { Db } from '../../db/db';
+import { answerFromKnowledge } from '../ai/ai.service';
 import { writeAudit } from '../audit/audit.repo';
 import { getHours, listServices } from '../catalog/catalog.repo';
 import { bookAppointment, freeSlots, type FreeSlot } from '../schedule/schedule.service';
@@ -50,6 +53,8 @@ export async function saveBotSettings(db: Db, actorId: string, input: ChatbotSet
 }
 
 interface SessionData {
+  /** Em qual submenu a cliente está (índices escolhidos até ali). */
+  path?: number[];
   serviceIds?: string[];
   serviceId?: string;
   slots?: FreeSlot[];
@@ -163,9 +168,11 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
     return;
   }
 
-  const showMenu = async (intro: string | null) => {
-    await say(`${intro ? `${intro}\n\n` : ''}${menuText(settings.options)}`);
-    await saveSession(db, message.conversationId, 'menu');
+  const showMenu = async (intro: string | null, path: number[] = []) => {
+    const list = optionsAt(settings.options, path);
+    const back = path.length ? '\n*0.* Voltar' : '';
+    await say(`${intro ? `${intro}\n\n` : ''}${menuText(list)}${back}`);
+    await saveSession(db, message.conversationId, 'menu', { path });
   };
   const handoff = async (reason: string) => {
     await say(settings.handoffText);
@@ -174,6 +181,12 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
     ctx.events.emit({ type: 'conversation', conversationId: message.conversationId });
   };
   const notUnderstood = async () => {
+    // IA ligada para responder sozinha: tenta com a base de conhecimento antes de desistir.
+    const answer = await answerFromKnowledge(ctx, message.conversationId);
+    if (answer) {
+      await say(`${answer}\n\n_Responda "menu" para ver as opções._`);
+      return saveSession(db, message.conversationId, session!.state, session!.data, 0);
+    }
     const misses = (session?.misses ?? 0) + 1;
     if (misses >= 2) return handoff('O robô não entendeu a cliente. Responda por aqui.');
     await say(settings.notUnderstoodText);
@@ -203,11 +216,14 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
 
   // ---------- Conversa em andamento ----------
   if (wantsMenu(message.text)) return showMenu(null);
+  const path = session.data.path ?? [];
+  if (wantsBack(message.text)) return showMenu(null, session.state === 'menu' ? path.slice(0, -1) : path);
   const number = pickNumber(message.text);
 
   switch (session.state) {
     case 'menu': {
-      const option = number ? settings.options[number - 1] : undefined;
+      const option = number ? optionsAt(settings.options, path)[number - 1] : undefined;
+      if (option?.action === 'submenu') return showMenu(option.text || option.label, [...path, number! - 1]);
       if (!option) {
         const keyword = matchKeyword(message.text, settings.keywords);
         if (keyword) {
@@ -222,7 +238,7 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
         if (option.quickReplyId) await sendQuickReply(ctx, null, message.conversationId, option.quickReplyId);
         else await say(option.text);
         await say('Posso ajudar em mais alguma coisa? Responda "menu" para ver as opções 💖');
-        return saveSession(db, message.conversationId, 'menu');
+        return saveSession(db, message.conversationId, 'menu', { path });
       }
       const services = (await listServices(db)).filter((s) => s.active);
       if (option.action === 'precos') {
@@ -232,7 +248,7 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
             : 'Ainda não temos a lista de valores por aqui. Já chamei uma das meninas 💖',
         );
         if (!services.length) return handoff('Perguntou os valores (não há serviços cadastrados).');
-        return saveSession(db, message.conversationId, 'menu');
+        return saveSession(db, message.conversationId, 'menu', { path });
       }
       // agendar
       if (!services.length) return handoff('Quer agendar (não há serviços cadastrados).');

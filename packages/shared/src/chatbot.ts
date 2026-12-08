@@ -5,31 +5,58 @@ import { z } from 'zod';
  * e "falar com atendente". Fica quieto quando alguém da equipe respondeu há pouco.
  */
 
-export const BOT_ACTIONS = ['texto', 'agendar', 'precos', 'atendente'] as const;
+export const BOT_ACTIONS = ['texto', 'submenu', 'agendar', 'precos', 'atendente'] as const;
 export type BotAction = (typeof BOT_ACTIONS)[number];
 export const BOT_ACTION_LABELS: Record<BotAction, string> = {
   texto: 'Responder com um texto',
+  submenu: 'Abrir outro menu (com opções)',
   agendar: 'Agendar horário',
   precos: 'Mandar os serviços e valores (do cadastro)',
   atendente: 'Falar com uma atendente',
 };
+/** Até quantos níveis de menu dentro de menu. */
+export const BOT_MAX_DEPTH = 3;
 
 const reply = {
   text: z.string().trim().max(2000).default(''),
   quickReplyId: z.uuid().nullable().default(null),
 };
 
-export const botOptionSchema = z
-  .object({
-    label: z.string().trim().min(1, 'Escreva o nome da opção.').max(60),
-    action: z.enum(BOT_ACTIONS),
-    ...reply,
-  })
-  .refine((o) => o.action !== 'texto' || Boolean(o.text) || Boolean(o.quickReplyId), {
-    message: 'Escreva a resposta ou escolha uma resposta rápida.',
-    path: ['text'],
-  });
-export type BotOption = z.infer<typeof botOptionSchema>;
+export interface BotOption {
+  label: string;
+  action: BotAction;
+  /** Resposta (texto) ou, no submenu, a frase que vem antes das opções. */
+  text: string;
+  quickReplyId: string | null;
+  /** Opções do submenu. */
+  options: BotOption[];
+}
+
+export const botOptionSchema: z.ZodType<BotOption, unknown> = z.lazy(() =>
+  z
+    .object({
+      label: z.string().trim().min(1, 'Escreva o nome da opção.').max(60),
+      action: z.enum(BOT_ACTIONS),
+      ...reply,
+      options: z.array(botOptionSchema).max(9).default([]),
+    })
+    .refine((o) => o.action !== 'texto' || Boolean(o.text) || Boolean(o.quickReplyId), {
+      message: 'Escreva a resposta ou escolha uma resposta rápida.',
+      path: ['text'],
+    })
+    .refine((o) => o.action !== 'submenu' || o.options.length > 0, { message: 'Adicione as opções do submenu.', path: ['options'] }),
+);
+
+/** Opções do menu em que a cliente está (caminho = números escolhidos até ali). */
+export function optionsAt(root: BotOption[], path: number[]): BotOption[] {
+  let list = root;
+  for (const i of path) {
+    const next = list[i];
+    if (!next || next.action !== 'submenu') return root;
+    list = next.options;
+  }
+  return list;
+}
 
 export const botKeywordSchema = z
   .object({
@@ -41,15 +68,16 @@ export const botKeywordSchema = z
 export type BotKeyword = z.infer<typeof botKeywordSchema>;
 
 export const DEFAULT_BOT_OPTIONS: BotOption[] = [
-  { label: 'Agendar horário', action: 'agendar', text: '', quickReplyId: null },
-  { label: 'Serviços e valores', action: 'precos', text: '', quickReplyId: null },
+  { label: 'Agendar horário', action: 'agendar', text: '', quickReplyId: null, options: [] },
+  { label: 'Serviços e valores', action: 'precos', text: '', quickReplyId: null, options: [] },
   {
     label: 'Endereço',
     action: 'texto',
     text: 'Rua Halfeld 525 loja 116 - Galeria Comercial Solar (próximo a Mega Vale do calçadão) 📍',
     quickReplyId: null,
+    options: [],
   },
-  { label: 'Falar com uma atendente', action: 'atendente', text: '', quickReplyId: null },
+  { label: 'Falar com uma atendente', action: 'atendente', text: '', quickReplyId: null, options: [] },
 ];
 
 export const chatbotSettingsSchema = z.object({
@@ -111,7 +139,10 @@ export function pickNumber(text: string): number | null {
 }
 
 /** "menu", "voltar", "início" → mostra o menu de novo. */
-export const wantsMenu = (text: string) => /^(menu|voltar|inicio|comecar|recomecar|0)$/.test(plain(text));
+/** "menu", "início" → volta ao começo. */
+export const wantsMenu = (text: string) => /^(menu|inicio|comecar|recomecar)$/.test(plain(text));
+/** "voltar" ou "0" → sobe um nível (no submenu). */
+export const wantsBack = (text: string) => /^(voltar|0)$/.test(plain(text));
 
 /** Palavra-chave encontrada no texto (palavra inteira, sem acento e sem diferenciar maiúsculas). */
 export function matchKeyword<T extends { words: string[] }>(text: string, keywords: T[]): T | null {

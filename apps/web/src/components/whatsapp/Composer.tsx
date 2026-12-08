@@ -1,6 +1,9 @@
 import {
   matchQuickReplies,
   MEDIA_MAX_BYTES,
+  REWRITE_LABELS,
+  REWRITE_MODES,
+  type RewriteMode,
   type ChatMessage,
   type MediaFile,
   type QuickReply,
@@ -91,6 +94,22 @@ export function Composer({
     try {
       const { text: suggestion } = await api<{ text: string }>(`/ai/conversations/${conversationId}/suggest`, { method: 'POST' });
       setText(suggestion);
+      requestAnimationFrame(() => input.current?.focus());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSuggesting(false);
+    }
+  }
+  const [rewriteOpen, setRewriteOpen] = useState(false);
+  /** Ajusta o texto já escrito (corrigir, traduzir…); a atendente revisa antes de enviar. */
+  async function rewriteText(mode: RewriteMode) {
+    setRewriteOpen(false);
+    setSuggesting(true);
+    setError(null);
+    try {
+      const { text: next } = await api<{ text: string }>('/ai/rewrite', { method: 'POST', body: { text, mode } });
+      setText(next);
       requestAnimationFrame(() => input.current?.focus());
     } catch (err) {
       setError(errorMessage(err));
@@ -516,16 +535,46 @@ export function Composer({
             <Smile className="size-[22px]" strokeWidth={1.9} />
           </button>
           {aiOn && (
-            <button
-              type="button"
-              aria-label="Sugerir resposta com IA"
-              title="Sugerir resposta com IA (você revisa antes de enviar)"
-              disabled={suggesting}
-              onClick={() => void suggest()}
-              className="flex size-11 shrink-0 items-center justify-center rounded-full text-bordo transition hover:bg-bordo/[0.06] disabled:animate-pulse"
-            >
-              <Sparkles className="size-5" strokeWidth={1.9} />
-            </button>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-label={text.trim() ? 'Ajustar o texto com IA' : 'Sugerir resposta com IA'}
+                title={text.trim() ? 'Corrigir, deixar mais simpática, traduzir… (você revisa antes de enviar)' : 'Sugerir resposta com IA (você revisa antes de enviar)'}
+                aria-expanded={rewriteOpen}
+                disabled={suggesting}
+                onClick={() => (text.trim() ? setRewriteOpen((v) => !v) : void suggest())}
+                className="flex size-11 items-center justify-center rounded-full text-bordo transition hover:bg-bordo/[0.06] disabled:animate-pulse"
+              >
+                <Sparkles className="size-5" strokeWidth={1.9} />
+              </button>
+              {rewriteOpen && (
+                <div role="menu" className="absolute bottom-full left-0 z-30 mb-2 w-60 rounded-2xl bg-white p-1.5 shadow-float ring-1 ring-linha">
+                  {REWRITE_MODES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="menuitem"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void rewriteText(m)}
+                      className="flex w-full items-center rounded-xl px-3 py-2 text-left text-sm hover:bg-tinta/[0.05]"
+                    >
+                      {REWRITE_LABELS[m]}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setRewriteOpen(false);
+                      void suggest();
+                    }}
+                    className="flex w-full items-center rounded-xl px-3 py-2 text-left text-sm text-tinta/60 hover:bg-tinta/[0.05]"
+                  >
+                    Trocar por uma sugestão da IA
+                  </button>
+                </div>
+              )}
+            </div>
           )}
           <button
             type="button"

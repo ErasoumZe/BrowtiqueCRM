@@ -1,4 +1,4 @@
-import { aiSettingsSchema, DEFAULT_AI_SETTINGS, formatCents, utcToSp, type AiSettings, type AiStatus } from '@browtique/shared';
+import { aiSettingsSchema, DEFAULT_AI_SETTINGS, formatCents, utcToSp, type AiSettings, type AiStatus, type RewriteMode } from '@browtique/shared';
 import type { Ctx } from '../../context';
 import type { Db } from '../../db/db';
 import { AppError } from '../../http/errors';
@@ -130,4 +130,46 @@ export async function summarize(ctx: Ctx, userId: string, conversationId: string
   });
   await writeAudit(ctx.db, { actorUserId: userId, action: 'ai.summarized', target: conversationId });
   return { text };
+}
+
+const REWRITE_TASKS: Record<RewriteMode, string> = {
+  corrigir: 'Corrija ortografia, acentos e pontuação, sem mudar o sentido nem o tom.',
+  simpatica: 'Deixe o texto mais simpático e acolhedor, no jeito da equipe, sem exagerar.',
+  curta: 'Deixe o texto mais curto e direto, mantendo as informações importantes.',
+  variar: 'Reescreva com outras palavras, mesmo sentido e mesmo tamanho (para não mandar sempre igual).',
+  ingles: 'Traduza para inglês, natural e simpático.',
+  espanhol: 'Traduza para espanhol, natural e simpático.',
+};
+
+/** Ajusta o texto que a atendente escreveu (ela vê o resultado antes de enviar). */
+export async function rewrite(ctx: Ctx, userId: string, input: { text: string; mode: RewriteMode }): Promise<{ text: string }> {
+  const settings = await ready(ctx);
+  const text = await ctx.ai!.complete({
+    system: systemPrompt(settings, `Sua tarefa: ajustar uma mensagem que a atendente escreveu. ${REWRITE_TASKS[input.mode]}`),
+    prompt: `<mensagem>\n${input.text}\n</mensagem>\n\nDevolva só a mensagem ajustada, sem aspas e sem explicações. Mantenha emojis e variáveis como #primeiroNome.`,
+    maxTokens: 1500,
+  });
+  await writeAudit(ctx.db, { actorUserId: userId, action: 'ai.rewrote', details: { mode: input.mode } });
+  return { text };
+}
+
+/** Quando o robô não entende: a IA responde só se a base de conhecimento tiver a resposta. Senão, null. */
+export async function answerFromKnowledge(ctx: Ctx, conversationId: string): Promise<string | null> {
+  if (!ctx.ai) return null;
+  const settings = await getAiSettings(ctx.db);
+  if (!settings.enabled || !settings.autoReply) return null;
+  try {
+    const context = await conversationContext(ctx.db, conversationId);
+    const text = await ctx.ai.complete({
+      system: systemPrompt(
+        settings,
+        'Sua tarefa: responder SOZINHA a última mensagem da cliente, porque a equipe não está agora. Só responda se a resposta estiver na base de conhecimento ou nos dados do sistema. Se não tiver certeza, ou se a cliente quiser marcar, remarcar, reclamar ou negociar, responda exatamente: EQUIPE',
+      ),
+      prompt: `${context}\n\nEscreva só a resposta para a cliente (curta), ou exatamente EQUIPE.`,
+      maxTokens: 800,
+    });
+    return text.trim() === 'EQUIPE' || text.includes('EQUIPE') ? null : text;
+  } catch {
+    return null;
+  }
 }

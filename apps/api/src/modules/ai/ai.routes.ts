@@ -1,9 +1,9 @@
-import { aiSettingsSchema } from '@browtique/shared';
+import { aiSettingsSchema, rewriteSchema } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { requireAdmin, requireScreen } from '../auth/guards';
-import { aiStatus, getAiSettings, saveAiSettings, suggestReply, summarize } from './ai.service';
+import { aiStatus, getAiSettings, rewrite, saveAiSettings, suggestReply, summarize } from './ai.service';
 
 const idParams = z.object({ id: z.uuid('Conversa inválida.') });
 /** Cada pedido custa dinheiro: limite por pessoa. */
@@ -26,6 +26,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/ai/conversations/:id/suggest', limited, async (req) => {
     const me = requireScreen(req, 'whatsapp');
     return suggestReply(ctx, me.id, idParams.parse(req.params).id);
+  });
+  app.post('/api/ai/rewrite', limited, async (req) => {
+    const me = requireScreen(req, 'whatsapp');
+    return rewrite(ctx, me.id, rewriteSchema.parse(req.body));
   });
   app.post('/api/ai/conversations/:id/summary', limited, async (req) => {
     const me = requireScreen(req, 'whatsapp');

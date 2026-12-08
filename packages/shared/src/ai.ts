@@ -22,6 +22,8 @@ Políticas de atendimento:
 - Pedimos que a cliente venha sem acompanhantes (espaço limitado).
 - Para reagendar, avisar com 48 h de antecedência.`,
     ),
+  /** Quando o robô não entende, a IA tenta responder com a base de conhecimento (se não souber, chama a equipe). */
+  autoReply: z.boolean().default(false),
   /** Como a equipe escreve (a IA imita). */
   tone: z
     .string()
@@ -38,3 +40,19 @@ export interface AiStatus {
   /** Ligada pela admin. */
   enabled: boolean;
 }
+
+/** Ajustes de texto que a atendente pede antes de enviar. */
+export const REWRITE_MODES = ['corrigir', 'simpatica', 'curta', 'variar', 'ingles', 'espanhol'] as const;
+export type RewriteMode = (typeof REWRITE_MODES)[number];
+export const REWRITE_LABELS: Record<RewriteMode, string> = {
+  corrigir: 'Corrigir português',
+  simpatica: 'Deixar mais simpática',
+  curta: 'Deixar mais curta',
+  variar: 'Escrever de outro jeito',
+  ingles: 'Traduzir para inglês',
+  espanhol: 'Traduzir para espanhol',
+};
+export const rewriteSchema = z.object({
+  text: z.string().trim().min(1, 'Escreva o texto primeiro.').max(4000),
+  mode: z.enum(REWRITE_MODES),
+});

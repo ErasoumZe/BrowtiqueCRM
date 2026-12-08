@@ -156,3 +156,42 @@ describe('robô de atendimento', () => {
     expect(last()).toContain('Prontinho, Carla!');
   });
 });
+
+describe('submenus do robô', () => {
+  it('abre o submenu, responde lá dentro e "0" volta um nível', async () => {
+    await enable({
+      options: [
+        {
+          label: 'Cuidados',
+          action: 'submenu',
+          text: 'Sobre qual procedimento?',
+          quickReplyId: null,
+          options: [
+            { label: 'Henna', action: 'texto', text: 'Evite molhar por 24 h 💧', quickReplyId: null, options: [] },
+            { label: 'Brow lamination', action: 'texto', text: 'Nada de maquiagem por 48 h ✨', quickReplyId: null, options: [] },
+          ],
+        },
+        { label: 'Falar com uma atendente', action: 'atendente', text: '', quickReplyId: null, options: [] },
+      ],
+    });
+    await says('Oi');
+    expect(last()).toContain('*1.* Cuidados');
+    await says('1');
+    expect(last()).toBe('Sobre qual procedimento?\n\n*1.* Henna\n*2.* Brow lamination\n*0.* Voltar');
+    await says('2');
+    expect(sim.sent.at(-2)!.text).toBe('Nada de maquiagem por 48 h ✨');
+    await says('1'); // continua no submenu
+    expect(sim.sent.at(-2)!.text).toBe('Evite molhar por 24 h 💧');
+    await says('0');
+    expect(last()).toContain('*1.* Cuidados\n*2.* Falar com uma atendente');
+    expect(last()).not.toContain('Voltar');
+  });
+
+  it('recusa submenu sem opções', async () => {
+    const res = await call(app, 'PUT', '/api/chatbot/settings', admin, {
+      ...DEFAULT_CHATBOT_SETTINGS,
+      options: [{ label: 'Vazio', action: 'submenu', text: '', quickReplyId: null, options: [] }],
+    });
+    expect(res.statusCode).toBe(400);
+  });
+});

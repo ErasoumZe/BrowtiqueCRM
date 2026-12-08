@@ -1,4 +1,4 @@
-import { DEFAULT_AI_SETTINGS } from '@browtique/shared';
+import { DEFAULT_AI_SETTINGS, DEFAULT_CHATBOT_SETTINGS } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/db';
@@ -7,6 +7,8 @@ import { call, loginAs, makeTestApp, seedUser, testConfig } from './helpers';
 
 let app: FastifyInstance;
 let db: Db;
+let simulator: { sent: { text: string }[] };
+const sim = () => simulator.sent;
 afterEach(async () => {
   await app?.close();
   await db?.close();
@@ -25,7 +27,9 @@ function fakeAi() {
 }
 
 async function setup(ai: AiClient | null) {
-  ({ app, db } = await makeTestApp(testConfig, undefined, ai));
+  const made = await makeTestApp(testConfig, undefined, ai);
+  ({ app, db } = made);
+  simulator = made.whatsapp;
   await seedUser(db, { name: 'Loren', email: 'loren@browtique.test', role: 'admin' });
   await seedUser(db, { name: 'Julya', email: 'julya@browtique.test', screens: ['whatsapp'] });
   const admin = await loginAs(app, 'loren@browtique.test');
@@ -76,5 +80,37 @@ describe('IA no atendimento', () => {
     // Sugestões não saem sozinhas: nada foi enviado para a cliente.
     const msgs = (await call(app, 'GET', `/api/whatsapp/conversations/${convId}/messages`, julya)).json();
     expect(msgs.items ?? msgs).toHaveLength(1);
+  });
+});
+
+describe('IA: reescrever e responder sozinha', () => {
+  it('reescreve o texto da atendente pelo modo pedido', async () => {
+    const { ai, calls } = fakeAi();
+    const { admin, julya } = await setup(ai);
+    await call(app, 'PUT', '/api/ai/settings', admin, { ...DEFAULT_AI_SETTINGS, enabled: true });
+    const res = await call(app, 'POST', '/api/ai/rewrite', julya, { text: 'oi tudo bem vc quer marca', mode: 'corrigir' });
+    expect(res.statusCode).toBe(200);
+    expect(calls[0]!.system).toContain('Corrija ortografia');
+    expect(calls[0]!.prompt).toContain('oi tudo bem vc quer marca');
+  });
+
+  it('quando o robô não entende, a IA responde pela base; se não souber ("EQUIPE"), segue o fluxo normal', async () => {
+    let answer = 'Aceitamos Pix e cartão 💳';
+    const ai: AiClient = { complete: async () => answer };
+    const { admin } = await setup(ai);
+    await call(app, 'PUT', '/api/ai/settings', admin, { ...DEFAULT_AI_SETTINGS, enabled: true, autoReply: true });
+    await call(app, 'PUT', '/api/chatbot/settings', admin, { ...DEFAULT_CHATBOT_SETTINGS, enabled: true, onOutsideHours: false });
+    const says = (text: string, id: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/whatsapp/webhook/segredo-de-teste',
+        payload: [{ kind: 'message', phone: '5532977770000', contactName: 'Duda', providerMessageId: id, text }],
+      });
+    await says('Oi', 'R1'); // conversa nova: menu
+    await says('vocês aceitam cartão?', 'R2');
+    expect(sim().at(-1)!.text).toBe('Aceitamos Pix e cartão 💳\n\n_Responda "menu" para ver as opções._');
+    answer = 'EQUIPE';
+    await says('quero falar do meu caso', 'R3');
+    expect(sim().at(-1)!.text).toContain('Não entendi');
   });
 });
