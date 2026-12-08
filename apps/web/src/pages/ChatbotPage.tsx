@@ -6,9 +6,11 @@ import {
   type BotKeyword,
   type BotOption,
   type ChatbotSettings,
+  type AiSettings,
+  type AiStatus,
   type QuickReply,
 } from '@browtique/shared';
-import { ArrowDown, ArrowUp, Bot, KeyRound, ListOrdered, MessageSquareText, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bot, KeyRound, ListOrdered, MessageSquareText, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../api';
 import { Select } from '../components/Modal';
@@ -224,6 +226,8 @@ export function ChatbotPage() {
         </div>
       </Card>
 
+      <AiCard />
+
       <Card icon={<MessageSquareText className="size-5" />} title="Outras mensagens do robô" subtitle="Quando não entende, quando chama a equipe e quando termina de agendar.">
         <TemplateField label="Não entendeu" value={s.notUnderstoodText} onChange={(notUnderstoodText) => set({ notUnderstoodText })} variables={NAME_ONLY} rows={2} />
         <TemplateField label="Chamou a equipe" value={s.handoffText} onChange={(handoffText) => set({ handoffText })} variables={NAME_ONLY} rows={2} />
@@ -236,5 +240,51 @@ export function ChatbotPage() {
         </Button>
       </Card>
     </section>
+  );
+}
+
+/** IA (Claude): sugere respostas e resume conversas na caixa de entrada, usando esta base de conhecimento. */
+function AiCard() {
+  const [s, setS] = useState<AiSettings | null>(null);
+  const [status, setStatus] = useState<AiStatus | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
+  useEffect(() => {
+    api<AiSettings>('/ai/settings').then(setS, () => {});
+    api<AiStatus>('/ai/status').then(setStatus, () => {});
+  }, []);
+  if (!s) return null;
+  async function save(next: AiSettings) {
+    try {
+      setS(await api<AiSettings>('/ai/settings', { method: 'PUT', body: next }));
+      setMsg({ tone: 'info', text: 'Salvo ✓' });
+    } catch (err) {
+      setMsg({ tone: 'error', text: errorMessage(err) });
+    }
+  }
+  return (
+    <Card
+      icon={<Sparkles className="size-5" />}
+      title="IA no atendimento"
+      subtitle="Botão ✨ na conversa sugere a resposta (a atendente revisa e envia) e o painel do contato resume a conversa."
+      action={<Switch checked={s.enabled} label="IA ligada" onChange={() => void save({ ...s, enabled: !s.enabled })} />}
+    >
+      {status && !status.configured && (
+        <Alert tone="info">
+          Falta a chave da Anthropic no servidor (ANTHROPIC_API_KEY no arquivo .env da API). Enquanto isso, a IA não aparece para a equipe.
+        </Alert>
+      )}
+      {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      <TemplateField
+        label="Base de conhecimento (tudo o que a IA pode usar: serviços, cuidados, políticas, pagamento…)"
+        value={s.knowledgeBase}
+        onChange={(knowledgeBase) => setS({ ...s, knowledgeBase })}
+        variables={[]}
+        rows={12}
+      />
+      <TemplateField label="Jeito de escrever da equipe" value={s.tone} onChange={(tone) => setS({ ...s, tone })} variables={[]} rows={3} />
+      <Button variant="ghost" onClick={() => void save(s)}>
+        Salvar IA
+      </Button>
+    </Card>
   );
 }

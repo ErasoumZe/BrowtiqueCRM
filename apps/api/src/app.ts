@@ -26,6 +26,8 @@ import { registerPixRoutes } from './modules/payments/pix.routes';
 import { registerAutomationRoutes } from './modules/automations/automations.routes';
 import { registerDashboardRoutes } from './modules/dashboard/dashboard.routes';
 import { registerChatbotRoutes } from './modules/chatbot/chatbot.routes';
+import { createAnthropicAi, type AiClient } from './modules/ai/ai.client';
+import { registerAiRoutes } from './modules/ai/ai.routes';
 import { registerQuickReplyRoutes } from './modules/whatsapp/quick-replies.routes';
 import { registerWhatsAppRoutes } from './modules/whatsapp/whatsapp.routes';
 import type { Storage } from './storage/storage';
@@ -36,6 +38,7 @@ export async function buildApp({
   storage,
   whatsapp = createProviderFromConfig(config),
   events = new EventHub(),
+  ai = createAnthropicAi(),
   logger = false,
 }: {
   db: Db;
@@ -43,6 +46,7 @@ export async function buildApp({
   storage: Storage;
   whatsapp?: WhatsAppProvider;
   events?: EventHub;
+  ai?: AiClient | null;
   logger?: boolean;
 }) {
   const app = Fastify({ logger, trustProxy: true });
@@ -57,7 +61,7 @@ export async function buildApp({
   installErrorHandler(app, Boolean(config.webDistDir));
 
   installAuth(app, db);
-  const ctx: Ctx = { db, config, storage, whatsapp, events };
+  const ctx: Ctx = { db, config, storage, whatsapp, events, ai };
   registerAuthRoutes(app, ctx);
   registerUserRoutes(app, ctx);
   registerPermissionRoutes(app, ctx);
@@ -74,6 +78,7 @@ export async function buildApp({
   registerAutomationRoutes(app, ctx);
   registerDashboardRoutes(app, ctx);
   registerChatbotRoutes(app, ctx);
+  registerAiRoutes(app, ctx);
 
   app.get('/api/health', async () => ({ ok: true }));
   return app;

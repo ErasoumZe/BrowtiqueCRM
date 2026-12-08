@@ -1,3 +1,4 @@
+import type { AiClient } from '../src/modules/ai/ai.client';
 import type { Role, Screen } from '@browtique/shared';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import { buildApp } from '../src/app';
@@ -49,13 +50,14 @@ async function cleanDb(): Promise<Db> {
   return { ...sharedDb, close: async () => {} };
 }
 
-export async function makeTestApp(config: Config = testConfig, provider?: WhatsAppProvider) {
+export async function makeTestApp(config: Config = testConfig, provider?: WhatsAppProvider, ai: AiClient | null = null) {
   const db = await cleanDb();
   const uploadsDir = await mkdtemp(path.join(tmpdir(), 'browtique-uploads-'));
   const storage = createLocalStorage(uploadsDir);
   const whatsapp = createSimulatorProvider();
   const events = new EventHub();
-  const app = await buildApp({ db, config, storage, whatsapp: provider ?? whatsapp, events });
+  // A IA de verdade nunca é chamada nos testes (custaria dinheiro): sem IA ou uma falsa.
+  const app = await buildApp({ db, config, storage, whatsapp: provider ?? whatsapp, events, ai });
   app.addHook('onClose', async () => {
     await rm(uploadsDir, { recursive: true, force: true });
   });

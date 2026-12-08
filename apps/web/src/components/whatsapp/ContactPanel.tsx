@@ -1,5 +1,5 @@
 import { formatPhone, type ChatMessage, type Client, type Conversation } from '@browtique/shared';
-import { Archive, ArchiveRestore, ChevronRight, Pin, PinOff, UserPlus, UserRound, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronRight, Pin, PinOff, Sparkles, UserPlus, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../../api';
@@ -7,6 +7,7 @@ import { useAuth } from '../../auth';
 import { ClientForm } from '../ClientForm';
 import { Modal } from '../Modal';
 import { Alert } from '../ui';
+import { useAiAvailable } from './ai';
 import { ConversationAvatar, displayName } from './ConversationAvatar';
 
 /** Dados do contato, como o painel lateral do WhatsApp, com os atalhos do CRM. */
@@ -27,6 +28,20 @@ export function ContactPanel({
   const [registering, setRegistering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = conversation.id;
+  const aiOn = useAiAvailable();
+  const [summary, setSummary] = useState<string | null>(null);
+  const [summarizing, setSummarizing] = useState(false);
+  async function summarize() {
+    setSummarizing(true);
+    setError(null);
+    try {
+      setSummary((await api<{ text: string }>(`/ai/conversations/${id}/summary`, { method: 'POST' })).text);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSummarizing(false);
+    }
+  }
   const photos = messages.filter((m) => m.media && (m.type === 'imagem' || m.type === 'video')).slice(-9).reverse();
 
   async function act(path: string, body: unknown) {
@@ -87,6 +102,23 @@ export function ContactPanel({
             </button>
           )}
         </section>
+
+        {aiOn && (
+          <section className="mt-2 bg-white px-5 py-4">
+            <div className="flex items-center justify-between gap-3">
+              <h4 className="text-sm text-tinta/55">Resumo da conversa (IA)</h4>
+              <button
+                type="button"
+                disabled={summarizing}
+                onClick={() => void summarize()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-rosa-claro/30 px-3 py-1 text-[13px] font-medium text-bordo hover:bg-rosa-claro/50 disabled:animate-pulse"
+              >
+                <Sparkles className="size-3.5" /> {summary ? 'Refazer' : 'Resumir'}
+              </button>
+            </div>
+            {summary && <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-tinta/80">{summary}</p>}
+          </section>
+        )}
 
         {photos.length > 0 && (
           <section className="mt-2 bg-white px-5 py-4">

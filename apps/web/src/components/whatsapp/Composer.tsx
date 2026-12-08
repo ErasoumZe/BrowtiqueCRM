@@ -6,7 +6,7 @@ import {
   type QuickReply,
   type QuickReplyStep,
 } from '@browtique/shared';
-import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, X, Zap } from 'lucide-react';
+import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, Sparkles, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage, upload } from '../../api';
@@ -17,6 +17,7 @@ import { ContactDialog, StickerPanel } from './ExtrasUi';
 import { ScheduleDialog } from './ScheduleUi';
 import { canRecordVoice, MicButton, VoiceRecorder } from './VoiceRecorder';
 import { MediaThumb, QR_COLOR_STYLE } from './quickReplyUi';
+import { useAiAvailable } from './ai';
 
 type Rendered = QuickReply & { editable: boolean };
 
@@ -78,6 +79,23 @@ export function Composer({
   const [recording, setRecording] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const aiOn = useAiAvailable();
+  const [suggesting, setSuggesting] = useState(false);
+
+  /** A IA escreve uma sugestão no campo; a atendente revisa e envia (nada sai sozinho). */
+  async function suggest() {
+    setSuggesting(true);
+    setError(null);
+    try {
+      const { text: suggestion } = await api<{ text: string }>(`/ai/conversations/${conversationId}/suggest`, { method: 'POST' });
+      setText(suggestion);
+      requestAnimationFrame(() => input.current?.focus());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSuggesting(false);
+    }
+  }
   const fileInput = useRef<HTMLInputElement>(null);
   const typingState = useRef<{ sentAt: number; stop: ReturnType<typeof setTimeout> | null }>({ sentAt: 0, stop: null });
 
@@ -495,6 +513,18 @@ export function Composer({
           >
             <Smile className="size-[22px]" strokeWidth={1.9} />
           </button>
+          {aiOn && (
+            <button
+              type="button"
+              aria-label="Sugerir resposta com IA"
+              title="Sugerir resposta com IA (você revisa antes de enviar)"
+              disabled={suggesting}
+              onClick={() => void suggest()}
+              className="flex size-11 shrink-0 items-center justify-center rounded-full text-bordo transition hover:bg-bordo/[0.06] disabled:animate-pulse"
+            >
+              <Sparkles className="size-5" strokeWidth={1.9} />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Respostas rápidas"
