@@ -8,6 +8,7 @@ import {
   timeInStage,
   todaySp,
   type Deal,
+  type DealBatchResult,
   type Funnel,
   type FunnelBoard,
   type FunnelReport,
@@ -15,7 +16,7 @@ import {
   type StageColor,
   type StageKind,
 } from '@browtique/shared';
-import { ArrowLeft, ArrowRight, BarChart3, Columns3, Download, MoreHorizontal, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, CheckSquare, Columns3, Copy, Download, Eraser, Eye, EyeOff, MoreHorizontal, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import { DealDialog } from '../components/funnel/DealDialog';
@@ -49,17 +50,41 @@ function DealAvatar({ deal }: { deal: Deal }) {
   );
 }
 
-function DealCard({ deal, onOpen, onDragStart }: { deal: Deal; onOpen: () => void; onDragStart: (e: DragEvent) => void }) {
+function DealCard({
+  deal,
+  onOpen,
+  onDragStart,
+  selecting,
+  selected,
+}: {
+  deal: Deal;
+  onOpen: () => void;
+  onDragStart: (e: DragEvent) => void;
+  /** Modo de seleção: clicar marca/desmarca em vez de abrir. */
+  selecting?: boolean;
+  selected?: boolean;
+}) {
   return (
     <button
       type="button"
-      draggable
+      draggable={!selecting}
       onDragStart={onDragStart}
       onClick={onOpen}
-      className="w-full cursor-grab rounded-2xl bg-white p-3 text-left shadow-[0_1px_2px_rgba(31,26,28,0.08)] ring-1 ring-linha/70 transition hover:shadow-md hover:ring-rosa/40 active:cursor-grabbing"
+      aria-pressed={selecting ? selected : undefined}
+      className={`w-full cursor-grab rounded-2xl bg-white p-3 text-left shadow-[0_1px_2px_rgba(31,26,28,0.08)] ring-1 transition hover:shadow-md active:cursor-grabbing ${
+        selected ? 'ring-2 ring-bordo' : 'ring-linha/70 hover:ring-rosa/40'
+      } ${selecting ? 'cursor-pointer' : ''}`}
       aria-label={`Cartão de ${deal.name}`}
     >
       <span className="flex items-center gap-2.5">
+        {selecting && (
+          <span
+            aria-hidden
+            className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] text-white ring-1 ${selected ? 'bg-bordo ring-bordo' : 'ring-tinta/25'}`}
+          >
+            {selected ? '✓' : ''}
+          </span>
+        )}
         <DealAvatar deal={deal} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14.5px] font-medium">{deal.name}</span>
@@ -103,7 +128,7 @@ function StageDialog({
     e.preventDefault();
     setError(null);
     try {
-      const body = { name, color, kind };
+      const body = { name, color, kind, hidden: stage?.hidden ?? false };
       if (stage) await api(`/funnel-stages/${stage.id}`, { method: 'PUT', body });
       else await api(`/funnels/${funnel.id}/stages`, { method: 'POST', body });
       onSaved();
@@ -265,6 +290,153 @@ function FunnelsDialog({ funnels, onClose, onChanged }: { funnels: Funnel[]; onC
   );
 }
 
+/** Barra que aparece com cartões selecionados: mover, copiar (para qualquer funil) ou excluir de uma vez. */
+function BatchBar({ funnel, ids, onDone }: { funnel: Funnel; ids: string[]; onDone: (msg: string) => void }) {
+  const [funnels, setFunnels] = useState<Funnel[]>([]);
+  const [target, setTarget] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<Funnel[]>('/funnels').then(setFunnels, () => {});
+  }, []);
+  const targetFunnel = funnels.find((f) => f.stages.some((s) => s.id === target));
+  async function run(action: 'mover' | 'copiar' | 'excluir') {
+    if (action === 'excluir' && !window.confirm(`Excluir ${ids.length} ${ids.length === 1 ? 'cartão' : 'cartões'}? As conversas e as fichas continuam.`)) return;
+    setError(null);
+    try {
+      const r = await api<DealBatchResult>('/deals/batch', { method: 'POST', body: action === 'excluir' ? { action, ids } : { action, ids, stageId: target } });
+      const verb = { mover: 'movidos', copiar: 'copiados', excluir: 'excluídos' }[action];
+      onDone(`${r.done} ${verb}${r.skipped ? ` · ${r.skipped} já estavam lá` : ''}.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  return (
+    <div className="glass fixed inset-x-3 bottom-20 z-30 mx-auto max-w-3xl rounded-2xl p-3 shadow-float ring-1 ring-linha md:bottom-6">
+      {error && <Alert>{error}</Alert>}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold">
+          {ids.length} {ids.length === 1 ? 'selecionado' : 'selecionados'}
+        </span>
+        <select
+          aria-label="Etapa de destino"
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+          className="h-10 min-w-0 flex-1 rounded-xl border border-linha bg-white px-3 text-sm outline-none focus:border-rosa"
+        >
+          <option value="">Escolha a etapa de destino…</option>
+          {funnels.map((f) => (
+            <optgroup key={f.id} label={f.id === funnel.id ? `${f.name} (este funil)` : f.name}>
+              {f.stages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <Button disabled={!target || targetFunnel?.id !== funnel.id} title="Mover dentro deste funil" onClick={() => void run('mover')}>
+          Mover
+        </Button>
+        <Button variant="ghost" disabled={!target} title="Coloca também na etapa escolhida, sem tirar daqui" onClick={() => void run('copiar')}>
+          <Copy className="size-4" /> Copiar
+        </Button>
+        <Button variant="quiet" onClick={() => void run('excluir')}>
+          <Trash2 className="size-4" /> Excluir
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ClearStageDialog({ funnel, stage, count, onClose, onDone }: { funnel: Funnel; stage: FunnelStage; count: number; onClose: () => void; onDone: () => void }) {
+  const [moveTo, setMoveTo] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  async function run() {
+    if (!moveTo && !window.confirm(`Excluir os ${count} cartões da etapa "${stage.name}"? As conversas e as fichas continuam.`)) return;
+    try {
+      await api(`/funnel-stages/${stage.id}/clear`, { method: 'POST', body: { moveTo: moveTo || null } });
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  return (
+    <Modal title={`Limpar "${stage.name}"`} onClose={onClose}>
+      {error && <Alert>{error}</Alert>}
+      <p className="mb-4 text-sm text-tinta/65">
+        {count} {count === 1 ? 'cartão' : 'cartões'} nesta etapa.
+      </p>
+      <Select label="O que fazer com eles" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+        <option value="">Excluir do funil</option>
+        {funnel.stages
+          .filter((s) => s.id !== stage.id)
+          .map((s) => (
+            <option key={s.id} value={s.id}>
+              Mover para {s.name}
+            </option>
+          ))}
+      </Select>
+      <Button className="w-full" onClick={() => void run()}>
+        {moveTo ? 'Mover todos' : 'Excluir todos'}
+      </Button>
+    </Modal>
+  );
+}
+
+const STAGE_FILL: Record<StageColor, string> = {
+  bordo: '#590725',
+  rosa: '#bb6572',
+  'rosa-claro': '#d7afb0',
+  dourado: '#b08d57',
+  verde: '#4f8a6b',
+  azul: '#5b7fa6',
+  cinza: 'rgba(31,26,28,0.35)',
+};
+
+/** Funil desenhado (pirâmide): largura de cada faixa = quantos passaram pela etapa. */
+function FunnelShape({ funnel, stages }: { funnel: Funnel; stages: FunnelReport['stages'] }) {
+  const max = Math.max(1, ...stages.map((s) => s.reached));
+  const rowH = 34;
+  const width = 560;
+  const widthOf = (n: number) => Math.max(0.08, n / max) * width;
+  return (
+    <figure className="card mb-6 p-4">
+      <svg viewBox={`0 0 ${width} ${stages.length * (rowH + 4)}`} className="mx-auto block w-full max-w-xl" role="img" aria-label="Funil por etapa">
+        {stages.map((s, i) => {
+          const w = widthOf(s.reached);
+          const next = stages[i + 1];
+          const w2 = next ? widthOf(next.reached) : w * 0.85;
+          const y = i * (rowH + 4);
+          const x1 = (width - w) / 2;
+          const x2 = (width - w2) / 2;
+          const stage = funnel.stages.find((x) => x.id === s.stageId);
+          return (
+            <g key={s.stageId}>
+              <title>{`${s.name}: ${s.reached}${s.conversionPct !== null ? ` (${s.conversionPct}% da etapa anterior)` : ''}`}</title>
+              <path
+                d={`M${x1},${y} L${x1 + w},${y} L${x2 + w2},${y + rowH} L${x2},${y + rowH} Z`}
+                fill={STAGE_FILL[stage?.color ?? 'rosa']}
+                opacity={0.9}
+              />
+              <text
+                x={width / 2}
+                y={y + rowH / 2 + 4}
+                textAnchor="middle"
+                stroke="white"
+                strokeWidth={3}
+                style={{ paintOrder: 'stroke' }}
+                className="fill-tinta text-[12px] font-medium"
+              >
+                {s.name} · {s.reached}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </figure>
+  );
+}
+
 function Board({ data, onChanged }: { data: FunnelBoard; onChanged: () => void }) {
   const { funnel } = data;
   const [deals, setDeals] = useState(data.deals);
@@ -274,7 +446,29 @@ function Board({ data, onChanged }: { data: FunnelBoard; onChanged: () => void }
   const [stageDialog, setStageDialog] = useState<FunnelStage | 'new' | null>(null);
   const [newDeal, setNewDeal] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [clearing, setClearing] = useState<FunnelStage | null>(null);
   useEffect(() => setDeals(data.deals), [data.deals]);
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  async function setHidden(stage: FunnelStage, hidden: boolean) {
+    await api(`/funnel-stages/${stage.id}`, { method: 'PUT', body: { name: stage.name, color: stage.color, kind: stage.kind, hidden } }).catch((err) =>
+      setError(errorMessage(err)),
+    );
+    onChanged();
+  }
 
   const byStage = useMemo(() => {
     const map = new Map<string, Deal[]>(funnel.stages.map((s) => [s.id, []]));
@@ -319,10 +513,33 @@ function Board({ data, onChanged }: { data: FunnelBoard; onChanged: () => void }
   return (
     <>
       {error && <Alert>{error}</Alert>}
+      {notice && <Alert tone="info">{notice}</Alert>}
+      <div className="mb-3 flex items-center justify-end gap-2">
+        <Button variant={selecting ? 'primary' : 'ghost'} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
+          <CheckSquare className="size-4" /> {selecting ? 'Concluir seleção' : 'Selecionar vários'}
+        </Button>
+      </div>
       <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 md:mx-0 md:px-0" aria-label="Quadro do funil">
         {funnel.stages.map((s, i) => {
           const list = byStage.get(s.id) ?? [];
           const total = list.reduce((n, d) => n + (d.valueCents ?? 0), 0);
+          if (s.hidden && !expanded.has(s.id))
+            return (
+              <button
+                key={s.id}
+                type="button"
+                title={`${s.name} (oculta) — clique para ver`}
+                aria-label={`Etapa oculta ${s.name}, ${list.length} cartões`}
+                onClick={() => setExpanded((e) => new Set(e).add(s.id))}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => void drop(s.id)}
+                className="flex w-11 shrink-0 flex-col items-center gap-2 rounded-[22px] bg-tinta/[0.035] py-3 text-tinta/55 hover:bg-tinta/[0.06]"
+              >
+                <span className={`size-2.5 rounded-full ${STAGE_COLOR[s.color].dot}`} aria-hidden />
+                <span className="text-xs font-semibold tabular-nums">{list.length}</span>
+                <span className="text-[12px] font-medium [writing-mode:vertical-rl]">{s.name}</span>
+              </button>
+            );
           return (
             <section
               key={s.id}
@@ -360,6 +577,31 @@ function Board({ data, onChanged }: { data: FunnelBoard; onChanged: () => void }
                     >
                       <ArrowRight className="size-4 text-tinta/55" /> Mover para a direita
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (s.hidden) {
+                          setExpanded((e) => {
+                            const n = new Set(e);
+                            n.delete(s.id);
+                            return n;
+                          });
+                          void setHidden(s, false);
+                        } else void setHidden(s, true);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-tinta/[0.05]"
+                    >
+                      {s.hidden ? <Eye className="size-4 text-tinta/55" /> : <EyeOff className="size-4 text-tinta/55" />}
+                      {s.hidden ? 'Mostrar etapa' : 'Ocultar etapa'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={list.length === 0}
+                      onClick={() => setClearing(s)}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-rose-800 hover:bg-tinta/[0.05] disabled:opacity-35"
+                    >
+                      <Eraser className="size-4" /> Limpar etapa
+                    </button>
                   </div>
                 </details>
               </header>
@@ -369,7 +611,9 @@ function Board({ data, onChanged }: { data: FunnelBoard; onChanged: () => void }
                   <DealCard
                     key={d.id}
                     deal={d}
-                    onOpen={() => setOpen(d)}
+                    selecting={selecting}
+                    selected={selected.has(d.id)}
+                    onOpen={() => (selecting ? toggle(d.id) : setOpen(d))}
                     onDragStart={(e) => {
                       e.dataTransfer.effectAllowed = 'move';
                       setDragging(d.id);
@@ -396,6 +640,18 @@ function Board({ data, onChanged }: { data: FunnelBoard; onChanged: () => void }
         </button>
       </div>
 
+      {selecting && selected.size > 0 && (
+        <BatchBar
+          funnel={funnel}
+          ids={[...selected]}
+          onDone={(msg) => {
+            stopSelecting();
+            setNotice(msg);
+            onChanged();
+          }}
+        />
+      )}
+      {clearing && <ClearStageDialog funnel={funnel} stage={clearing} count={(byStage.get(clearing.id) ?? []).length} onClose={() => setClearing(null)} onDone={() => { setClearing(null); onChanged(); }} />}
       {open && <DealDialog deal={open} funnel={funnel} onClose={() => setOpen(null)} onSaved={done} />}
       {stageDialog && (
         <StageDialog funnel={funnel} stage={stageDialog === 'new' ? undefined : stageDialog} onClose={() => setStageDialog(null)} onSaved={done} />
@@ -455,6 +711,7 @@ function Report({ funnel }: { funnel: Funnel }) {
         ))}
       </div>
 
+      {report.stages.some((s) => s.reached > 0) && <FunnelShape funnel={funnel} stages={report.stages} />}
       <div className="card overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-tinta/[0.03] text-left text-xs text-tinta/55">

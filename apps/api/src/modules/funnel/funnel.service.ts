@@ -3,6 +3,8 @@ import {
   formatPhone,
   type Deal,
   type DealHistoryItem,
+  type DealBatch,
+  type DealBatchResult,
   type DealPatch,
   type Funnel,
   type FunnelBoard,
@@ -29,8 +31,9 @@ interface StageRow {
   color: StageColor;
   kind: StageKind;
   position: number;
+  hidden: boolean;
 }
-const toStage = (r: StageRow): FunnelStage => ({ id: r.id, name: r.name, color: r.color, kind: r.kind, position: r.position });
+const toStage = (r: StageRow): FunnelStage => ({ id: r.id, name: r.name, color: r.color, kind: r.kind, position: r.position, hidden: r.hidden });
 
 /** Garante que existe um funil padrão (é nele que as conversas novas entram). */
 export async function ensureDefaultFunnel(db: Db): Promise<string> {
@@ -126,7 +129,7 @@ export async function createStage(db: Db, funnelId: string, input: StageInput): 
 
 export async function updateStage(db: Db, stageId: string, input: StageInput): Promise<Funnel> {
   const stage = await stageOf(db, stageId);
-  await db.query('UPDATE funnel_stages SET name = $2, color = $3, kind = $4 WHERE id = $1', [stageId, input.name, input.color, input.kind]);
+  await db.query('UPDATE funnel_stages SET name = $2, color = $3, kind = $4, hidden = $5 WHERE id = $1', [stageId, input.name, input.color, input.kind, input.hidden]);
   return getFunnel(db, stage.funnel_id);
 }
 
@@ -323,6 +326,60 @@ export async function updateDeal(db: Db, dealId: string, patch: DealPatch): Prom
     ],
   );
   return getDeal(db, dealId);
+}
+
+/** Mover, copiar (para qualquer funil) ou excluir vários cartões de uma vez. */
+export async function batchDeals(db: Db, actorId: string, input: DealBatch): Promise<DealBatchResult> {
+  let done = 0;
+  let skipped = 0;
+  if (input.action === 'excluir') {
+    for (const id of input.ids) {
+      await deleteDeal(db, actorId, id).then(() => done++, () => skipped++);
+    }
+    return { done, skipped };
+  }
+  const target = await stageOf(db, input.stageId);
+  for (const id of input.ids) {
+    const deal = await getDeal(db, id);
+    if (input.action === 'mover') {
+      if (target.funnel_id !== deal.funnelId) {
+        skipped++;
+        continue;
+      }
+      await moveDeal(db, actorId, id, target.id);
+      done++;
+      continue;
+    }
+    // Copiar: mesmo contato, mesmos dados, no funil/etapa de destino.
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO deals (funnel_id, stage_id, phone, name, value_cents, service_id, assigned_user_id, notes)
+       SELECT $2, $3, phone, name, value_cents, service_id, assigned_user_id, notes FROM deals WHERE id = $1
+       ON CONFLICT (funnel_id, phone) DO NOTHING RETURNING id`,
+      [id, target.funnel_id, target.id],
+    );
+    if (!rows[0]) {
+      skipped++;
+      continue;
+    }
+    await log(db, rows[0].id, null, target.id, 'criado', actorId);
+    done++;
+  }
+  return { done, skipped };
+}
+
+/** Limpar etapa: tira todos os cartões dela (para outra etapa do mesmo funil, ou excluindo). */
+export async function clearStage(db: Db, actorId: string, stageId: string, moveTo: string | null): Promise<number> {
+  const stage = await stageOf(db, stageId);
+  const { rows } = await db.query<{ id: string }>('SELECT id FROM deals WHERE stage_id = $1', [stageId]);
+  if (moveTo) {
+    const target = await stageOf(db, moveTo);
+    if (target.funnel_id !== stage.funnel_id || target.id === stageId) throw new AppError(400, 'validation', 'Etapa de destino inválida.');
+    for (const r of rows) await moveDeal(db, actorId, r.id, moveTo);
+  } else {
+    await db.query('DELETE FROM deals WHERE stage_id = $1', [stageId]);
+    await writeAudit(db, { actorUserId: actorId, action: 'stage.cleared', target: stageId, details: { count: rows.length } });
+  }
+  return rows.length;
 }
 
 export async function deleteDeal(db: Db, actorId: string, dealId: string) {

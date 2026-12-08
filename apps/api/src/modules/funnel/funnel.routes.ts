@@ -1,5 +1,6 @@
 import {
   addDays,
+  dealBatchSchema,
   dealCreateSchema,
   dealMoveSchema,
   dealPatchSchema,
@@ -15,7 +16,9 @@ import type { Ctx } from '../../context';
 import { AppError } from '../../http/errors';
 import { requireScreen } from '../auth/guards';
 import {
+  batchDeals,
   board,
+  clearStage,
   createDeal,
   createFunnel,
   createStage,
@@ -91,7 +94,17 @@ export function registerFunnelRoutes(app: FastifyInstance, { db }: Ctx): void {
     return deleteStage(db, idParams.parse(req.params).id, moveTo ?? null);
   });
 
+  app.post('/api/funnel-stages/:id/clear', async (req) => {
+    const me = guard(req);
+    const { moveTo } = z.object({ moveTo: z.uuid().nullable().default(null) }).parse(req.body ?? {});
+    return { count: await clearStage(db, me.id, idParams.parse(req.params).id, moveTo) };
+  });
+
   // Cartões
+  app.post('/api/deals/batch', async (req) => {
+    const me = guard(req);
+    return batchDeals(db, me.id, dealBatchSchema.parse(req.body));
+  });
   app.post('/api/funnels/:id/deals', async (req, reply) => {
     const user = guard(req);
     return reply.status(201).send(await createDeal(db, user.id, idParams.parse(req.params).id, dealCreateSchema.parse(req.body)));

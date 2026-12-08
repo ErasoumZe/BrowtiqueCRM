@@ -39,6 +39,8 @@ export const stageSchema = z.object({
   name: z.string().trim().min(1, 'Dê um nome à etapa.').max(40),
   color: z.enum(STAGE_COLORS).default('rosa'),
   kind: z.enum(STAGE_KINDS).default('normal'),
+  /** Some do quadro (fica uma faixa com o número de cartões). */
+  hidden: z.boolean().default(false),
 });
 export type StageInput = z.infer<typeof stageSchema>;
 
@@ -75,6 +77,7 @@ export interface FunnelStage {
   color: StageColor;
   kind: StageKind;
   position: number;
+  hidden: boolean;
 }
 
 export interface Funnel {
@@ -152,4 +155,18 @@ export function timeInStage(enteredAt: string, now = new Date()): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} h`;
   return `${Math.floor(hours / 24)} d`;
+}
+
+/** Ações em vários cartões de uma vez. "copiar" põe o contato num funil/etapa (inclusive de outro funil) sem tirar daqui. */
+export const dealBatchSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('mover'), ids: z.array(z.uuid()).min(1).max(500), stageId: z.uuid('Escolha a etapa.') }),
+  z.object({ action: z.literal('copiar'), ids: z.array(z.uuid()).min(1).max(500), stageId: z.uuid('Escolha a etapa.') }),
+  z.object({ action: z.literal('excluir'), ids: z.array(z.uuid()).min(1).max(500) }),
+]);
+export type DealBatch = z.infer<typeof dealBatchSchema>;
+
+export interface DealBatchResult {
+  done: number;
+  /** Já estava no funil de destino (na cópia). */
+  skipped: number;
 }
