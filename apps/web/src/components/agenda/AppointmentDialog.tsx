@@ -100,20 +100,33 @@ export interface NewPreset {
   professionalId?: string;
 }
 
+export interface Slot {
+  professionalId: string;
+  serviceId: string;
+  date: string;
+  time: string;
+  /** Duração escolhida na hora de marcar (começa com a do serviço). */
+  durationMin: number | null;
+}
+
+/** Fim do horário ("HH:MM") a partir do início e da duração. */
+export function slotEnd(slot: Slot, catalog: Catalog): string | null {
+  const minutes = slot.durationMin ?? catalog.services.find((s) => s.id === slot.serviceId)?.durationMin;
+  if (!slot.time || !minutes) return null;
+  return fromMinutes(toMinutes(slot.time) + minutes);
+}
+
 function SlotFields({
   catalog,
   professionalId,
   serviceId,
   date,
   time,
+  durationMin,
   set,
-}: {
+}: Slot & {
   catalog: Catalog;
-  professionalId: string;
-  serviceId: string;
-  date: string;
-  time: string;
-  set: (patch: Partial<{ professionalId: string; serviceId: string; date: string; time: string }>) => void;
+  set: (patch: Partial<Slot>) => void;
 }) {
   const professional = catalog.professionals.find((p) => p.id === professionalId);
   const services = catalog.services.filter(
@@ -144,7 +157,14 @@ function SlotFields({
               </option>
             ))}
         </Select>
-        <Select label="Serviço" required value={serviceId} onChange={(e) => set({ serviceId: e.target.value })}>
+        <Select
+          label="Serviço"
+          required
+          value={serviceId}
+          onChange={(e) =>
+            set({ serviceId: e.target.value, durationMin: catalog.services.find((s) => s.id === e.target.value)?.durationMin ?? null })
+          }
+        >
           <option value="">{professionalId ? 'Escolha' : 'Escolha a profissional antes'}</option>
           {services.map((s) => (
             <option key={s.id} value={s.id}>
@@ -154,10 +174,22 @@ function SlotFields({
         </Select>
         <Field label="Data" type="date" required value={date} onChange={(e) => set({ date: e.target.value })} />
         <Field label="Horário" type="time" step={300} required value={time} onChange={(e) => set({ time: e.target.value })} />
+        <Field
+          label="Duração (minutos)"
+          type="number"
+          min={5}
+          max={600}
+          step={5}
+          required
+          disabled={!service}
+          value={durationMin ?? service?.durationMin ?? ''}
+          onChange={(e) => set({ durationMin: e.target.value ? Number(e.target.value) : null })}
+          hint={service && durationMin !== null && durationMin !== service.durationMin ? `O serviço dura ${service.durationMin} min.` : undefined}
+        />
       </div>
-      {service && time && (
+      {service && time && (durationMin ?? service.durationMin) > 0 && (
         <p className="-mt-2 mb-4 text-sm text-tinta/60">
-          Termina às {fromMinutes(toMinutes(time) + service.durationMin)}.
+          Termina às {fromMinutes(toMinutes(time) + (durationMin ?? service.durationMin))}.
         </p>
       )}
     </>
@@ -176,11 +208,12 @@ export function NewAppointmentDialog({
   onSaved: () => void;
 }) {
   const [client, setClient] = useState<ClientChoice | null>(null);
-  const [slot, setSlot] = useState({
+  const [slot, setSlot] = useState<Slot>({
     professionalId: preset.professionalId ?? '',
     serviceId: '',
     date: preset.date,
     time: preset.time,
+    durationMin: null,
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -197,7 +230,11 @@ export function NewAppointmentDialog({
       await api('/appointments', {
         method: 'POST',
         body: {
-          ...slot,
+          professionalId: slot.professionalId,
+          serviceId: slot.serviceId,
+          date: slot.date,
+          time: slot.time,
+          ...(slotEnd(slot, catalog) ? { endTime: slotEnd(slot, catalog) } : {}),
           ...(client.kind === 'existing'
             ? { clientId: client.client.id }
             : {
@@ -249,11 +286,12 @@ export function EditAppointmentDialog({
   onSaved: () => void;
 }) {
   const { me } = useAuth();
-  const [slot, setSlot] = useState({
+  const [slot, setSlot] = useState<Slot>({
     professionalId: appointment.professional.id,
     serviceId: appointment.service.id,
     date: appointment.date,
     time: appointment.start,
+    durationMin: toMinutes(appointment.end) - toMinutes(appointment.start),
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -278,6 +316,8 @@ export function EditAppointmentDialog({
     if (slot.serviceId !== appointment.service.id) changes.serviceId = slot.serviceId;
     if (slot.date !== appointment.date) changes.date = slot.date;
     if (slot.time !== appointment.start) changes.time = slot.time;
+    const end = slotEnd(slot, catalog);
+    if (end && (Object.keys(changes).length > 0 || end !== appointment.end)) changes.endTime = end;
     if (Object.keys(changes).length === 0) return onClose();
     void send(changes);
   }

@@ -10,7 +10,7 @@ import {
   type QuickReply,
   type Service,
 } from '@browtique/shared';
-import { Bot, CalendarCheck, Cake, HeartHandshake, Pencil, Plus, Repeat, Trash2, X } from 'lucide-react';
+import { Bot, CalendarCheck, CalendarPlus, Cake, HeartHandshake, Pencil, Plus, Repeat, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorMessage } from '../api';
 import { Modal, Select } from '../components/Modal';
@@ -427,9 +427,41 @@ export function AutomationsPage() {
       </Card>
 
       <Card
+        icon={<CalendarPlus className="size-5" />}
+        title="Mensagem ao agendar"
+        subtitle="Sai logo depois de marcar o horário. Cliente nova recebe as políticas de atendimento; quem já veio recebe o lembrete do próximo horário."
+        action={
+          <Switch
+            checked={s.booking.enabled}
+            label="Mensagem ao agendar ligada"
+            onChange={() => void save({ ...s, booking: { ...s.booking, enabled: !s.booking.enabled } }, 'mensagem ao agendar')}
+          />
+        }
+      >
+        <TemplateField
+          label="Cliente nova (primeira vez)"
+          value={s.booking.firstText}
+          onChange={(firstText) => set({ booking: { ...s.booking, firstText } })}
+          rows={12}
+        />
+        <TemplateField
+          label="Cliente que já veio (retorno)"
+          value={s.booking.returnText}
+          onChange={(returnText) => set({ booking: { ...s.booking, returnText } })}
+          rows={7}
+        />
+        <p className="-mt-2 mb-4 text-xs text-tinta/45">
+          Conta como cliente nova quem não tem horário anterior e foi cadastrada até 7 dias antes de marcar (as clientes importadas contam como quem já veio).
+        </p>
+        <Button variant="ghost" onClick={() => void save(s, 'mensagem ao agendar')}>
+          Salvar mensagem ao agendar
+        </Button>
+      </Card>
+
+      <Card
         icon={<CalendarCheck className="size-5" />}
-        title="Confirmação de horário"
-        subtitle="Na véspera, pede para a cliente responder 1 (confirma na agenda) ou 2 (avisa a equipe para remarcar)."
+        title="Lembrete da véspera"
+        subtitle="No dia anterior ao horário. Se a cliente responder 1, sim ou ok, o horário fica confirmado na agenda; 2 ou remarcar avisa a equipe."
         action={
           <Switch
             checked={s.confirmation.enabled}
@@ -444,7 +476,18 @@ export function AutomationsPage() {
           value={s.confirmation.sendAt}
           onChange={(e) => set({ confirmation: { ...s.confirmation, sendAt: e.target.value } })}
         />
-        <TemplateField label="Mensagem" value={s.confirmation.text} onChange={(text) => set({ confirmation: { ...s.confirmation, text } })} rows={5} />
+        <TemplateField
+          label="Primeiro atendimento (cliente nova)"
+          value={s.confirmation.firstVisitText}
+          onChange={(firstVisitText) => set({ confirmation: { ...s.confirmation, firstVisitText } })}
+          rows={10}
+        />
+        <TemplateField
+          label="Lembrete (cliente que já veio)"
+          value={s.confirmation.text}
+          onChange={(text) => set({ confirmation: { ...s.confirmation, text } })}
+          rows={7}
+        />
         <TemplateField
           label='Resposta quando ela confirma ("1")'
           value={s.confirmation.thanksText}

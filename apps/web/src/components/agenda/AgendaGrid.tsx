@@ -84,11 +84,22 @@ export function AgendaGrid({
                       type="button"
                       aria-label={`Marcar com ${col.professionalName} em ${col.date} às ${fromMinutes(m)}`}
                       onClick={() => onSlot(col, m)}
-                      className={`absolute inset-x-0 border-t ${
+                      className={`group absolute inset-x-0 border-t text-left ${
                         m % 60 === 0 ? 'border-linha' : 'border-linha/40'
                       } ${working ? 'hover:bg-rosa/10' : 'bg-tinta/[0.04] hover:bg-tinta/[0.08]'}`}
                       style={{ top: top(m), height: SLOT_MIN * PX_PER_MIN }}
-                    />
+                    >
+                      {/* Prévia do horário vago ao passar o mouse (ou focar pelo teclado). */}
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute inset-x-1 inset-y-0.5 flex items-center gap-1.5 rounded-lg border border-dashed border-rosa/60 bg-white/80 px-2 text-xs font-medium text-bordo opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+                      >
+                        <span className="tabular-nums">{fromMinutes(m)}</span>
+                        <span className="text-tinta/45">–</span>
+                        <span className="tabular-nums text-tinta/60">{fromMinutes(m + SLOT_MIN)}</span>
+                        <span className="ml-auto text-[11px] text-bordo/80">+ marcar</span>
+                      </span>
+                    </button>
                   );
                 })}
 

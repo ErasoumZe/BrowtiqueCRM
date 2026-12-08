@@ -53,6 +53,11 @@ test('configura o studio, marca, recusa conflito e registra no histórico', asyn
   await page.getByLabel('Telefone da cliente').fill('(32) 97000-1234');
   await page.getByLabel('Nascimento da cliente').fill('20/08/1993');
   await page.getByLabel('Serviço', { exact: true }).selectOption({ label: 'Design de sobrancelhas (40 min)' });
+  // A duração vem do serviço e pode ser mudada na hora.
+  await expect(page.getByLabel('Duração (minutos)')).toHaveValue('40');
+  await page.getByLabel('Duração (minutos)').fill('60');
+  await expect(page.getByText('Termina às 11:00.')).toBeVisible();
+  await page.getByLabel('Duração (minutos)').fill('40');
   await page.getByRole('button', { name: 'Marcar horário' }).click();
   const card = page.getByRole('button', { name: /10:00 às 10:40: Cliente da Agenda/ });
   await expect(card).toBeVisible();

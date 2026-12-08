@@ -1,12 +1,12 @@
 import {
   addDays,
+  appointmentVars,
   automationSettingsSchema,
   confirmationAnswer,
   DEFAULT_AUTOMATION_SETTINGS,
   fillTemplate,
   spToUtc,
   utcToSp,
-  weekdayName,
   type AftercareRule,
   type AftercareRuleInput,
   type AutomationKind,
@@ -311,7 +311,21 @@ export async function plan(ctx: Pick<Ctx, 'db'>, now = new Date()): Promise<numb
   const today = utcToSp(now).date;
   let added = 0;
 
-  // 1) Confirmação: horários de amanhã ainda "agendados", na véspera no horário escolhido.
+  // 0) Ao marcar: horários marcados nas últimas 2 horas, ainda por vir (sai na hora, respeitando a janela).
+  if (settings.booking.enabled) {
+    const { rows } = await db.query<{ id: string; phone: string; name: string }>(
+      `SELECT a.id, c.phone, c.name FROM appointments a JOIN clients c ON c.id = a.client_id
+        WHERE a.status IN ('agendado', 'confirmado') AND c.anonymized_at IS NULL
+          AND a.created_at > $1::timestamptz - interval '2 hours' AND a.starts_at > $1::timestamptz`,
+      [now.toISOString()],
+    );
+    for (const r of rows) {
+      if (await enqueue(db, { kind: 'agendamento', dedupeKey: `agendamento:${r.id}`, phone: r.phone, name: r.name, dueAt: now, appointmentId: r.id }))
+        added++;
+    }
+  }
+
+  // 1) Lembrete da véspera: horários de amanhã ainda "agendados", no horário escolhido.
   if (settings.confirmation.enabled) {
     const tomorrow = addDays(today, 1);
     const { rows } = await db.query<{ id: string; phone: string; name: string; starts_at: Date }>(
@@ -420,34 +434,71 @@ function gapFor(id: string, s: AutomationSettings): number {
   return s.minGapSeconds + (h % (spread + 1));
 }
 
-async function finish(db: Db, id: string, status: QueueStatus, note: string | null, conversationId: string | null) {
+async function finish(db: Db, id: string, status: QueueStatus, note: string | null, conversationId: string | null, at: Date) {
   await db.query(
     `UPDATE automation_queue SET status = $2, note = $3, conversation_id = COALESCE($4, conversation_id),
-        sent_at = CASE WHEN $2 = 'enviada' THEN now() ELSE sent_at END WHERE id = $1`,
-    [id, status, note, conversationId],
+        sent_at = CASE WHEN $2 = 'enviada' THEN $5::timestamptz ELSE sent_at END WHERE id = $1`,
+    [id, status, note, conversationId, at.toISOString()],
   );
 }
 
-/** Texto da confirmação na hora de enviar (o horário pode ter mudado desde que entrou na fila). */
-async function confirmationText(db: Db, appointmentId: string, settings: AutomationSettings, now: Date): Promise<string | null> {
-  const { rows } = await db.query<{ status: string; starts_at: Date; name: string; service: string; professional: string }>(
-    `SELECT a.status, a.starts_at, c.name, s.name AS service, p.name AS professional
+/**
+ * Cliente nova = sem outro horário antes deste e cadastrada até 7 dias antes de marcar.
+ * (As clientes importadas do WaSeller não têm histórico aqui, mas o cadastro é antigo: contam como quem já veio.)
+ */
+const FIRST_VISIT_SQL = `NOT EXISTS (
+    SELECT 1 FROM appointments b WHERE b.client_id = a.client_id AND b.id <> a.id
+       AND b.status NOT IN ('cancelado', 'faltou') AND b.starts_at < a.starts_at)
+  AND c.created_at > a.created_at - interval '7 days'`;
+
+/**
+ * Texto de uma mensagem sobre um horário, montado na hora de enviar (o horário pode ter mudado
+ * desde que entrou na fila). Null quando não faz mais sentido mandar.
+ */
+async function appointmentText(
+  db: Db,
+  kind: 'agendamento' | 'confirmacao',
+  appointmentId: string,
+  settings: AutomationSettings,
+  now: Date,
+): Promise<string | null> {
+  const { rows } = await db.query<{
+    status: string;
+    starts_at: Date;
+    name: string;
+    service: string;
+    price_cents: number;
+    professional: string;
+    first_visit: boolean;
+  }>(
+    `SELECT a.status, a.starts_at, c.name, s.name AS service, s.price_cents, p.name AS professional, (${FIRST_VISIT_SQL}) AS first_visit
        FROM appointments a JOIN clients c ON c.id = a.client_id JOIN services s ON s.id = a.service_id
        JOIN professionals p ON p.id = a.professional_id WHERE a.id = $1`,
     [appointmentId],
   );
   const r = rows[0];
-  if (!r || r.status !== 'agendado' || new Date(r.starts_at) <= now) return null;
+  if (!r || new Date(r.starts_at) <= now) return null;
+  if (kind === 'confirmacao' ? r.status !== 'agendado' : !['agendado', 'confirmado'].includes(r.status)) return null;
   const sp = utcToSp(r.starts_at);
-  return fillTemplate(settings.confirmation.text, {
-    primeiroNome: r.name.split(' ')[0],
-    nome: r.name,
-    servico: r.service,
-    data: brDate(sp.date),
-    diaSemana: weekdayName(sp.weekday),
-    hora: sp.time,
-    profissional: r.professional.split(' ')[0],
+  const vars = appointmentVars({
+    name: r.name,
+    service: r.service,
+    priceCents: r.price_cents,
+    professional: r.professional,
+    date: sp.date,
+    time: sp.time,
+    weekday: sp.weekday,
+    today: utcToSp(now).date,
   });
+  const template =
+    kind === 'agendamento'
+      ? r.first_visit
+        ? settings.booking.firstText
+        : settings.booking.returnText
+      : r.first_visit
+        ? settings.confirmation.firstVisitText
+        : settings.confirmation.text;
+  return fillTemplate(template, vars);
 }
 
 let sending = false;
@@ -478,7 +529,8 @@ export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 
     );
     const item = rows[0];
     if (!item) return null;
-    if (item.kind !== 'agendada' && last && now.getTime() - new Date(last).getTime() < gapFor(item.id, settings) * 1000) return null;
+    const sinceLast = last ? now.getTime() - new Date(last).getTime() : Infinity;
+    if (item.kind !== 'agendada' && sinceLast >= 0 && sinceLast < gapFor(item.id, settings) * 1000) return null;
 
     // A cliente respondeu depois do momento de corte? Não manda o follow-up.
     if (item.cancel_if_reply_since) {
@@ -487,18 +539,18 @@ export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 
           WHERE c.phone = $1 AND m.direction = 'in' AND m.created_at > $2 LIMIT 1`,
         [item.phone, iso(item.cancel_if_reply_since)],
       );
-      if (replied.length) return finish(db, item.id, 'cancelada', 'A cliente respondeu antes', null).then(() => 'cancelada');
+      if (replied.length) return finish(db, item.id, 'cancelada', 'A cliente respondeu antes', null, now).then(() => 'cancelada');
     }
     if (item.kind === 'follow_up' && item.deal_id) {
       const { rows: deal } = await db.query<{ stage_entered_at: Date }>('SELECT stage_entered_at FROM deals WHERE id = $1', [item.deal_id]);
       if (!deal[0] || (item.cancel_if_reply_since && new Date(deal[0].stage_entered_at).getTime() !== new Date(item.cancel_if_reply_since).getTime())) {
-        return finish(db, item.id, 'cancelada', 'O cartão mudou de etapa', null).then(() => 'cancelada');
+        return finish(db, item.id, 'cancelada', 'O cartão mudou de etapa', null, now).then(() => 'cancelada');
       }
     }
     let text = item.text;
-    if (item.kind === 'confirmacao' && item.appointment_id) {
-      const filled = await confirmationText(db, item.appointment_id, settings, now);
-      if (!filled) return finish(db, item.id, 'cancelada', 'O horário mudou ou já foi confirmado', null).then(() => 'cancelada');
+    if ((item.kind === 'confirmacao' || item.kind === 'agendamento') && item.appointment_id) {
+      const filled = await appointmentText(db, item.kind, item.appointment_id, settings, now);
+      if (!filled) return finish(db, item.id, 'cancelada', 'O horário mudou ou já foi confirmado', null, now).then(() => 'cancelada');
       text = filled;
     }
 
@@ -510,8 +562,8 @@ export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 
       const sent = await sendMessage(ctx, null, conversationId, text);
       ok = sent.status !== 'falhou';
     }
-    if (!ok) return finish(db, item.id, 'falhou', 'O WhatsApp não aceitou a mensagem', conversationId).then(() => 'falhou');
-    await finish(db, item.id, 'enviada', null, conversationId);
+    if (!ok) return finish(db, item.id, 'falhou', 'O WhatsApp não aceitou a mensagem', conversationId, now).then(() => 'falhou');
+    await finish(db, item.id, 'enviada', null, conversationId, now);
     if (item.deal_id && item.move_to_stage_id) await moveDeal(db, null, item.deal_id, item.move_to_stage_id, 'automacao').catch(() => {});
     return 'enviada';
   } finally {

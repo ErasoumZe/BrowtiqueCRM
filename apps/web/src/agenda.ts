@@ -1,6 +1,10 @@
 import { addDays, toMinutes, weekdayOf, type AppointmentStatus, type WeeklyHours } from '@browtique/shared';
 
-export const SLOT_MIN = 15;
+/** Horários de 30 em 30 minutos. */
+export const SLOT_MIN = 30;
+/** A agenda mostra pelo menos das 07:00 às 20:00 (o horário de atendimento do studio). */
+export const AGENDA_START = 7 * 60;
+export const AGENDA_END = 20 * 60;
 /** Altura de cada minuto na grade, em pixels (1 hora = 84 px). */
 export const PX_PER_MIN = 1.4;
 
@@ -10,13 +14,16 @@ export function weekDates(date: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(sunday, i));
 }
 
-/** Início e fim da grade: o expediente do studio nos dias mostrados, em horas cheias. */
+/** Início e fim da grade: das 07:00 às 20:00, ou mais se o expediente do studio passar disso. */
 export function dayBounds(studio: WeeklyHours[], weekdays: number[]) {
   const open = studio.filter((h) => weekdays.includes(h.weekday));
-  if (open.length === 0) return { start: 8 * 60, end: 20 * 60 };
+  if (open.length === 0) return { start: AGENDA_START, end: AGENDA_END };
   const start = Math.min(...open.map((h) => toMinutes(h.start)));
   const end = Math.max(...open.map((h) => toMinutes(h.end)));
-  return { start: Math.floor(start / 60) * 60, end: Math.ceil(end / 60) * 60 };
+  return {
+    start: Math.min(AGENDA_START, Math.floor(start / 60) * 60),
+    end: Math.max(AGENDA_END, Math.ceil(end / 60) * 60),
+  };
 }
 
 export function slotsBetween(start: number, end: number): number[] {

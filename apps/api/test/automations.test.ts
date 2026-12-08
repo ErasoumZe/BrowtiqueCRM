@@ -67,6 +67,52 @@ describe('configuração', () => {
   });
 });
 
+describe('mensagem ao agendar', () => {
+  it('cliente nova recebe as políticas; quem já veio recebe o lembrete do próximo horário (e na véspera, o lembrete)', async () => {
+    await settings({ booking: { enabled: true }, confirmation: { enabled: true, sendAt: '10:00' } });
+    const first = await book();
+    // Tudo acontece na segunda 07/12 às 10:00 (a cliente foi cadastrada e marcou nessa hora).
+    const now = at('2026-12-07', '10:00');
+    const pin = () => db.query('UPDATE appointments SET created_at = $1 WHERE created_at > $1', [now.toISOString()]);
+    await db.query('UPDATE clients SET created_at = $1', [now.toISOString()]);
+    await pin();
+    expect(await plan(ctx, now)).toBeGreaterThanOrEqual(1);
+    expect(await sendNext(ctx, now)).toBe('enviada');
+    const policies = sim.sent.at(-1)!.text!;
+    expect(policies).toMatch(/^Ana, seu horário está confirmado para dia \(Terça\) 8 de Dezembro às 10:00 com a profissional Yara\. 💖/);
+    expect(policies).toContain('Políticas de Atendimento 🚨');
+    expect(policies).toContain('Nosso endereço: Rua Halfeld 525 loja 116');
+    expect(await plan(ctx, now)).toBe(0); // não repete
+
+    // Ana já tem um horário antes: o próximo é "retorno".
+    await db.query(`UPDATE appointments SET status = 'atendido' WHERE id = $1`, [first]);
+    const next = (
+      await call(app, 'POST', '/api/appointments', admin, { clientId: anaId, professionalId: yaraId, serviceId: designId, date: '2026-12-09', time: '14:00' })
+    ).json().id as string;
+    await pin();
+    await plan(ctx, now);
+    await db.query(`UPDATE automation_queue SET status = 'cancelada' WHERE kind = 'confirmacao'`);
+    // O envio anterior ficou com a hora real do banco; volta para antes do "agora" do teste.
+    await db.query(`UPDATE automation_queue SET sent_at = $1 WHERE sent_at IS NOT NULL`, [at('2026-12-07', '09:00').toISOString()]);
+    expect(await sendNext(ctx, now)).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toMatch(/^⏰ Próximo agendamento dia \(Quarta\) 9 de Dezembro às 14:00 com a profissional Yara\nServiço: Design\n/);
+
+    // Na véspera do retorno: lembrete (e não o texto de primeiro atendimento).
+    const eve = at('2026-12-08', '10:00');
+    await plan(ctx, eve);
+    expect((await queue()).some((q) => q.kind === 'confirmacao')).toBe(true);
+    expect(await sendNext(ctx, eve)).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toContain('⏰ Próximo agendamento dia (Quarta) 9 de Dezembro às 14:00');
+    expect(next).toBeTruthy();
+  });
+
+  it('desligada não manda nada ao marcar', async () => {
+    await settings({});
+    await book();
+    expect(await plan(ctx, new Date())).toBe(0);
+  });
+});
+
 describe('confirmação de horário', () => {
   it('na véspera manda com serviço, dia, hora e profissional; "1" confirma na agenda', async () => {
     await settings({ confirmation: { enabled: true, sendAt: '10:00' } });
@@ -75,7 +121,11 @@ describe('confirmação de horário', () => {
     expect(await plan(ctx, now)).toBe(1);
     expect(await plan(ctx, now)).toBe(0); // não duplica
     expect(await sendNext(ctx, now)).toBe('enviada');
-    expect(sim.sent.at(-1)!.text).toContain('Oi, Ana! 💕 Passando para confirmar seu *Design* terça (08/12) às *10:00* com a Yara.');
+    // Ana é cliente nova: recebe o texto de primeiro atendimento, com o valor.
+    const sent = sim.sent.at(-1)!.text!;
+    expect(sent).toContain('Olá Ana 💖 Passando pra te lembrar que dia (Amanhã) 8 de Dezembro às 10:00 vc tem um encontro marcado com a profissional Yara.');
+    expect(sent).toContain('Serviço: Design\nValor: R$ 60,00');
+    expect(sent).toContain('Podemos confirmar?');
 
     await clientSays('1');
     const appt = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, admin)).json();

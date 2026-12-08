@@ -6,11 +6,12 @@ import { z } from 'zod';
  * (horário de envio, intervalo entre mensagens e teto por dia) para não parecer robô.
  */
 
-export const AUTOMATION_KINDS = ['confirmacao', 'aniversario', 'pos_atendimento', 'follow_up', 'agendada'] as const;
+export const AUTOMATION_KINDS = ['agendamento', 'confirmacao', 'aniversario', 'pos_atendimento', 'follow_up', 'agendada'] as const;
 export type AutomationKind = (typeof AUTOMATION_KINDS)[number];
 
 export const AUTOMATION_KIND_LABELS: Record<AutomationKind, string> = {
-  confirmacao: 'Confirmação de horário',
+  agendamento: 'Mensagem ao agendar',
+  confirmacao: 'Lembrete da véspera',
   aniversario: 'Aniversário',
   pos_atendimento: 'Pós-atendimento',
   follow_up: 'Follow-up do funil',
@@ -22,13 +23,55 @@ export const AUTOMATION_VARIABLES = [
   { token: '#primeiroNome', label: 'Primeiro nome' },
   { token: '#nome', label: 'Nome completo' },
   { token: '#servico', label: 'Serviço' },
-  { token: '#data', label: 'Data (12/12)' },
-  { token: '#diaSemana', label: 'Dia da semana' },
+  { token: '#dia', label: 'Hoje, Amanhã ou o dia da semana' },
+  { token: '#diaSemana', label: 'Dia da semana (Quarta)' },
+  { token: '#dataExtenso', label: 'Data por extenso (9 de Dezembro)' },
+  { token: '#data', label: 'Data (09/12)' },
   { token: '#hora', label: 'Hora (15:00)' },
   { token: '#profissional', label: 'Profissional' },
+  { token: '#valor', label: 'Valor do serviço (R$ 50,00)' },
 ] as const;
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use o formato 00:00.');
+
+// Textos usados pelo studio (enviados pela Julya). Cada um pode ser editado na tela de Automações.
+
+/** Ao marcar, para cliente nova: confirmação com as políticas de atendimento e o endereço. */
+export const BOOKING_FIRST_TEXT = `#primeiroNome, seu horário está confirmado para dia (#diaSemana) #dataExtenso às #hora com a profissional #profissional. 💖
+
+Políticas de Atendimento 🚨
+
+• Pontualidade – Toleramos até 10 minutos de atraso.
+• Reagendamentos ou cancelamentos – quando é solicitado após o envio do lembrete é necessário o pagamento de 100% do valor do serviço para garantir um novo horário e compensar o período que ficamos ociosos.
+• Não comparecimento sem aviso – É cobrado o valor integral do procedimento.
+• Acompanhantes – Para seu conforto e pela limitação de espaço, pedimos que venha sem acompanhantes.
+
+✨ Este é o seu momento de relaxamento e beleza. Conte conosco para uma experiência única!
+
+Nosso endereço: Rua Halfeld 525 loja 116 - Galeria Comercial Solar (próximo a Mega Vale do calçadão)
+
+- Browtique | Sobrancelhas & Estética`;
+
+/** Lembrete do próximo horário (cliente que já veio). Usado ao marcar o retorno e na véspera. */
+export const NEXT_APPOINTMENT_TEXT = `⏰ Próximo agendamento dia (#diaSemana) #dataExtenso às #hora com a profissional #profissional
+Serviço: #servico
+
+Caso precise reagendar o horário, informe com 48h de antecedência, pois se for solicitado após ser enviado o lembrete, será cobrado a taxa de 100% do valor do serviço para garantir a reserva do novo horário e compensar o período que ficamos ociosos.
+
+Até 💖`;
+
+/** Véspera do primeiro atendimento: lembra, mostra o valor e pede confirmação. */
+export const FIRST_VISIT_REMINDER_TEXT = `Olá #primeiroNome 💖 Passando pra te lembrar que dia (#dia) #dataExtenso às #hora vc tem um encontro marcado com a profissional #profissional.
+Serviço: #servico
+Valor: #valor
+
+🚨 Atenção
+•Tolerância de atraso: 10 min.
+•Reagendamento solicitado próximo do horário é necessário o pagamento de 100% do valor do serviço para garantir um novo horário.
+
+Podemos confirmar?`;
+
+const longText = (fallback: string) => z.string().trim().min(5).max(2000).default(fallback);
 
 export const automationSettingsSchema = z
   .object({
@@ -41,19 +84,26 @@ export const automationSettingsSchema = z
     minGapSeconds: z.number().int().min(0).max(3600).default(25),
     maxGapSeconds: z.number().int().min(0).max(3600).default(75),
 
+    /** Logo depois de marcar o horário. */
+    booking: z
+      .object({
+        enabled: z.boolean().default(false),
+        /** Cliente nova (primeira vez): políticas de atendimento. */
+        firstText: longText(BOOKING_FIRST_TEXT),
+        /** Cliente que já veio: lembrete do próximo horário. */
+        returnText: longText(NEXT_APPOINTMENT_TEXT),
+      })
+      .prefault({}),
+
     confirmation: z
       .object({
         enabled: z.boolean().default(false),
         /** Horário de envio no dia anterior ao atendimento. */
         sendAt: hhmm.default('10:00'),
-        text: z
-          .string()
-          .trim()
-          .min(5)
-          .max(1000)
-          .default(
-            'Oi, #primeiroNome! 💕 Passando para confirmar seu *#servico* #diaSemana (#data) às *#hora* com a #profissional.\n\nResponda *1* para confirmar ou *2* se precisar remarcar.',
-          ),
+        /** Cliente que já veio. */
+        text: longText(NEXT_APPOINTMENT_TEXT),
+        /** Cliente nova (primeiro atendimento). */
+        firstVisitText: longText(FIRST_VISIT_REMINDER_TEXT),
         thanksText: z.string().trim().max(500).default('Perfeito, #primeiroNome! Horário confirmado ✅ Até lá!'),
         rescheduleText: z
           .string()
@@ -181,3 +231,39 @@ export function confirmationAnswer(text: string): 'confirmar' | 'remarcar' | nul
 
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 export const weekdayName = (weekday: number) => WEEKDAYS[weekday] ?? '';
+
+const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/** Variáveis de um horário marcado, como aparecem nas mensagens ("(Amanhã) 9 de Dezembro às 09:00"). */
+export function appointmentVars(a: {
+  name: string;
+  service: string;
+  priceCents: number;
+  professional: string;
+  /** Data e hora do horário, no fuso de São Paulo. */
+  date: string;
+  time: string;
+  weekday: number;
+  /** Hoje, no fuso de São Paulo (para "Hoje"/"Amanhã"). */
+  today: string;
+}): Record<string, string> {
+  const [, m, d] = a.date.split('-').map(Number) as [number, number, number];
+  const diaSemana = capitalize(weekdayName(a.weekday));
+  const tomorrow = new Date(`${a.today}T12:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const dia = a.date === a.today ? 'Hoje' : a.date === tomorrow.toISOString().slice(0, 10) ? 'Amanhã' : diaSemana;
+  return {
+    primeiroNome: a.name.split(' ')[0] ?? a.name,
+    nome: a.name,
+    servico: a.service,
+    valor: money.format(a.priceCents / 100).replace(/ /g, ' '),
+    data: `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`,
+    dataExtenso: `${d} de ${MONTHS[m - 1]}`,
+    diaSemana,
+    dia,
+    hora: a.time,
+    profissional: a.professional.split(' ')[0] ?? a.professional,
+  };
+}
