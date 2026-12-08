@@ -15,16 +15,15 @@ Tudo o que dava para construir sem você está pronto. Isto é o que trava o res
 
 | # | O quê | Por que só você | O que destrava |
 |---|---|---|---|
-| 1 | 🙋 **Acesso ao GitHub neste computador** | O Windows está logado no GitHub como **CicluzSistemaEquipe**, que não tem permissão no repositório **ErasoumZe/BrowtiqueCRM**. Os commits mais novos estão salvos aqui, mas não subiram. | Subir o código (backup e hospedagem). Basta entrar com a conta ErasoumZe no Git do Windows ou dar acesso à outra conta no repositório. |
-| 2 | 🙋 **Expediente do studio e das profissionais de 07:00 às 20:00** | É a configuração real do studio (Serviços e horários). A agenda já mostra 07:00–20:00, mas só aceita marcar dentro do expediente cadastrado (hoje começa às 09:00). | Marcar das 07:00 às 20:00, como a Julya pediu. |
-| 3 | 🙋 **Ligar as mensagens da Julya** em Automações | Tudo começa desligado para nada sair sem querer pelo seu chip. | Mensagem ao agendar (políticas / retorno) e lembrete da véspera (primeiro atendimento / lembrete). |
-| 4 | 🙋 **Chave da IA (Anthropic)** | Precisa de conta e cartão no Console da Anthropic. Vai no arquivo `apps/api/.env` como `ANTHROPIC_API_KEY`. | Botão ✨ de sugerir resposta e o resumo da conversa. Custo estimado: menos de 1 centavo de dólar por sugestão. |
-| 5 | 🙋 **Decidir o número do studio** | Conexão direta (grátis, risco de bloqueio do número) × API oficial da Meta (verificação da empresa; 1.000 conversas de atendimento grátis/mês, depois ≈ R$ 0,035 cada). | Usar no número de verdade, robô e campanhas no dia a dia. |
-| 6 | 🙋 **Hospedagem e domínio** | Conta e pagamento (ex.: Railway/Hostinger + Supabase). | Usar fora do seu computador, no celular da equipe. |
-| 7 | 🙋 **Testes reais** | Precisam de pessoas e aparelhos reais: Pix lido por app de banco, voz no celular, confirmação 1/2, robô e SAIR com uma cliente de teste. | Confiança para desligar o WaSeller. |
-| 8 | 🙋 **Pagamento por cartão (link)** | Saber qual maquininha/banco o studio usa (Mercado Pago, Stone, InfinitePay…). | Cliente pagar com cartão pelo chat. |
-| 9 | 🙋 **Revisar a base de conhecimento da IA e o menu do robô** | São informações do studio (valores, cuidados, formas de pagamento). | Respostas certas do robô e da IA. |
-| 10 | 🙋 **Fonte Blacker Sans** | É paga; só se a Loren tiver a licença. | Títulos com a fonte oficial da marca. |
+| 1 | 🙋 **Expediente do studio e das profissionais de 07:00 às 20:00** | É a configuração real do studio (Serviços e horários). A agenda já mostra 07:00–20:00, mas só aceita marcar dentro do expediente cadastrado (hoje começa às 09:00). | Marcar das 07:00 às 20:00, como a Julya pediu. |
+| 2 | 🙋 **Ligar as mensagens da Julya** em Automações | Tudo começa desligado para nada sair sem querer pelo seu chip. | Mensagem ao agendar (políticas / retorno) e lembrete da véspera (primeiro atendimento / lembrete). |
+| 3 | 🙋 **Chave da IA (Anthropic)** | Precisa de conta e cartão no Console da Anthropic. Vai no arquivo `apps/api/.env` como `ANTHROPIC_API_KEY`. | Botão ✨ de sugerir resposta e o resumo da conversa. Custo estimado: menos de 1 centavo de dólar por sugestão. |
+| 4 | 🙋 **Decidir o número do studio** | Conexão direta (grátis, risco de bloqueio do número) × API oficial da Meta (verificação da empresa; 1.000 conversas de atendimento grátis/mês, depois ≈ R$ 0,035 cada). | Usar no número de verdade, robô e campanhas no dia a dia. |
+| 5 | 🙋 **Hospedagem e domínio** | Conta e pagamento (ex.: Railway/Hostinger + Supabase). | Usar fora do seu computador, no celular da equipe. |
+| 6 | 🙋 **Testes reais** | Precisam de pessoas e aparelhos reais: Pix lido por app de banco, voz no celular, confirmação 1/2, robô e SAIR com uma cliente de teste. | Confiança para desligar o WaSeller. |
+| 7 | 🙋 **Pagamento por cartão (link)** | Saber qual maquininha/banco o studio usa (Mercado Pago, Stone, InfinitePay…). | Cliente pagar com cartão pelo chat. |
+| 8 | 🙋 **Revisar a base de conhecimento da IA e o menu do robô** | São informações do studio (valores, cuidados, formas de pagamento). | Respostas certas do robô e da IA. |
+| 9 | 🙋 **Fonte Blacker Sans** | É paga; só se a Loren tiver a licença. | Títulos com a fonte oficial da marca. |
 
 ---
 
@@ -200,7 +199,6 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 - [x] Etapa 6 — Multiatendimento e painel do atendimento
 
 ### Depende de você 🙋 (ver seção 0)
-- [ ] Acesso ao GitHub (conta ErasoumZe neste computador)
 - [ ] Expediente 07:00–20:00 em Serviços e horários
 - [ ] Ligar as mensagens da Julya em Automações
 - [ ] Chave da IA (Anthropic)
