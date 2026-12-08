@@ -19,10 +19,8 @@ Todo o mapa do WaSeller que dava para construir sem você está pronto (seção 
 | 2 | 🙋 **Decidir o número do studio** | Conexão direta (grátis, risco de bloqueio do número) × API oficial da Meta (verificação da empresa; 1.000 conversas de atendimento grátis/mês, depois ≈ R$ 0,035 cada). | Usar no número de verdade; botões de toque e gatilho por anúncio só existem na API oficial. |
 | 3 | 🙋 **Hospedagem e domínio** | Conta e pagamento (ex.: Railway/Hostinger + Supabase). | Usar fora do seu computador, no celular da equipe, e backup automático. |
 | 4 | 🙋 **Testes reais** | Precisam de pessoas e aparelhos reais: Pix lido por app de banco, voz no celular, confirmação 1/2, robô, SAIR, visualização única e vídeo redondo com uma cliente de teste. | Confiança para desligar o WaSeller. |
-| 5 | 🙋 **Maquininha e taxas reais** | Estão no aplicativo/contrato da maquininha do studio. A Loren cadastra em **Pagamentos › Nova maquininha** (taxa de débito, crédito à vista e cada parcela; por bandeira, se for diferente). | Caixa descontando a taxa certa, saldo líquido real e o simulador "quanto fica". Depois disso dá para pensar no link de cartão pelo chat. |
-| 5b | 🙋 **Valores reais dos serviços** | Só o Design tem valor (R$ 50 no dinheiro/Pix, R$ 52 no cartão). Os outros estão "sob consulta" para a cliente. | Valores certos na agenda, no robô, na IA e nas mensagens. |
-| 5c | 🙋 **O que a Elisângela faz** | Não foi citada; ela segue só com "Depilação", que era serviço de teste. | Agenda dela com os serviços certos. |
-| 5d | 🙋 **Comissão: sobre o valor cobrado ou o líquido?** | Hoje é sobre o valor cobrado (antes da taxa da maquininha). | Repasse calculado do jeito que o studio combina com as profissionais. |
+| 5 | 🙋 **Maquininha e taxas reais** (a Loren cadastra) | Estão no aplicativo/contrato da maquininha do studio. A Loren cadastra em **Pagamentos › Nova maquininha** (taxa de débito, crédito à vista e cada parcela; por bandeira, se for diferente). | Caixa descontando a taxa certa, saldo líquido real e o simulador "quanto fica". Depois disso dá para pensar no link de cartão pelo chat. |
+| 5b | 🙋 **Valores reais dos serviços** (a Loren cadastra em Serviços e horários) | Só o Design tem valor (R$ 50 no dinheiro/Pix, R$ 52 no cartão). Os outros estão "sob consulta" para a cliente. | Valores certos na agenda, no robô, na IA e nas mensagens. |
 | 6 | 🙋 **Meta Pixel** (se for anunciar) | ID do Pixel e token do Gerenciador de Eventos da sua conta Meta. | Anúncios aprendem com quem virou cliente, marcou e pagou (Integrações › Meta Pixel). |
 | 7 | 🙋 **Transcrever áudio** | Precisa de outro serviço com conta própria (Gemini ou Whisper da OpenAI); o Claude não ouve áudio. | Áudio da cliente vira texto na conversa. |
 | 8 | 🙋 **Revisar o menu do robô e a base de conhecimento da IA** | São informações do studio (valores, cuidados, formas de pagamento). | Respostas certas do robô e da IA. |
@@ -239,6 +237,8 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 - [x] Expediente normal + marcar 07–20 h; mensagens da Julya ligadas
 - [x] Serviços e quem faz cada um como no studio; "sob consulta" quando não tem valor
 - [x] Pagamentos: maquininhas, taxas por bandeira e parcela, simulador, valor no cartão, taxa descontada no Caixa
+- [x] Guia "Para começar" na tela inicial da Loren (valores, maquininha, WhatsApp), que some quando tudo está pronto
+- [x] Elisângela: Depilação, comissão de 50% como as outras; comissão sobre o valor cobrado
 
 ### Depende de você 🙋 (ver seção 0)
 - [ ] Chave da IA (Anthropic)
@@ -248,7 +248,5 @@ Baseado no documento `WaSeller-funcionalidades.md` (fica fora do GitHub).
 - [ ] Testes reais com cliente de teste (Pix, voz, 1/2, robô, SAIR)
 - [ ] Cadastrar a maquininha do studio com as taxas reais (Pagamentos)
 - [ ] Valores reais dos serviços (hoje só o Design tem valor)
-- [ ] Dizer o que a Elisângela faz
-- [ ] Comissão sobre o valor cobrado ou sobre o líquido
 - [ ] Revisar base de conhecimento da IA e o menu do robô
 - [ ] Treinar a equipe e desligar o WaSeller

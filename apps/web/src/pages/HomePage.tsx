@@ -38,6 +38,7 @@ import { useAuth } from '../auth';
 import { formatLongDate } from '../catalog';
 import { WIDGET_ICONS, WIDGET_VIEWS } from '../components/dashboard/widgets';
 import { Modal } from '../components/Modal';
+import { SetupGuide } from '../components/dashboard/SetupGuide';
 import { Alert, Button, Empty, PageTitle } from '../components/ui';
 
 function greeting() {
@@ -190,6 +191,7 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
         <Empty icon={<House className="size-8" strokeWidth={1.5} />}>Você ainda não tem telas liberadas. Fale com a administradora.</Empty>
       ) : (
         <>
+          {me.role === 'admin' && !editing && <SetupGuide />}
           {error && <Alert>{error}</Alert>}
           {showFilters && data && (
             <div className="mb-5 flex flex-wrap items-center gap-2">
