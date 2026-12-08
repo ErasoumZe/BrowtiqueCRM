@@ -16,6 +16,6 @@ describe('buildMenu', () => {
 
   it('admin vê também automações, robô, usuárias e permissões', () => {
     const menu = buildMenu({ ...base, role: 'admin', screens: [] });
-    expect(menu.map((m) => m.label)).toEqual(['Início', 'Automações', 'Robô', 'Usuárias', 'Permissões']);
+    expect(menu.map((m) => m.label)).toEqual(['Início', 'Automações', 'Robô', 'Campanhas', 'Usuárias', 'Permissões']);
   });
 });

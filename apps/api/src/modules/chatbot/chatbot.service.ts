@@ -5,6 +5,8 @@ import {
   DEFAULT_CHATBOT_SETTINGS,
   fillTemplate,
   formatCents,
+  isOptIn,
+  isOptOut,
   matchKeyword,
   menuText,
   parseBirthDate,
@@ -120,6 +122,8 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
   const { db } = ctx;
   const settings = await getBotSettings(db);
   if (!settings.enabled) return;
+  // "SAIR" / "VOLTAR A RECEBER" são das campanhas.
+  if (isOptOut(message.text) || isOptIn(message.text)) return;
 
   const { rows: convRows } = await db.query<{ contact_name: string | null; status: string; assigned_user_id: string | null }>(
     'SELECT contact_name, status, assigned_user_id FROM conversations WHERE id = $1',

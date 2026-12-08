@@ -532,6 +532,11 @@ export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 
     const sinceLast = last ? now.getTime() - new Date(last).getTime() : Infinity;
     if (item.kind !== 'agendada' && sinceLast >= 0 && sinceLast < gapFor(item.id, settings) * 1000) return null;
 
+    // Divulgação (aniversário, pós-atendimento, follow-up) respeita o "SAIR"; lembretes de horário não.
+    if (['aniversario', 'pos_atendimento', 'follow_up'].includes(item.kind)) {
+      const { rows: out } = await db.query('SELECT 1 FROM opt_outs WHERE phone = $1', [item.phone]);
+      if (out.length) return finish(db, item.id, 'cancelada', 'Pediu para não receber (SAIR)', null, now).then(() => 'cancelada');
+    }
     // A cliente respondeu depois do momento de corte? Não manda o follow-up.
     if (item.cancel_if_reply_since) {
       const { rows: replied } = await db.query(

@@ -13,3 +13,4 @@ export * from './automations';
 export * from './dashboard';
 export * from './chatbot';
 export * from './ai';
+export * from './campaigns';

@@ -25,6 +25,7 @@ export function buildMenu(me: Me): MenuItem[] {
     items.push(
       { to: '/automacoes', label: 'Automações' },
       { to: '/robo', label: 'Robô' },
+      { to: '/campanhas', label: 'Campanhas' },
       { to: '/usuarias', label: 'Usuárias' },
       { to: '/permissoes', label: 'Permissões' },
     );
