@@ -12,6 +12,7 @@ import {
   Ellipsis,
   House,
   EyeOff,
+  Images,
   LogOut,
   Moon,
   MessageCircle,
@@ -50,6 +51,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
   '/atendimento': Headset,
   '/integracoes': Plug,
   '/pagamentos': CreditCard,
+  '/galeria': Images,
 };
 
 /** Itens que cabem na barra de abas do celular; o resto vai para "Mais". */

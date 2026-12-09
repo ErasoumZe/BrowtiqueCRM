@@ -47,6 +47,7 @@ const LINKS: Partial<Record<WidgetKind, string>> = {
   aniversarios: '/clientes',
   estoque: '/estoque',
   profissionais: '/caixa',
+  galeria: '/galeria',
 };
 
 export interface WidgetProps {
@@ -339,7 +340,10 @@ function Galeria({ data }: WidgetProps) {
   if (photos.length === 0)
     return (
       <Shell kind="galeria">
-        <Quiet>Coloque fotos de antes e depois na ficha clínica da cliente e elas aparecem aqui</Quiet>
+        <Quiet>
+          <Link to="/galeria" className="font-medium text-bordo hover:underline">Envie fotos na Galeria</Link> (studio, eventos, trabalhos) ou na ficha
+          clínica (antes e depois) e elas aparecem aqui
+        </Quiet>
       </Shell>
     );
   return (

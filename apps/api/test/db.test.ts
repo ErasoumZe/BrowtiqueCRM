@@ -69,6 +69,7 @@ describe('migrate', () => {
       'settings',
       'stock_movements',
       'studio_hours',
+      'studio_photos',
       'tags',
       'user_dashboards',
       'user_permissions',

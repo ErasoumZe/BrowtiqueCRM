@@ -38,7 +38,7 @@ export const WIDGETS: Record<WidgetKind, WidgetInfo> = {
   profissionais: { title: 'Desempenho da equipe', description: 'Faturamento, atendimentos e ocupação por profissional', sizes: ['m', 'g'], screens: ['financeiro', 'agenda'] },
   agenda: { title: 'Próximos agendamentos', description: 'Calendário e os próximos horários', sizes: ['p', 'm', 'g'], screens: ['agenda'] },
   leads: { title: 'Sem resposta', description: 'Clientes esperando resposta no WhatsApp', sizes: ['p', 'm'], screens: ['whatsapp'] },
-  galeria: { title: 'Galeria', description: 'Fotos recentes de antes e depois', sizes: ['m', 'g'], screens: ['ficha_clinica'] },
+  galeria: { title: 'Galeria', description: 'Fotos do studio e de antes e depois, trocando sozinhas', sizes: ['m', 'g'], screens: 'todas' },
   funil: { title: 'Funil', description: 'Quantas pessoas em cada etapa', sizes: ['p', 'm'], screens: ['funil'] },
   servicos: { title: 'Serviços mais vendidos', description: 'Ranking do período', sizes: ['m', 'g'], screens: ['financeiro'] },
   aniversarios: { title: 'Aniversários', description: 'Clientes fazendo aniversário nos próximos dias', sizes: ['p', 'm'], screens: ['clientes'] },
@@ -107,7 +107,8 @@ export interface DashboardData {
     next: { id: string; date: string; start: string; client: string; service: string; professional: string; status: string }[];
   };
   leads?: { total: number; items: { conversationId: string; name: string; waitingSince: string; preview: string }[] };
-  photos?: { id: string; url: string; clientId: string; clientName: string; kind: 'antes' | 'depois'; createdAt: string; /** A cliente autorizou o uso da imagem (só então dá para copiar). */ consent: boolean }[];
+  /** Fotos da galeria do studio (kind 'studio', clientId null, clientName = legenda ou álbum) e de antes e depois. */
+  photos?: { id: string; url: string; clientId: string | null; clientName: string; kind: 'antes' | 'depois' | 'studio'; createdAt: string; /** A cliente autorizou o uso da imagem (só então dá para copiar). */ consent: boolean }[];
   funnel?: { name: string; stages: { name: string; color: string; count: number }[] };
   birthdays?: { id: string; name: string; date: string; age: number; inDays: number }[];
   lowStock?: { id: string; name: string; stock: number; minStock: number }[];

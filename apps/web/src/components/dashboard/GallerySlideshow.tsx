@@ -8,7 +8,7 @@ const INTERVAL_MS = 6000;
 const PAUSE_KEY = 'browtique:galeria-pausada';
 
 /** Converte a foto em PNG (o formato que a área de transferência aceita em todos os navegadores). */
-async function toPng(url: string): Promise<Blob> {
+export async function toPng(url: string): Promise<Blob> {
   const blob = await (await fetch(url, { credentials: 'include' })).blob();
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
@@ -80,12 +80,12 @@ export function GallerySlideshow({ photos }: { photos: Photo[] }) {
 
       {/* Nome da cliente e contador, embaixo. */}
       <Link
-        to={`/ficha-clinica/${photo.clientId}`}
+        to={photo.clientId ? `/ficha-clinica/${photo.clientId}` : '/galeria'}
         className="privado absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/60 to-transparent px-3 pt-8 pb-2 text-white"
-        title="Abrir a ficha da cliente"
+        title={photo.clientId ? 'Abrir a ficha da cliente' : 'Abrir a galeria'}
       >
         <span className="min-w-0 truncate text-[12.5px] font-medium">
-          {photo.clientName} <span className="font-normal opacity-75">· {photo.kind}</span>
+          {photo.clientName} {photo.kind !== 'studio' && <span className="font-normal opacity-75">· {photo.kind}</span>}
         </span>
         <span className="shrink-0 text-[11px] tabular-nums opacity-75">
           {(index % n) + 1}/{n}

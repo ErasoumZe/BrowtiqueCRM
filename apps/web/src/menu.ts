@@ -33,6 +33,7 @@ const PLACE: Record<string, { group: MenuGroup; order: number }> = {
   '/caixa': { group: 'studio', order: 7 },
   '/pagamentos': { group: 'studio', order: 8 },
   '/estoque': { group: 'studio', order: 9 },
+  '/galeria': { group: 'studio', order: 9.5 },
   '/automacoes': { group: 'comunicacao', order: 10 },
   '/robo': { group: 'comunicacao', order: 11 },
   '/campanhas': { group: 'comunicacao', order: 12 },
@@ -47,6 +48,8 @@ const item = (to: string, label: string): MenuItem => ({ to, label, group: PLACE
 export function buildMenu(me: Me): MenuItem[] {
   const items: MenuItem[] = [item('/', 'Início')];
   for (const screen of me.screens) items.push(item(SCREEN_PATHS[screen], SCREEN_LABELS[screen]));
+  // Galeria do studio: toda a equipe.
+  items.push(item('/galeria', 'Galeria'));
   if (me.role === 'admin') {
     items.push(
       item('/pagamentos', 'Pagamentos'),

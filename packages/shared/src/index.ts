@@ -18,3 +18,4 @@ export * from './desk';
 export * from './integrations';
 export * from './card-machines';
 export * from './recurrence';
+export * from './gallery';

@@ -10,6 +10,7 @@ import { ChatbotPage } from './pages/ChatbotPage';
 import { CampaignsPage } from './pages/CampaignsPage';
 import { DeskPage } from './pages/DeskPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
+import { GalleryPage } from './pages/GalleryPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { CashPage } from './pages/CashPage';
@@ -58,6 +59,7 @@ export function App() {
             <Route path="/campanhas" element={<AdminOnly><CampaignsPage /></AdminOnly>} />
             <Route path="/atendimento" element={<AdminOnly><DeskPage /></AdminOnly>} />
             <Route path="/integracoes" element={<AdminOnly><IntegrationsPage /></AdminOnly>} />
+            <Route path="/galeria" element={<GalleryPage />} />
             <Route path="/pagamentos" element={<AdminOnly><PaymentsPage /></AdminOnly>} />
             <Route path="/clientes" element={<ScreenOnly screen="clientes"><ClientsPage /></ScreenOnly>} />
             <Route path="/clientes/importar" element={<AdminOnly><ImportClientsPage /></AdminOnly>} />

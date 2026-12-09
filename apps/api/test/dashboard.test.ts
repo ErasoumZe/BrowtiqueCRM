@@ -89,7 +89,7 @@ describe('painel', () => {
     expect(d.team!.every((t) => t.revenueCents === null)).toBe(true);
     expect(d.agenda!.next).toHaveLength(1);
     expect(d.leads).toBeUndefined();
-    expect(d.photos).toBeUndefined();
+    expect(d.photos).toEqual([]); // vê a galeria do studio, mas nunca as fotos de antes e depois
   });
 
   it('avisa clientes esperando resposta há mais de 30 minutos', async () => {
