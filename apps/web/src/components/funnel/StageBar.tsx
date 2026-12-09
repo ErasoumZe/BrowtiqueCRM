@@ -58,7 +58,7 @@ export function StageBar({ phone, name }: { phone: string; name: string }) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label="Etapa no funil"
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium transition ${
+        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition ${
           stage ? STAGE_COLOR[stage.color].soft : 'bg-tinta/[0.06] text-tinta/60'
         }`}
       >
