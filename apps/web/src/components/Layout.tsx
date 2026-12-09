@@ -65,7 +65,8 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-function SidebarLink({ item }: { item: MenuItem }) {
+/** Menu aberto (com nomes) a partir de 1024 px; recolhido mostra só os ícones, como no tablet. */
+function SidebarLink({ item, wide }: { item: MenuItem; wide: boolean }) {
   const Icon = MENU_ICONS[item.to] ?? House;
   return (
     <NavLink
@@ -73,20 +74,22 @@ function SidebarLink({ item }: { item: MenuItem }) {
       end={item.to === '/'}
       title={item.label}
       className={({ isActive }) =>
-        `group flex items-center justify-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] lg:justify-start lg:py-2 transition duration-200 ease-apple ${
-          isActive ? 'bg-bordo font-medium text-white shadow-sm' : 'text-tinta/75 hover:bg-tinta/[0.05] hover:text-tinta'
-        }`
+        `group flex items-center justify-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] transition duration-200 ease-apple ${
+          wide ? 'lg:justify-start lg:py-2' : ''
+        } ${isActive ? 'bg-bordo font-medium text-white shadow-sm' : 'text-tinta/75 hover:bg-tinta/[0.05] hover:text-tinta'}`
       }
     >
       {({ isActive }) => (
         <>
           <Icon className={`size-[18px] shrink-0 ${isActive ? 'text-white' : 'text-bordo/80'}`} strokeWidth={1.8} />
-          <span className="sr-only lg:not-sr-only">{item.label}</span>
+          <span className={`sr-only whitespace-nowrap ${wide ? 'lg:not-sr-only' : ''}`}>{item.label}</span>
         </>
       )}
     </NavLink>
   );
 }
+
+const COLLAPSE_KEY = 'browtique:menu-recolhido';
 
 function TabLink({ item }: { item: MenuItem }) {
   const Icon = MENU_ICONS[item.to] ?? House;
@@ -111,6 +114,14 @@ export function Layout() {
   useIncomingNotifications(Boolean(me?.screens.includes('whatsapp')));
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  // Menu lateral recolhido (clica na logo para abrir/fechar); lembra a escolha neste aparelho.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === '1');
+  const toggleMenu = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0');
+  };
+  const wide = !collapsed;
 
   // Recarrega as permissões a cada troca de tela: o que a admin desligar some do menu.
   useEffect(() => {
@@ -134,23 +145,40 @@ export function Layout() {
   return (
     <div className="min-h-dvh md:flex">
       {/* Computador: barra lateral translúcida */}
-      <aside className="glass sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col border-r border-linha/80 md:flex lg:w-64">
-        <div className="flex justify-center px-3 pt-7 pb-6 lg:justify-start lg:px-6 lg:pt-8 lg:pb-7">
-          <Monogram className="h-8 text-bordo lg:hidden" />
-          <Logo className="hidden h-[27px] text-bordo lg:block" />
+      <aside
+        className={`glass sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col overflow-hidden border-r border-linha/80 transition-[width] duration-300 ease-apple md:flex ${
+          wide ? 'lg:w-64' : ''
+        }`}
+      >
+        <div className={`flex justify-center px-3 pt-7 pb-6 ${wide ? 'lg:justify-start lg:px-6 lg:pt-8 lg:pb-7' : ''}`}>
+          <button
+            type="button"
+            onClick={toggleMenu}
+            aria-label={wide ? 'Recolher menu' : 'Abrir menu'}
+            aria-expanded={wide}
+            title={wide ? 'Recolher menu' : 'Abrir menu'}
+            className="-m-1.5 rounded-xl p-1.5 transition hover:bg-tinta/[0.05] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rosa/25"
+          >
+            <Monogram className={`h-8 text-bordo ${wide ? 'lg:hidden' : ''}`} />
+            <Logo className={`hidden h-[27px] text-bordo ${wide ? 'lg:block' : ''}`} />
+          </button>
         </div>
         <nav aria-label="Menu principal" className="flex-1 overflow-y-auto px-3 [scrollbar-width:thin]">
           <ul className="space-y-0.5">
             {menu.map((item) => (
               <li key={item.to}>
-                <SidebarLink item={item} />
+                <SidebarLink item={item} wide={wide} />
               </li>
             ))}
           </ul>
         </nav>
-        <div className="m-3 flex flex-col items-center gap-2 rounded-2xl bg-white/70 p-2 ring-1 ring-linha/70 lg:flex-row lg:gap-3 lg:p-3">
+        <div
+          className={`m-3 flex flex-col items-center gap-2 rounded-2xl bg-white/70 p-2 ring-1 ring-linha/70 ${
+            wide ? 'lg:flex-row lg:gap-3 lg:p-3' : ''
+          }`}
+        >
           <Avatar name={me.name} />
-          <div className="hidden min-w-0 flex-1 lg:block">
+          <div className={`hidden min-w-0 flex-1 ${wide ? 'lg:block' : ''}`}>
             <p className="truncate text-sm font-medium">{me.name}</p>
             <p className="text-xs text-tinta/50">{me.role === 'admin' ? 'Admin' : 'Equipe'}</p>
           </div>
