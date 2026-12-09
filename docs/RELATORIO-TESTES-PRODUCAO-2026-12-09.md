@@ -65,7 +65,7 @@ Testado no navegador, logado como José Henrique (administradora), em computador
 | IA (sugerir resposta, resumo, responder sozinha) | 💲 Desligada (paga por uso) | Chave da Anthropic, se decidirem usar |
 | Transcrição de áudio | 💲 Desligada (serviço pago) | — |
 
-## Detalhes encontrados (pequenos)
+## Detalhes encontrados (pequenos) — ✅ corrigidos e publicados no mesmo dia
 
 1. **Iniciais da cliente:** um nome com parênteses, como "TESTE Sistema (apagar)", virou "T(" no círculo. Deveria
    usar só letras.
@@ -111,7 +111,7 @@ Esses fluxos são cobertos pelos testes automáticos (266 testes da API e 14 de 
 - [ ] Instalar o sistema no celular de cada uma (no navegador: "Adicionar à tela inicial")
 
 ### Para eu fazer (se você quiser)
-- [ ] Corrigir os 4 detalhes pequenos acima
+- [x] Corrigir os 4 detalhes pequenos acima (iniciais só com letras; agenda do celular em grade, uma profissional por vez, com "Ver lista"; período em uma linha; perfil "Admin")
 - [ ] Cópia do backup fora do servidor (Google Drive ou seu computador), grátis
 - [ ] Atualização automática ao publicar no GitHub
 
