@@ -67,3 +67,6 @@ O compose não publica portas no computador (é feito para o Coolify). Para o di
 - **Endereço do sistema:** https://browtique.54.21.42.215.sslip.io (grátis, HTTPS da Let's Encrypt pelo Coolify).
   Quando houver domínio: trocar o domínio do serviço `app` no Coolify e o `APP_URL`, e ligar Cloudflare e Resend.
 - **Atualizar o sistema:** no Coolify, abrir o recurso `browtique` e clicar em **Deploy** (ou ligar o redeploy automático).
+- **WhatsApp:** `WHATSAPP_PROVIDER=baileys` (conexão direta por QR Code), sessão guardada no volume `/data`.
+- **Backup:** todo dia às 03:00 (`/usr/local/bin/browtique-backup`), em `/home/ubuntu/backups` no servidor, 14 dias.
+  Para baixar uma cópia para o computador: `scp -i C:\Users\José\.ssh\browtique.pem ubuntu@54.21.42.215:backups/* .`
