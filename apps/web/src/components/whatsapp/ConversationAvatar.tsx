@@ -38,7 +38,7 @@ function AvatarImage({
   if (!enabled || failed) return fallback;
   // Enquanto a foto carrega (ou se não vier), aparecem as iniciais: nunca o ícone de imagem quebrada.
   return (
-    <span className={`relative shrink-0 ${className}`}>
+    <span className={`relative block shrink-0 ${className}`}>
       {!loaded && <span className="absolute inset-0 [&>*]:size-full">{fallback}</span>}
       <img
         src={`/api/whatsapp/conversations/${conversation.id}/avatar`}

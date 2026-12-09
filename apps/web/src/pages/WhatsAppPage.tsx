@@ -116,7 +116,7 @@ function ConversationList({
               aria-current={active ? 'true' : undefined}
               className={`flex items-center gap-3 px-3 py-2.5 transition ${active ? 'bg-rosa-claro/25' : 'hover:bg-tinta/[0.035]'}`}
             >
-              <span className="privado shrink-0"><ConversationAvatar conversation={c} enabled={avatars} className="size-12 text-[15px]" /></span>
+              <span className="privado flex shrink-0"><ConversationAvatar conversation={c} enabled={avatars} className="size-12 text-[15px]" /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
                   <span className={`privado min-w-0 flex-1 truncate text-[15.5px] ${c.unreadCount ? 'font-semibold' : ''}`}>{displayName(c)}</span>
@@ -384,7 +384,7 @@ function Thread({
             <ChevronLeft className="size-6" strokeWidth={2.2} />
           </Link>
           <button type="button" onClick={() => setPanel(true)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label="Dados do contato">
-            <span className="privado shrink-0"><ConversationAvatar conversation={conversation} enabled={features?.avatar ?? false} className="size-10 text-[13px]" /></span>
+            <span className="privado flex shrink-0"><ConversationAvatar conversation={conversation} enabled={features?.avatar ?? false} className="size-10 text-[13px]" /></span>
             <span className="min-w-0">
               <span className="privado block truncate font-semibold">{name}</span>
               <span className={`block truncate text-xs ${typing ? 'font-medium text-rosa' : 'text-tinta/50'}`}>{subtitle}</span>
