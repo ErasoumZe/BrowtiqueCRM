@@ -15,7 +15,8 @@ export function registerDashboardRoutes(app: FastifyInstance, { db }: Ctx): void
   app.get('/api/dashboard', async (req) => {
     const me = requireAuth(req);
     const { period, professionalId } = query.parse(req.query);
-    return dashboard(db, me, { period, professionalId: professionalId ?? null });
+    // Quem só vê a própria agenda vê só os próprios números.
+    return dashboard(db, me, { period, professionalId: me.agendaOnly?.id ?? professionalId ?? null });
   });
   app.get('/api/dashboard/layout', async (req) => getLayout(db, requireAuth(req).id));
   app.put('/api/dashboard/layout', async (req) => saveLayout(db, requireAuth(req).id, layoutSchema.parse(req.body)));

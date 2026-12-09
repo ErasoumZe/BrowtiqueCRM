@@ -50,7 +50,7 @@ export function NewBlockDialog({
         {error && <Alert>{error}</Alert>}
         <Select label="Profissional" required value={form.professionalId} onChange={(e) => set({ professionalId: e.target.value })}>
           <option value="">Escolha</option>
-          <option value={ALL}>Todas as profissionais</option>
+          {catalog.professionals.length > 1 && <option value={ALL}>Todas as profissionais</option>}
           {catalog.professionals
             .filter((p) => p.active)
             .map((p) => (

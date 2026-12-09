@@ -40,13 +40,15 @@ describe('GET /api/permissions', () => {
     const view = res.json();
     expect(view.screens[0]).toEqual({ id: 'agenda', label: 'Agenda' });
     expect(view.users).toEqual([
-      { id: julyaId, name: 'Julya', role: 'user', active: true, screens: ['agenda'] },
+      { id: julyaId, name: 'Julya', role: 'user', active: true, screens: ['agenda'], agendaAll: false, professional: null },
       {
         id: adminId,
         name: 'Loren',
         role: 'admin',
         active: true,
         screens: ['agenda', 'clientes', 'ficha_clinica', 'servicos_horarios', 'financeiro', 'estoque', 'whatsapp', 'funil'],
+        agendaAll: true,
+        professional: null,
       },
     ]);
   });

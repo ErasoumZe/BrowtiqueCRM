@@ -326,3 +326,32 @@ describe('repetição estilo iPhone', () => {
     expect(blocos.map((b: { date: string }) => b.date)).toEqual([TUESDAY, '2026-12-15']);
   });
 });
+
+describe('agenda por profissional', () => {
+  it('quem tem profissional ligada vê e mexe só na própria; a admin libera "ver de todas"', async () => {
+    const admin = await loginAs(app, 'loren@browtique.test');
+    const julyaUser = (await db.query<{ id: string }>("SELECT id FROM users WHERE email = 'julya@browtique.test'")).rows[0]!.id;
+    const julyaPro = (await call(app, 'POST', '/api/professionals', admin, { name: 'Julya', serviceIds: [designId] })).json().id;
+    await call(app, 'PUT', `/api/professionals/${julyaPro}/hours`, admin, [{ weekday: 2, start: '09:00', end: '18:00' }]);
+    await call(app, 'PATCH', `/api/professionals/${julyaPro}`, admin, { userId: julyaUser });
+    julya = await loginAs(app, 'julya@browtique.test');
+
+    // A admin marca na Yara; a Julya não vê nem mexe.
+    const daYara = (await call(app, 'POST', '/api/appointments', admin, { clientId: anaId, professionalId: yaraId, serviceId: designId, date: TUESDAY, time: '10:00' })).json();
+    expect((await call(app, 'GET', '/api/auth/me', julya)).json().agendaOnly).toEqual({ id: julyaPro, name: 'Julya' });
+    expect((await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json()).toEqual([]);
+    expect((await book('11:00')).statusCode).toBe(403);
+    expect((await patch(daYara.id, { notes: 'x' })).statusCode).toBe(403);
+    expect((await call(app, 'POST', '/api/blocks', julya, { allProfessionals: true, date: TUESDAY, start: '12:00', end: '13:00' })).statusCode).toBe(403);
+
+    // Na própria agenda, tudo normal.
+    expect((await book('11:00', { professionalId: julyaPro })).statusCode).toBe(201);
+    expect((await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json()).toHaveLength(1);
+
+    // A admin liga "ver a agenda de todas".
+    const view = (await call(app, 'PUT', '/api/permissions/agenda-all', admin, { userId: julyaUser, enabled: true })).json();
+    expect(view.users.find((u: { id: string }) => u.id === julyaUser)).toMatchObject({ agendaAll: true, professional: { name: 'Julya' } });
+    expect((await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json()).toHaveLength(2);
+    expect((await call(app, 'PUT', '/api/permissions/agenda-all', julya, { userId: julyaUser, enabled: true })).statusCode).toBe(403);
+  });
+});

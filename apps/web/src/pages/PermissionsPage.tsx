@@ -1,6 +1,6 @@
 import type { PermissionsView, Screen } from '@browtique/shared';
 import { ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api, errorMessage } from '../api';
 import { Alert, Empty, Initials, PageTitle, Switch } from '../components/ui';
 
@@ -20,6 +20,18 @@ export function PermissionsPage() {
     setError(null);
     try {
       setView(await api<PermissionsView>('/permissions', { method: 'PUT', body: { userId, screen, enabled } }));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function toggleAgendaAll(userId: string, enabled: boolean) {
+    setSaving(`${userId}:agenda-all`);
+    setError(null);
+    try {
+      setView(await api<PermissionsView>('/permissions/agenda-all', { method: 'PUT', body: { userId, enabled } }));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -60,7 +72,8 @@ export function PermissionsPage() {
               {view.screens.map((screen) => {
                 const on = u.screens.includes(screen.id);
                 return (
-                  <div key={screen.id} className="flex items-center justify-between gap-4 px-4 py-3">
+                  <Fragment key={screen.id}>
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <span>{screen.label}</span>
                     <Switch
                       checked={on}
@@ -69,6 +82,27 @@ export function PermissionsPage() {
                       onChange={() => void toggle(u.id, screen.id, !on)}
                     />
                   </div>
+                  {screen.id === 'agenda' && on && (
+                    <div className="flex items-center justify-between gap-4 bg-fundo/40 py-3 pr-4 pl-8">
+                      <span className="min-w-0">
+                        <span className="block text-sm">Ver a agenda de todas as profissionais</span>
+                        <span className="block text-xs text-tinta/50">
+                          {u.agendaAll
+                            ? 'Vê e marca na agenda de todas.'
+                            : u.professional
+                              ? `Desligado: vê só a agenda de ${u.professional.name}.`
+                              : 'Sem profissional ligada ao login: vê a de todas (ligue o login em Serviços e horários › Profissionais).'}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={u.agendaAll}
+                        label={`Ver a agenda de todas para ${u.name}`}
+                        disabled={saving === `${u.id}:agenda-all`}
+                        onChange={() => void toggleAgendaAll(u.id, !u.agendaAll)}
+                      />
+                    </div>
+                  )}
+                  </Fragment>
                 );
               })}
             </div>

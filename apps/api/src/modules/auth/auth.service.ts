@@ -27,7 +27,18 @@ export async function login(db: Db, config: Config, email: string, password: str
 export async function getSessionUser(db: Db, token: string): Promise<Me | null> {
   const user = await findSessionUser(db, token);
   if (!user) return null;
-  return { ...user, screens: await screensFor(db, user.id, user.role) };
+  return { ...user, screens: await screensFor(db, user.id, user.role), agendaOnly: await agendaScope(db, user.id, user.role) };
+}
+
+/** Agenda restrita à profissional ligada ao login, a não ser admin ou "ver a agenda de todas" ligado. */
+async function agendaScope(db: Db, userId: string, role: string): Promise<Me['agendaOnly']> {
+  if (role === 'admin') return null;
+  const { rows } = await db.query<{ agenda_all: boolean; id: string | null; name: string | null }>(
+    'SELECT u.agenda_all, p.id, p.name FROM users u LEFT JOIN professionals p ON p.user_id = u.id WHERE u.id = $1',
+    [userId],
+  );
+  const r = rows[0];
+  return r && !r.agenda_all && r.id ? { id: r.id, name: r.name ?? '' } : null;
 }
 
 export async function logout(db: Db, token: string): Promise<void> {

@@ -2,7 +2,7 @@ import type { Me } from '@browtique/shared';
 import { describe, expect, it } from 'vitest';
 import { buildMenu, groupMenu } from './menu';
 
-const base: Me = { id: '1', name: 'Julya', email: 'j@b.com', role: 'user', screens: [] };
+const base: Me = { id: '1', name: 'Julya', email: 'j@b.com', role: 'user', screens: [], agendaOnly: null };
 const labels = (me: Me) => buildMenu(me).map((m) => m.label);
 
 describe('buildMenu', () => {

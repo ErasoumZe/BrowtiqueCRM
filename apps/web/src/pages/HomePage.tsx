@@ -223,7 +223,7 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
                   </button>
                 ))}
               </div>
-              {data.professionals.length > 1 && (
+              {data.professionals.length > 1 && !me.agendaOnly && (
                 <select
                   aria-label="Profissional"
                   value={professionalId ?? ''}

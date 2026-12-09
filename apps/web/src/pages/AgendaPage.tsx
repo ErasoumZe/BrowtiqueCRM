@@ -34,7 +34,14 @@ type Dialog =
   | null;
 
 export function AgendaPage() {
-  const { catalog, error: catalogError } = useCatalog();
+  const { catalog: fullCatalog, error: catalogError } = useCatalog();
+  // Quem só vê a própria agenda: o catálogo da agenda fica só com a profissional dela.
+  const { me } = useAuth();
+  const only = me?.agendaOnly ?? null;
+  const catalog = useMemo(
+    () => (fullCatalog && only ? { ...fullCatalog, professionals: fullCatalog.professionals.filter((p) => p.id === only.id) } : fullCatalog),
+    [fullCatalog, only],
+  );
   const [date, setDate] = useState(todaySp);
   const [view, setView] = useState<View>('dia');
   const [weekProfessional, setWeekProfessional] = useState('');
@@ -68,8 +75,7 @@ export function AgendaPage() {
   }, [load]);
 
   const active = catalog?.professionals.filter((p) => p.active) ?? [];
-  // Profissional ligada a quem está logada: a agenda já abre nela (mas mostra todas, para encaixes).
-  const { me } = useAuth();
+  // Profissional ligada a quem está logada: a agenda já abre nela.
   const mine = active.find((p) => p.userId === me?.id)?.id;
   const selectedWeekProfessional = weekProfessional || mine || active[0]?.id || '';
   const names = new Map(catalog?.professionals.map((p) => [p.id, p.name]) ?? []);

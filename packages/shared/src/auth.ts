@@ -40,12 +40,16 @@ export const setPermissionSchema = z.object({
 });
 export type SetPermissionInput = z.infer<typeof setPermissionSchema>;
 
+export const setAgendaAllSchema = z.object({ userId: z.uuid('Usuária inválida.'), enabled: z.boolean() });
+
 export interface Me {
   id: string;
   name: string;
   email: string;
   role: Role;
   screens: Screen[];
+  /** Profissional a que a agenda dela fica restrita; null = vê a agenda de todas (admin, recepção ou liberada). */
+  agendaOnly: { id: string; name: string } | null;
 }
 
 export interface UserSummary {
@@ -60,7 +64,17 @@ export interface UserSummary {
 
 export interface PermissionsView {
   screens: { id: Screen; label: string }[];
-  users: { id: string; name: string; role: Role; active: boolean; screens: Screen[] }[];
+  users: {
+    id: string;
+    name: string;
+    role: Role;
+    active: boolean;
+    screens: Screen[];
+    /** "Ver a agenda de todas as profissionais" ligado. */
+    agendaAll: boolean;
+    /** Profissional ligada ao login (a agenda dela fica só nessa, se agendaAll estiver desligado). */
+    professional: { id: string; name: string } | null;
+  }[];
 }
 
 export interface ApiErrorBody {

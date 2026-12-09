@@ -4,7 +4,9 @@ import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { requireAnyScreen, requireScreen } from '../auth/guards';
 import { getClient } from '../clients/clients.service';
-import { listAppointments, listBlocks, listClientAppointments } from './schedule.repo';
+import { findAppointment, listAppointments, listBlocks, listClientAppointments } from './schedule.repo';
+import { AppError } from '../../http/errors';
+import type { Me } from '@browtique/shared';
 import {
   bookAppointment,
   cancelSeries,
@@ -18,45 +20,69 @@ const idParams = z.object({ id: z.uuid('Registro inválido.') });
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.');
 const rangeQuery = z.object({ from: date, to: date });
 
+/** Quem só vê a própria agenda não mexe na das outras. */
+function assertOwn(me: Me, professionalId: string | null | undefined) {
+  if (me.agendaOnly && professionalId && professionalId !== me.agendaOnly.id) {
+    throw new AppError(403, 'forbidden', `Você só mexe na agenda de ${me.agendaOnly.name}.`);
+  }
+}
+
 export function registerScheduleRoutes(app: FastifyInstance, { db }: Ctx): void {
   app.get('/api/appointments', async (req) => {
-    requireScreen(req, 'agenda');
+    const me = requireScreen(req, 'agenda');
     const { from, to } = rangeQuery.parse(req.query);
-    return listAppointments(db, periodFromDates(from, to));
+    const list = await listAppointments(db, periodFromDates(from, to));
+    return me.agendaOnly ? list.filter((a) => a.professional.id === me.agendaOnly!.id) : list;
   });
 
   app.post('/api/appointments', async (req, reply) => {
     const user = requireScreen(req, 'agenda');
-    const appointment = await bookAppointment(db, user.id, appointmentCreateSchema.parse(req.body));
+    const input = appointmentCreateSchema.parse(req.body);
+    assertOwn(user, input.professionalId);
+    const appointment = await bookAppointment(db, user.id, input);
     return reply.status(201).send(appointment);
   });
 
   app.post('/api/appointments/:id/cancel-series', async (req) => {
     const user = requireScreen(req, 'agenda');
-    return { ok: true, cancelled: await cancelSeries(db, user.id, idParams.parse(req.params).id) };
+    const { id } = idParams.parse(req.params);
+    assertOwn(user, (await findAppointment(db, id))?.professional.id);
+    return { ok: true, cancelled: await cancelSeries(db, user.id, id) };
   });
 
   app.patch('/api/appointments/:id', async (req) => {
     const user = requireScreen(req, 'agenda');
     const { id } = idParams.parse(req.params);
-    return changeAppointment(db, user.id, id, appointmentPatchSchema.parse(req.body));
+    const patch = appointmentPatchSchema.parse(req.body);
+    assertOwn(user, (await findAppointment(db, id))?.professional.id);
+    assertOwn(user, patch.professionalId);
+    return changeAppointment(db, user.id, id, patch);
   });
 
   app.get('/api/blocks', async (req) => {
-    requireScreen(req, 'agenda');
+    const me = requireScreen(req, 'agenda');
     const { from, to } = rangeQuery.parse(req.query);
-    return listBlocks(db, periodFromDates(from, to));
+    const list = await listBlocks(db, periodFromDates(from, to));
+    return me.agendaOnly ? list.filter((b) => b.professionalId === me.agendaOnly!.id) : list;
   });
 
   app.post('/api/blocks', async (req, reply) => {
     const user = requireScreen(req, 'agenda');
-    return reply.status(201).send(await createBlock(db, user.id, blockSchema.parse(req.body)));
+    const input = blockSchema.parse(req.body);
+    if (user.agendaOnly && input.allProfessionals) throw new AppError(403, 'forbidden', 'Só a administradora bloqueia a agenda de todas.');
+    assertOwn(user, input.professionalId);
+    return reply.status(201).send(await createBlock(db, user.id, input));
   });
 
   app.delete('/api/blocks/:id', async (req) => {
     const user = requireScreen(req, 'agenda');
     const serie = ['1', 'true'].includes(z.object({ serie: z.string().optional() }).parse(req.query).serie ?? '');
-    const removed = await removeBlock(db, user.id, idParams.parse(req.params).id, serie);
+    const { id } = idParams.parse(req.params);
+    if (user.agendaOnly) {
+      const { rows } = await db.query<{ professional_id: string }>('SELECT professional_id FROM blocks WHERE id = $1', [id]);
+      assertOwn(user, rows[0]?.professional_id);
+    }
+    const removed = await removeBlock(db, user.id, id, serie);
     return { ok: true, removed };
   });
 
