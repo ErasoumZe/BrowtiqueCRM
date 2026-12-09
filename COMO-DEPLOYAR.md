@@ -55,3 +55,15 @@ docker compose -p browtique-teste -f docker-compose.coolify.yaml --env-file .env
 ```
 
 O compose não publica portas no computador (é feito para o Coolify). Para o dia a dia, use `npm run dev`.
+
+## Produção atual (fase de aprovação, 12/2026)
+
+- **Servidor:** AWS, conta do José (plano gratuito de 6 meses, créditos), região São Paulo, `t4g.small` (Arm, 2 GB)
+  com 2 GB de swap, disco de 30 GB criptografado, IP fixo `54.21.42.215`. Alerta de gasto zero ligado.
+- **Acesso ao servidor:** só por chave (`C:\Users\José\.ssh\browtique.pem`, nunca compartilhar) e só do IP do José
+  (firewall da AWS). Se o IP de casa mudar, liberar o novo IP no grupo de segurança `browtique`.
+- **Coolify:** v4, painel **fechado para a internet**. Para abrir: `ssh -i C:\Users\José\.ssh\browtique.pem -N -L 8000:localhost:8000 ubuntu@54.21.42.215`
+  e depois http://localhost:8000.
+- **Endereço do sistema:** https://browtique.54.21.42.215.sslip.io (grátis, HTTPS da Let's Encrypt pelo Coolify).
+  Quando houver domínio: trocar o domínio do serviço `app` no Coolify e o `APP_URL`, e ligar Cloudflare e Resend.
+- **Atualizar o sistema:** no Coolify, abrir o recurso `browtique` e clicar em **Deploy** (ou ligar o redeploy automático).
