@@ -73,10 +73,10 @@ Legenda: ✅ pronto · 🆕 feito nesta rodada · 🟡 parecido, não igual · �
 
 | Do WaSeller | Status | Observação |
 |---|---|---|
-| Notas por contato e lembretes com aviso | 🟡 | Notas existem no cartão do funil; lembrete = mensagem agendada |
-| Borrar fotos/nomes (privacidade) | ⬜ | Dá para fazer |
+| Notas por contato e lembretes com aviso | ✅ | Notas da equipe no painel do contato (a cliente não vê); lembrete = mensagem agendada |
+| Borrar fotos/nomes (privacidade) | ✅ | Olho riscado no menu: borra nomes, fotos e mensagens; passar o mouse mostra |
 | Ver mensagens apagadas pela cliente | ⬜ | Hoje mostra "Esta mensagem foi apagada", como o WhatsApp |
-| Tema escuro | ⬜ | Dá para fazer |
+| Tema escuro | ✅ | Lua no menu (no celular: Mais › Tema escuro); fica salvo no aparelho |
 | Status (stories) agendado | ⬜ | Só na conexão direta; risco de bloqueio |
 | Google Agenda | ⬜ 🙋 | Precisa login Google |
 | Rastreio de encomendas | ➖ | Não é do studio |
@@ -95,7 +95,17 @@ Legenda: ✅ pronto · 🆕 feito nesta rodada · 🟡 parecido, não igual · �
 - [ ] Ver com a Julya se "várias abas ao mesmo tempo" (vídeo 4) faz falta no dia a dia
 
 ### Para eu fazer, se você quiser
-- [ ] Foto das profissionais na agenda
-- [ ] Notas por contato dentro da conversa
-- [ ] Privacidade (borrar) e tema escuro
-- [ ] Contato em várias abas do funil ao mesmo tempo
+- [x] Foto das profissionais na agenda (Serviços e horários › Profissionais › Editar › Colocar foto)
+- [x] Notas por contato dentro da conversa (painel do contato › Notas da equipe)
+- [x] Privacidade (borrar) e tema escuro (botões no rodapé do menu)
+- [x] Contato em vários funis ao mesmo tempo (barra "Atendimento" na conversa › "Outro funil")
+
+## 5. Rodada de 09/12 à tarde (já no ar)
+
+- Chat de produção **zerado** (com backup antes): 6 conversas, 31 mensagens e 2 cartões do funil de teste apagados.
+- **Usuária da Julya** criada (todas as 8 telas da equipe) e ligada à profissional "Julya" da agenda.
+- Foto das profissionais (aparece no topo da coluna da agenda e na lista).
+- Notas da equipe dentro da conversa (só quem escreveu ou a admin apaga).
+- Mesma cliente em vários funis ao mesmo tempo, cada um com sua etapa, direto na conversa.
+- Modo privacidade e tema escuro.
+- README atualizado com a hospedagem atual (AWS + Coolify).

@@ -9,6 +9,7 @@ import { ClientForm } from '../ClientForm';
 import { Modal, Select } from '../Modal';
 import { Alert, Button, Field } from '../ui';
 import { useAiAvailable } from './ai';
+import { NotesSection } from './NotesSection';
 import { ConversationAvatar, displayName } from './ConversationAvatar';
 
 /** Dados do contato, como o painel lateral do WhatsApp, com os atalhos do CRM. */
@@ -124,6 +125,8 @@ export function ContactPanel({
             {summary && <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-tinta/80">{summary}</p>}
           </section>
         )}
+
+        <NotesSection conversationId={conversation.id} />
 
         {photos.length > 0 && (
           <section className="mt-2 bg-white px-5 py-4">

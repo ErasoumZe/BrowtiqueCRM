@@ -292,3 +292,19 @@ describe('recursos da conversa', () => {
     expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/avatar`, julya)).statusCode).toBe(404);
   });
 });
+
+describe('notas do contato', () => {
+  it('a equipe escreve e apaga; só quem escreveu (ou a admin) apaga', async () => {
+    await incoming('5532991181088', 'Oi', 'NOTA1');
+    const id = (await conversations()).json()[0].id as string;
+    const nota = await call(app, 'POST', `/api/whatsapp/conversations/${id}/notes`, julya, { body: 'Prefere horário de manhã' });
+    expect(nota.statusCode).toBe(201);
+    expect(nota.json()).toMatchObject({ body: 'Prefere horário de manhã', author: { name: 'Julya' } });
+    const lista = (await call(app, 'GET', `/api/whatsapp/conversations/${id}/notes`, admin)).json();
+    expect(lista).toHaveLength(1);
+    expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/notes`, semWhats)).statusCode).toBe(403);
+    expect((await call(app, 'POST', `/api/whatsapp/conversations/${id}/notes`, julya, { body: '  ' })).statusCode).toBe(400);
+    expect((await call(app, 'DELETE', `/api/whatsapp/notes/${lista[0].id}`, admin)).json()).toEqual({ ok: true });
+    expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/notes`, julya)).json()).toEqual([]);
+  });
+});

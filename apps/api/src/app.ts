@@ -32,6 +32,7 @@ import { registerExportRoutes } from './modules/exports/exports.routes';
 import { registerIntegrationRoutes } from './modules/integrations/integrations.routes';
 import { registerChatbotRoutes } from './modules/chatbot/chatbot.routes';
 import { registerTagRoutes } from './modules/whatsapp/tags.routes';
+import { registerNoteRoutes } from './modules/whatsapp/notes.routes';
 import { createAnthropicAi, type AiClient } from './modules/ai/ai.client';
 import { registerAiRoutes } from './modules/ai/ai.routes';
 import { registerQuickReplyRoutes } from './modules/whatsapp/quick-replies.routes';
@@ -88,6 +89,7 @@ export async function buildApp({
   registerCampaignRoutes(app, ctx);
   registerChatbotRoutes(app, ctx);
   registerTagRoutes(app, ctx);
+  registerNoteRoutes(app, ctx);
   registerAiRoutes(app, ctx);
   registerDeskRoutes(app, ctx);
   registerExportRoutes(app, ctx);

@@ -11,6 +11,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiError, errorMessage } from '../api';
 import { useCatalog, type Catalog } from '../catalog';
 import { Select } from '../components/Modal';
+import { ProfessionalAvatar, ProfessionalPhotoField } from '../components/agenda/ProfessionalPhoto';
 import { Alert, Button, Field, PageTitle, Segmented, Switch } from '../components/ui';
 import { centsToMoney, maskMoney, moneyToCents } from '../masks';
 
@@ -212,6 +213,7 @@ function ProfessionalForm({
     <form onSubmit={submit} className="card mb-6 p-5 md:p-6">
       <h2 className="mb-4 text-xl font-semibold">{professional ? `Editar ${professional.name}` : 'Nova profissional'}</h2>
       {error && <Alert>{error}</Alert>}
+      {professional && <ProfessionalPhotoField professional={professional} onChanged={(p) => Object.assign(professional, p)} />}
       <Field label="Nome" required value={name} onChange={(e) => setName(e.target.value)} />
       <fieldset className="mb-4">
         <legend className="mb-2 text-sm font-medium text-tinta/80">Serviços que faz</legend>
@@ -287,7 +289,8 @@ function ProfessionalsTab({ catalog, reload }: TabProps) {
         <ul className="list-card">
           {catalog.professionals.map((p) => (
             <li key={p.id} className="flex items-center justify-between gap-3 p-4">
-              <div className="min-w-0">
+              <ProfessionalAvatar name={p.name} photoUrl={p.photoUrl} className="size-10 text-[13px]" />
+              <div className="min-w-0 flex-1">
                 <p className={`font-medium ${p.active ? '' : 'text-tinta/40 line-through'}`}>{p.name}</p>
                 <p className="text-sm text-tinta/60">
                   {p.serviceIds.map((id) => names.get(id)).filter(Boolean).join(', ') || 'Nenhum serviço'}

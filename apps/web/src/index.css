@@ -75,3 +75,55 @@
     transform: rotate(0.6deg);
   }
 }
+
+/* Modo privacidade (como no WaSeller): borra nomes, fotos e mensagens; passar o mouse/tocar mostra. */
+html.privacidade .privado {
+  filter: blur(6px);
+  transition: filter 0.2s;
+}
+html.privacidade .privado:hover,
+html.privacidade .privado:focus-within,
+html.privacidade .privado:active {
+  filter: none;
+}
+
+/*
+ * Tema escuro: troca as cores-base (o Tailwind 4 lê tudo destas variáveis), então
+ * cartões, linhas e textos viram escuros juntos. O bordô fica mais claro para ler no escuro.
+ */
+html.escuro {
+  color-scheme: dark;
+  --color-white: #221d20;
+  --color-fundo: #17131a;
+  --color-tinta: #eee6e8;
+  --color-linha: #3a3236;
+  --color-offwhite: #f6eee1;
+  --color-bordo: #c2566f;
+  --color-bordo-escuro: #a84860;
+  --color-rosa-claro: #6b3a45;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  --shadow-float: 0 2px 6px rgb(0 0 0 / 0.35), 0 24px 64px -24px rgb(0 0 0 / 0.7);
+}
+/* Texto branco em botões continua branco (não vira a cor do cartão). */
+html.escuro .text-white {
+  color: #fff;
+}
+/* Fundo do chat e balões com cor fixa. */
+html.escuro .bg-\[\#f3ebe1\] {
+  background-color: #120f14;
+}
+html.escuro .bg-\[\#e7ffdb\] {
+  background-color: #3b2a30;
+}
+html.escuro .bg-\[\#fdf3c7\],
+html.escuro .bg-\[\#fdf3c7\]\/70 {
+  background-color: #3a331c;
+}
+html.escuro input,
+html.escuro textarea,
+html.escuro select {
+  color: var(--color-tinta);
+}
+html.escuro img {
+  color-scheme: normal;
+}

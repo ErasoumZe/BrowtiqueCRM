@@ -198,3 +198,11 @@ export const tagSchema = z.object({
   color: z.enum(TAG_COLORS).default('rosa'),
 });
 export const conversationTagsSchema = z.object({ tagIds: z.array(z.uuid()).max(20) });
+
+/** Nota do contato dentro da conversa (só a equipe vê). */
+export interface ContactNote {
+  id: string;
+  body: string;
+  createdAt: string;
+  author: { id: string; name: string } | null;
+}

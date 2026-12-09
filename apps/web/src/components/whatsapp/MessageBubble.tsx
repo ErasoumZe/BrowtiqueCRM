@@ -203,7 +203,7 @@ export function MessageBubble({
     <div id={`msg-${m.id}`} className={`flex ${out ? 'justify-end' : 'justify-start'} ${first ? 'mt-2' : ''} ${reactions.length ? 'mb-3.5' : ''}`}>
       <div
         ref={bubble}
-        className={`group relative flex max-w-[85%] flex-col rounded-[14px] px-2.5 pt-1.5 pb-1 transition sm:max-w-[65%] ${
+        className={`privado group relative flex max-w-[85%] flex-col rounded-[14px] px-2.5 pt-1.5 pb-1 transition sm:max-w-[65%] ${
           sticker ? '' : `shadow-[0_1px_0.5px_rgba(31,26,28,0.13)] ${out ? 'bg-bordo text-white' : 'bg-white text-tinta'}`
         } ${first && !sticker ? (out ? 'rounded-tr-[4px]' : 'rounded-tl-[4px]') : ''} ${m.status === 'falhou' ? 'ring-2 ring-bordo/40' : ''} ${
           flash ? 'animate-[pulse_0.6s_ease-in-out_2]' : ''

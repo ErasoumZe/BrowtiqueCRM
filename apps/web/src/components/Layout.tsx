@@ -11,7 +11,9 @@ import {
   Clock,
   Ellipsis,
   House,
+  EyeOff,
   LogOut,
+  Moon,
   MessageCircle,
   Package,
   ShieldCheck,
@@ -21,6 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useIncomingNotifications } from './whatsapp/notify';
+import { usePref } from '../prefs';
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
@@ -175,6 +178,9 @@ export function Layout() {
             </ul>
           ))}
         </nav>
+        <div className={`mx-3 -mb-1 flex flex-col items-center gap-1 ${wide ? 'lg:flex-row lg:justify-end' : ''}`}>
+          <PrefButtons />
+        </div>
         <div
           className={`m-3 flex flex-col items-center gap-2 rounded-2xl bg-white/70 p-2 ring-1 ring-linha/70 ${
             wide ? 'lg:flex-row lg:gap-3 lg:p-3' : ''
@@ -250,6 +256,7 @@ export function Layout() {
             </ul>
           ))}
           <ul className="list-card">
+            <PrefRows />
             <li>
               <button
                 type="button"
@@ -265,5 +272,45 @@ export function Layout() {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Botões do rodapé do menu: modo privacidade e tema escuro (ficam salvos neste aparelho). */
+function PrefButtons() {
+  const [dark, toggleDark] = usePref('escuro');
+  const [priv, togglePriv] = usePref('privacidade');
+  const cls = (on: boolean) =>
+    `rounded-full p-2 transition hover:bg-tinta/[0.06] ${on ? 'bg-tinta/[0.08] text-bordo' : 'text-tinta/45 hover:text-tinta'}`;
+  return (
+    <>
+      <button type="button" onClick={togglePriv} aria-pressed={priv} aria-label="Modo privacidade" title="Modo privacidade (borra nomes e mensagens)" className={cls(priv)}>
+        <EyeOff className="size-[18px]" strokeWidth={1.8} />
+      </button>
+      <button type="button" onClick={toggleDark} aria-pressed={dark} aria-label="Tema escuro" title="Tema escuro" className={cls(dark)}>
+        <Moon className="size-[18px]" strokeWidth={1.8} />
+      </button>
+    </>
+  );
+}
+
+function PrefRows() {
+  const [dark, toggleDark] = usePref('escuro');
+  const [priv, togglePriv] = usePref('privacidade');
+  const row = (label: string, Icon: typeof Moon, on: boolean, toggle: () => void) => (
+    <li>
+      <button type="button" role="switch" aria-checked={on} onClick={toggle} className="flex w-full items-center gap-3 px-4 py-3.5 text-left">
+        <Icon className="size-5 text-bordo/80" strokeWidth={1.8} />
+        <span className="flex-1">{label}</span>
+        <span className={`relative h-6 w-10 rounded-full transition ${on ? 'bg-bordo' : 'bg-tinta/15'}`}>
+          <span className={`absolute top-0.5 size-5 rounded-full bg-offwhite shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+        </span>
+      </button>
+    </li>
+  );
+  return (
+    <>
+      {row('Modo privacidade', EyeOff, priv, togglePriv)}
+      {row('Tema escuro', Moon, dark, toggleDark)}
+    </>
   );
 }

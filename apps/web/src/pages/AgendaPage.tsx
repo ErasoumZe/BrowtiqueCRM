@@ -84,6 +84,7 @@ export function AgendaPage() {
           professionalId: p.id,
           professionalName: p.name,
           shift: shiftOf(p.id, date),
+          photo: p.photoUrl,
         }))
       : dates.map((d) => ({
           key: d,

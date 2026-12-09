@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/db';
-import { call, loginAs, makeTestApp, seedUser } from './helpers';
+import { call, loginAs, makeTestApp, multipartBody, seedUser } from './helpers';
 
 let app: FastifyInstance;
 let db: Db;
@@ -105,5 +105,29 @@ describe('expediente', () => {
     ]);
     expect(res.statusCode).toBe(400);
     expect(res.json().message).toBe('O fim precisa ser depois do início.');
+  });
+});
+
+describe('foto da profissional', () => {
+  const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+  const send = (cookie: string, id: string, data = JPEG, type = 'image/jpeg') => {
+    const body = multipartBody({}, { name: 'foto.jpg', type, data });
+    return app.inject({ method: 'POST', url: `/api/professionals/${id}/photo`, headers: { cookie, ...body.headers }, payload: body.payload });
+  };
+
+  it('envia, mostra na agenda e tira', async () => {
+    const pro = (await call(app, 'POST', '/api/professionals', gestora, { name: 'Yara', serviceIds: [] })).json();
+    expect(pro.photoUrl).toBeNull();
+    const res = await send(gestora, pro.id);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().photoUrl).toBe(`/api/professionals/${pro.id}/photo`);
+    const photo = await call(app, 'GET', `/api/professionals/${pro.id}/photo`, recepcao);
+    expect(photo.statusCode).toBe(200);
+    expect(photo.headers['content-type']).toContain('image/jpeg');
+    expect((await send(recepcao, pro.id)).statusCode).toBe(403);
+    expect((await send(gestora, pro.id, Buffer.from('não é foto'), 'text/plain')).statusCode).toBe(400);
+    const sem = await call(app, 'DELETE', `/api/professionals/${pro.id}/photo`, gestora);
+    expect(sem.json().photoUrl).toBeNull();
+    expect((await call(app, 'GET', `/api/professionals/${pro.id}/photo`, recepcao)).statusCode).toBe(404);
   });
 });

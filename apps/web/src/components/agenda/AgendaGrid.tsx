@@ -1,4 +1,5 @@
 import { formatCents, fromMinutes, STATUS_LABELS, toMinutes, utcToSp, type Appointment, type Block } from '@browtique/shared';
+import { ProfessionalAvatar } from './ProfessionalPhoto';
 import { useEffect, useState } from 'react';
 import { PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
 
@@ -12,6 +13,8 @@ export interface GridColumn {
   professionalName: string;
   /** Jornada da profissional naquele dia, em minutos. */
   shift?: { start: number; end: number };
+  /** Foto da profissional no topo da coluna (só na visão do dia). */
+  photo?: string | null;
 }
 
 export function AgendaGrid({
@@ -74,6 +77,7 @@ export function AgendaGrid({
           return (
             <div key={col.key} className="min-w-44 flex-1 border-r border-linha last:border-r-0">
               <div className="sticky top-0 flex h-12 items-center gap-2 border-b border-linha bg-white/90 px-3 backdrop-blur">
+                {col.photo !== undefined && <ProfessionalAvatar name={col.professionalName} photoUrl={col.photo} />}
                 <span className="truncate text-sm font-semibold">{col.label}</span>
                 {!col.shift && (
                   <span className="rounded-full bg-tinta/[0.06] px-2 py-0.5 text-[11px] text-tinta/50">folga</span>

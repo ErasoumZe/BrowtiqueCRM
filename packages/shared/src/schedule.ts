@@ -238,6 +238,8 @@ export interface Professional {
   active: boolean;
   earnsCommission: boolean;
   serviceIds: string[];
+  /** Foto da profissional (aparece na agenda); null = mostra as iniciais. */
+  photoUrl: string | null;
 }
 
 export interface HoursView {

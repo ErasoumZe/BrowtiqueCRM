@@ -43,6 +43,7 @@ describe('migrate', () => {
       'charges',
       'client_photos',
       'clients',
+      'contact_notes',
       'conversation_tags',
       'conversations',
       'deal_stage_history',
