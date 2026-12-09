@@ -131,3 +131,21 @@ describe('foto da profissional', () => {
     expect((await call(app, 'GET', `/api/professionals/${pro.id}/photo`, recepcao)).statusCode).toBe(404);
   });
 });
+
+describe('login da profissional', () => {
+  it('a admin liga e desliga; não liga o mesmo login em duas; quem não é admin não muda', async () => {
+    const adminId = await seedUser(db, { email: 'loren@browtique.test', role: 'admin' });
+    const admin = await loginAs(app, 'loren@browtique.test');
+    const julyaId = await seedUser(db, { email: 'julya@browtique.test', screens: ['agenda'] });
+    const a = (await call(app, 'POST', '/api/professionals', gestora, { name: 'Julya', serviceIds: [] })).json();
+    const b = (await call(app, 'POST', '/api/professionals', gestora, { name: 'Yara', serviceIds: [] })).json();
+    expect(a.userId).toBeNull();
+    expect((await call(app, 'PATCH', `/api/professionals/${a.id}`, gestora, { userId: julyaId })).statusCode).toBe(403);
+    expect((await call(app, 'PATCH', `/api/professionals/${a.id}`, admin, { userId: julyaId })).json().userId).toBe(julyaId);
+    const dup = await call(app, 'PATCH', `/api/professionals/${b.id}`, admin, { userId: julyaId });
+    expect(dup.statusCode).toBe(409);
+    expect(dup.json().message).toContain('Julya');
+    expect((await call(app, 'PATCH', `/api/professionals/${a.id}`, admin, { userId: null })).json().userId).toBeNull();
+    expect((await call(app, 'PATCH', `/api/professionals/${b.id}`, admin, { userId: adminId })).json().userId).toBe(adminId);
+  });
+});

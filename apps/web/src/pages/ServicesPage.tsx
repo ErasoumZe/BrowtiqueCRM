@@ -7,8 +7,10 @@ import {
   type Service,
   type WeeklyHours,
 } from '@browtique/shared';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, errorMessage } from '../api';
+import { useAuth } from '../auth';
+import type { UserSummary } from '@browtique/shared';
 import { useCatalog, type Catalog } from '../catalog';
 import { Select } from '../components/Modal';
 import { ProfessionalAvatar, ProfessionalPhotoField } from '../components/agenda/ProfessionalPhoto';
@@ -200,8 +202,22 @@ function ProfessionalForm({
   const [serviceIds, setServiceIds] = useState<string[]>(professional?.serviceIds ?? []);
   const [active, setActive] = useState(professional?.active ?? true);
   const [earns, setEarns] = useState(professional?.earnsCommission ?? true);
+  // Login de acesso ligado à profissional (só a admin vê e muda).
+  const { me } = useAuth();
+  const isAdmin = me?.role === 'admin';
+  const [userId, setUserId] = useState(professional?.userId ?? '');
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  useEffect(() => {
+    if (isAdmin && professional) api<UserSummary[]>('/users').then(setUsers).catch(() => {});
+  }, [isAdmin, professional]);
   const { busy, error, submit } = useSubmit(async () => {
-    const body = { name, serviceIds, active, earnsCommission: earns };
+    const body = {
+      name,
+      serviceIds,
+      active,
+      earnsCommission: earns,
+      ...(isAdmin && professional && userId !== (professional.userId ?? '') ? { userId: userId || null } : {}),
+    };
     if (professional) await api(`/professionals/${professional.id}`, { method: 'PATCH', body });
     else await api('/professionals', { method: 'POST', body });
     await onDone();
@@ -215,6 +231,21 @@ function ProfessionalForm({
       {error && <Alert>{error}</Alert>}
       {professional && <ProfessionalPhotoField professional={professional} onChanged={(p) => Object.assign(professional, p)} />}
       <Field label="Nome" required value={name} onChange={(e) => setName(e.target.value)} />
+      {isAdmin && professional && (
+        <div className="mb-4">
+          <Select label="Login de acesso" value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="">Nenhum (não usa o sistema)</option>
+            {users
+              .filter((u) => u.active || u.id === userId)
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} · {u.email}
+                </option>
+              ))}
+          </Select>
+          <p className="-mt-2 text-xs text-tinta/45">Quando ela entra, a agenda e o início já abrem nela. Ela continua vendo a agenda de todas, para marcar encaixes.</p>
+        </div>
+      )}
       <fieldset className="mb-4">
         <legend className="mb-2 text-sm font-medium text-tinta/80">Serviços que faz</legend>
         {services.length === 0 ? (

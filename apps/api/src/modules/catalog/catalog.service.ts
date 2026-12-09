@@ -70,8 +70,17 @@ export async function editProfessional(
   patch: ProfessionalPatch,
 ): Promise<Professional> {
   return db.transaction(async (tx) => {
-    const { serviceIds, ...fields } = patch;
+    const { serviceIds, userId, ...fields } = patch;
     if (!(await updateProfessional(tx, id, fields))) throw notFound('Profissional');
+    if (userId !== undefined) {
+      if (userId) {
+        const u = await tx.query('SELECT 1 FROM users WHERE id = $1', [userId]);
+        if (!u.rows[0]) throw notFound('Usuária');
+        const other = await tx.query<{ name: string }>('SELECT name FROM professionals WHERE user_id = $1 AND id <> $2', [userId, id]);
+        if (other.rows[0]) throw new AppError(409, 'conflict', `Esse login já está ligado à profissional ${other.rows[0].name}.`);
+      }
+      await tx.query('UPDATE professionals SET user_id = $2 WHERE id = $1', [id, userId]);
+    }
     if (serviceIds) {
       await assertServicesExist(tx, serviceIds);
       await setProfessionalServices(tx, id, serviceIds);

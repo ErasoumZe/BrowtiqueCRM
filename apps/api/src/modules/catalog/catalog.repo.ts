@@ -88,10 +88,11 @@ interface ProfessionalRow {
   earns_commission: boolean;
   service_ids: string[] | null;
   has_photo: boolean;
+  user_id: string | null;
 }
 
 const PROFESSIONAL_SELECT = `
-  SELECT p.id, p.name, p.active, p.earns_commission, (p.photo_key IS NOT NULL) AS has_photo,
+  SELECT p.id, p.name, p.active, p.earns_commission, (p.photo_key IS NOT NULL) AS has_photo, p.user_id,
          COALESCE(
            (SELECT json_agg(ps.service_id::text ORDER BY ps.service_id)
               FROM professional_services ps WHERE ps.professional_id = p.id),
@@ -106,6 +107,7 @@ const toProfessional = (r: ProfessionalRow): Professional => ({
   earnsCommission: r.earns_commission,
   serviceIds: r.service_ids ?? [],
   photoUrl: r.has_photo ? `/api/professionals/${r.id}/photo` : null,
+  userId: r.user_id,
 });
 
 export async function listProfessionals(db: Db): Promise<Professional[]> {
@@ -134,7 +136,7 @@ export async function insertProfessional(
 export async function updateProfessional(
   db: Db,
   id: string,
-  p: Omit<ProfessionalPatch, 'serviceIds'>,
+  p: Omit<ProfessionalPatch, 'serviceIds' | 'userId'>,
 ): Promise<boolean> {
   const { rows } = await db.query(
     `UPDATE professionals SET name = COALESCE($2::text, name), active = COALESCE($3::boolean, active),

@@ -141,6 +141,8 @@ export const professionalPatchSchema = z
     serviceIds: serviceIds.optional(),
     earnsCommission: z.boolean().optional(),
     active: z.boolean().optional(),
+    /** Login de acesso da profissional (só a admin muda); null desfaz o vínculo. */
+    userId: z.uuid('Login inválido.').nullable().optional(),
   })
   .refine(notEmpty, 'Nada para alterar.');
 export type ProfessionalPatch = z.infer<typeof professionalPatchSchema>;
@@ -240,6 +242,8 @@ export interface Professional {
   serviceIds: string[];
   /** Foto da profissional (aparece na agenda); null = mostra as iniciais. */
   photoUrl: string | null;
+  /** Login de acesso ligado a esta profissional (a agenda e o início abrem nela). */
+  userId: string | null;
 }
 
 export interface HoursView {

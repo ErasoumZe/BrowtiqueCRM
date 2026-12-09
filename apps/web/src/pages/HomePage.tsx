@@ -80,7 +80,15 @@ export function HomePage() {
 
 function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtitle: string }) {
   const [period, setPeriod] = useState<DashboardPeriod>('mes');
-  const [professionalId, setProfessionalId] = useState('');
+  // Quem não é admin e tem profissional ligada ao login abre o painel já nos números dela.
+  // null = ainda descobrindo qual é (não carrega o painel duas vezes).
+  const [professionalId, setProfessionalId] = useState<string | null>(me.role === 'admin' ? '' : null);
+  useEffect(() => {
+    if (professionalId !== null) return;
+    api<{ id: string; userId: string | null }[]>('/professionals')
+      .then((list) => setProfessionalId(list.find((p) => p.userId === me.id)?.id ?? ''))
+      .catch(() => setProfessionalId(''));
+  }, [professionalId, me.id]);
   const [data, setData] = useState<DashboardData | null>(null);
   const [layout, setLayout] = useState<Widget[] | null>(null);
   const [error, setError] = useState('');
@@ -97,7 +105,7 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
   }, [nothing]);
 
   useEffect(() => {
-    if (nothing) return;
+    if (nothing || professionalId === null) return;
     const qs = new URLSearchParams({ period });
     if (professionalId) qs.set('professionalId', professionalId);
     let alive = true;
@@ -218,7 +226,7 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
               {data.professionals.length > 1 && (
                 <select
                   aria-label="Profissional"
-                  value={professionalId}
+                  value={professionalId ?? ''}
                   onChange={(e) => setProfessionalId(e.target.value)}
                   className="h-10 rounded-xl bg-tinta/[0.06] px-3 text-[13px] font-medium text-tinta outline-none focus:ring-4 focus:ring-rosa/15"
                 >

@@ -23,6 +23,7 @@ import {
 import { BlockDetailDialog, NewBlockDialog } from '../components/agenda/BlockDialog';
 import { Alert, Button, Empty, PageTitle, ScrollRow, Segmented } from '../components/ui';
 import { CalendarDays, ChevronLeft, ChevronRight, Lock, Plus } from 'lucide-react';
+import { useAuth } from '../auth';
 
 type View = 'dia' | 'semana';
 type Dialog =
@@ -67,7 +68,10 @@ export function AgendaPage() {
   }, [load]);
 
   const active = catalog?.professionals.filter((p) => p.active) ?? [];
-  const selectedWeekProfessional = weekProfessional || active[0]?.id || '';
+  // Profissional ligada a quem está logada: a agenda já abre nela (mas mostra todas, para encaixes).
+  const { me } = useAuth();
+  const mine = active.find((p) => p.userId === me?.id)?.id;
+  const selectedWeekProfessional = weekProfessional || mine || active[0]?.id || '';
   const names = new Map(catalog?.professionals.map((p) => [p.id, p.name]) ?? []);
 
   const shiftOf = (professionalId: string, d: string) => {
@@ -96,7 +100,7 @@ export function AgendaPage() {
         }));
 
   // Celular: a grade do dia mostra uma profissional por vez (escolhida nos botões); a semana já é de uma só.
-  const selectedMobileProfessional = mobileProfessional || active[0]?.id || '';
+  const selectedMobileProfessional = mobileProfessional || mine || active[0]?.id || '';
   const mobileColumns = view === 'dia' ? columns.filter((c) => c.professionalId === selectedMobileProfessional) : columns;
 
   const bounds = dayBounds(catalog?.hours.studio ?? [], dates.map(weekdayOf));

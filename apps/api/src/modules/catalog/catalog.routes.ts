@@ -105,7 +105,11 @@ export function registerCatalogRoutes(app: FastifyInstance, { db, storage }: Ctx
   app.patch('/api/professionals/:id', async (req) => {
     const user = canWrite(req);
     const { id } = idParams.parse(req.params);
-    return editProfessional(db, user.id, id, professionalPatchSchema.parse(req.body));
+    const patch = professionalPatchSchema.parse(req.body);
+    if (patch.userId !== undefined && user.role !== 'admin') {
+      throw new AppError(403, 'forbidden', 'Só a administradora liga o login à profissional.');
+    }
+    return editProfessional(db, user.id, id, patch);
   });
 
   app.get('/api/hours', async (req) => {
