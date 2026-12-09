@@ -70,3 +70,8 @@ O compose não publica portas no computador (é feito para o Coolify). Para o di
 - **WhatsApp:** `WHATSAPP_PROVIDER=baileys` (conexão direta por QR Code), sessão guardada no volume `/data`.
 - **Backup:** todo dia às 03:00 (`/usr/local/bin/browtique-backup`), em `/home/ubuntu/backups` no servidor, 14 dias.
   Para baixar uma cópia para o computador: `scp -i C:\Users\José\.ssh\browtique.pem ubuntu@54.21.42.215:backups/* .`
+- **Cópia fora do servidor:** tarefa do Windows "Browtique - backup para o PC" (todo dia às 09:00 e ao ligar o
+  computador) roda [`scripts/puxar-backup.ps1`](scripts/puxar-backup.ps1), instalado em
+  `C:\Users\José\Backups\Browtique`. Guarda 30 dias no computador (`copias`) e os 7 mais recentes no OneDrive
+  (`OneDrive\Backups Browtique`, que vai para a nuvem). Registro em `Backups\Browtique\backup.log`.
+  Se aparecer "nao conectou no servidor", o IP de casa mudou: liberar o novo IP no grupo de segurança `browtique`.

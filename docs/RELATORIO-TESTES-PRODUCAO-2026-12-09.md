@@ -112,7 +112,7 @@ Esses fluxos são cobertos pelos testes automáticos (266 testes da API e 14 de 
 
 ### Para eu fazer (se você quiser)
 - [x] Corrigir os 4 detalhes pequenos acima (iniciais só com letras; agenda do celular em grade, uma profissional por vez, com "Ver lista"; período em uma linha; perfil "Admin")
-- [ ] Cópia do backup fora do servidor (Google Drive ou seu computador), grátis
+- [x] Cópia do backup fora do servidor: computador (30 dias) + OneDrive (7 dias), todo dia às 09:00 e ao ligar o PC
 - [ ] Atualização automática ao publicar no GitHub
 
 ### Quando a Loren aprovar ⏸️
