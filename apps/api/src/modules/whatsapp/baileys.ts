@@ -11,6 +11,7 @@ import makeWASocket, {
   type WAMessage,
 } from 'baileys';
 import QRCode from 'qrcode';
+import { createInstanceLock } from './instance-lock';
 import { mediaInfo, obj, phoneFromJid, quotedIdOf, readMessage, specialOf, STATUS_MAP } from './baileys-format';
 import {
   ProviderError,
@@ -47,6 +48,8 @@ export type MakeSocket = (auth: AuthenticationState, logger: ILogger) => SocketL
 export interface BaileysOptions {
   /** Pasta onde a sessão do celular fica salva (sobrevive a reinícios do servidor). */
   authDir: string;
+  /** Trava para uma cópia do sistema por vez usar a sessão (produção). Sem ela, não trava (testes). */
+  lockFile?: string;
   makeSocket?: MakeSocket;
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
@@ -156,6 +159,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
   let retries = 0;
   let retryTimer: NodeJS.Timeout | null = null;
   const jidCache = new Map<string, string>();
+  const lock = o.lockFile ? createInstanceLock(o.lockFile) : null;
 
   const set = (patch: Partial<WhatsAppConnection>) => {
     info = { ...info, ...patch };
@@ -172,6 +176,9 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
   };
 
   async function open() {
+    if (stopped || sock) return;
+    // Espera outra cópia do sistema (versão antiga, durante a atualização) soltar o WhatsApp.
+    await lock?.acquire(() => set({ state: "conectando", detail: "Esperando a versão anterior do sistema soltar o WhatsApp…" }));
     if (stopped || sock) return;
     await mkdir(o.authDir, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(o.authDir);
@@ -282,6 +289,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       const s = sock;
       sock = null;
       s?.end(undefined);
+      await lock?.release();
     },
     async connect() {
       stopped = false;
@@ -296,6 +304,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       await rm(o.authDir, { recursive: true, force: true });
       jidCache.clear();
       set({ state: 'desconectado', qr: null, phone: null, detail: 'Celular desconectado.' });
+      await lock?.release();
     },
     info: () => info,
   };

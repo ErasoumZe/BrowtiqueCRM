@@ -157,12 +157,16 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
   if (whatsapp.live) {
     const live = whatsapp.live;
     app.addHook('onReady', async () => {
-      await live.start(
-        async (inbound) => {
-          await ingest(ctx, inbound);
-        },
-        () => events.emit({ type: 'connection' }),
-      );
+      // Não espera conectar: na atualização, a versão nova precisa subir (e passar na verificação de saúde)
+      // enquanto espera a antiga soltar o WhatsApp (ver instance-lock.ts).
+      void live
+        .start(
+          async (inbound) => {
+            await ingest(ctx, inbound);
+          },
+          () => events.emit({ type: 'connection' }),
+        )
+        .catch((err) => app.log.error(`[whatsapp] ${(err as Error).message}`));
     });
     app.addHook('onClose', async () => {
       await live.stop();

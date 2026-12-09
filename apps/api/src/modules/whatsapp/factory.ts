@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { Config } from '../../config';
 import { createBaileysProvider } from './baileys';
 import { createEvolutionProvider } from './evolution';
@@ -9,7 +10,7 @@ export function createProviderFromConfig(config: Config): WhatsAppProvider {
   const wa = config.whatsapp;
   switch (wa.provider) {
     case 'baileys':
-      return createBaileysProvider({ authDir: wa.baileysAuthDir });
+      return createBaileysProvider({ authDir: wa.baileysAuthDir, lockFile: path.join(path.dirname(wa.baileysAuthDir), 'whatsapp.lock') });
     case 'meta':
       return createMetaProvider(wa.meta!);
     case 'evolution':
