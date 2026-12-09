@@ -19,7 +19,7 @@ import {
   type NewPreset,
 } from '../components/agenda/AppointmentDialog';
 import { BlockDetailDialog, NewBlockDialog } from '../components/agenda/BlockDialog';
-import { Alert, Button, Empty, PageTitle, Segmented } from '../components/ui';
+import { Alert, Button, Empty, PageTitle, ScrollRow, Segmented } from '../components/ui';
 import { CalendarDays, ChevronLeft, ChevronRight, Lock, Plus } from 'lucide-react';
 
 type View = 'dia' | 'semana';
@@ -35,6 +35,8 @@ export function AgendaPage() {
   const [date, setDate] = useState(todaySp);
   const [view, setView] = useState<View>('dia');
   const [weekProfessional, setWeekProfessional] = useState('');
+  const [mobileProfessional, setMobileProfessional] = useState('');
+  const [mobileList, setMobileList] = useState(false);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +91,10 @@ export function AgendaPage() {
           professionalName: names.get(selectedWeekProfessional) ?? '',
           shift: shiftOf(selectedWeekProfessional, d),
         }));
+
+  // Celular: a grade do dia mostra uma profissional por vez (escolhida nos botões); a semana já é de uma só.
+  const selectedMobileProfessional = mobileProfessional || active[0]?.id || '';
+  const mobileColumns = view === 'dia' ? columns.filter((c) => c.professionalId === selectedMobileProfessional) : columns;
 
   const bounds = dayBounds(catalog?.hours.studio ?? [], dates.map(weekdayOf));
   const visibleAppointments =
@@ -191,9 +197,40 @@ export function AgendaPage() {
 
       {catalog && active.length > 0 && (
         <>
-          <div className="hidden md:block">
+          {/* Celular: profissional do dia e troca grade/lista */}
+          <div className="mb-3 flex items-center gap-2 md:hidden">
+            {view === 'dia' && !mobileList && (
+              <div className="min-w-0 flex-1">
+                <ScrollRow label="Profissional">
+                  {active.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={p.id === selectedMobileProfessional}
+                      onClick={() => setMobileProfessional(p.id)}
+                      className={`shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition ${
+                        p.id === selectedMobileProfessional ? 'bg-bordo text-white shadow-sm' : 'bg-tinta/[0.06] text-tinta/65'
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </ScrollRow>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setMobileList(!mobileList)}
+              className="ml-auto shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium text-bordo hover:bg-bordo/[0.06]"
+            >
+              {mobileList ? 'Ver grade' : 'Ver lista'}
+            </button>
+          </div>
+          {(['desktop', 'mobile'] as const).map((kind) => (
+          <div key={kind} className={kind === 'desktop' ? 'hidden md:block' : mobileList ? 'hidden' : 'md:hidden'}>
             <AgendaGrid
-              columns={columns}
+              columns={kind === 'desktop' ? columns : mobileColumns}
               start={bounds.start}
               end={bounds.end}
               appointments={visibleAppointments}
@@ -221,7 +258,8 @@ export function AgendaPage() {
               onBlock={(b) => setDialog({ kind: 'blockDetail', block: b })}
             />
           </div>
-          <div className="md:hidden">
+          ))}
+          <div className={mobileList ? 'md:hidden' : 'hidden'}>
             <AgendaList
               dates={dates}
               appointments={visibleAppointments}

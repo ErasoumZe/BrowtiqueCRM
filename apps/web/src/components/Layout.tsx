@@ -27,6 +27,7 @@ import { useAuth } from '../auth';
 import { Logo, Monogram } from '../brand/Logo';
 import { buildMenu, type MenuItem } from '../menu';
 import { Modal } from './Modal';
+import { initialsOf } from './ui';
 
 export const MENU_ICONS: Record<string, LucideIcon> = {
   '/': House,
@@ -51,10 +52,7 @@ export const MENU_ICONS: Record<string, LucideIcon> = {
 /** Itens que cabem na barra de abas do celular; o resto vai para "Mais". */
 const TAB_LIMIT = 4;
 
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase();
-}
+const initials = initialsOf;
 
 function Avatar({ name }: { name: string }) {
   return (
@@ -154,7 +152,7 @@ export function Layout() {
           <Avatar name={me.name} />
           <div className="hidden min-w-0 flex-1 lg:block">
             <p className="truncate text-sm font-medium">{me.name}</p>
-            <p className="text-xs text-tinta/50">{me.role === 'admin' ? 'Administradora' : 'Equipe'}</p>
+            <p className="text-xs text-tinta/50">{me.role === 'admin' ? 'Admin' : 'Equipe'}</p>
           </div>
           <button
             type="button"

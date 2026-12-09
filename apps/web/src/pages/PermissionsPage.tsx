@@ -37,14 +37,14 @@ export function PermissionsPage() {
       <PageTitle
         subtitle={`Ligue as telas que cada pessoa pode ver. ${admins.map((a) => a.name).join(', ')} ${
           admins.length > 1 ? 'veem' : 'vê'
-        } tudo como administradora.`}
+        } tudo como admin.`}
       >
         Permissões
       </PageTitle>
       {error && <Alert>{error}</Alert>}
       {users.length === 0 ? (
         <Empty icon={<ShieldCheck className="size-8" strokeWidth={1.5} />}>
-          Nenhuma usuária ativa além das administradoras. Cadastre a equipe em Usuárias.
+          Ninguém da equipe cadastrado ainda. Cadastre em Usuárias.
         </Empty>
       ) : (
         <div className="space-y-5">

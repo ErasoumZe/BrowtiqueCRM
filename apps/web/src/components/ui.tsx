@@ -304,10 +304,19 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
   );
 }
 
+/** Iniciais do nome: primeira e última palavra que começam com letra ("TESTE Sistema (apagar)" → "TS"). */
+export function initialsOf(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^\p{L}]+/u, ''))
+    .filter((w) => /^\p{L}/u.test(w));
+  return ((words[0]?.[0] ?? '') + (words.length > 1 ? (words.at(-1)?.[0] ?? '') : '')).toUpperCase();
+}
+
 /** Avatar com iniciais. className troca tamanho e fonte (padrão: size-10 text-[13px]). */
 export function Initials({ name, className = 'size-10 text-[13px]' }: { name: string; className?: string }) {
-  const parts = name.trim().split(/\s+/);
-  const text = ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase();
+  const text = initialsOf(name);
   return (
     <span
       aria-hidden

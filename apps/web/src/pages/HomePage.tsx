@@ -57,6 +57,9 @@ const collision: CollisionDetection = (args) => {
   return hits.length ? hits : closestCenter(args);
 };
 
+/** Nomes curtos do período no celular (os longos quebravam em duas linhas). */
+const SHORT_PERIOD: Record<DashboardPeriod, string> = { semana: "Semana", mes: "Mês", "30d": "30 dias", ano: "Ano" };
+
 const SPAN: Record<WidgetSize, string> = {
   p: 'col-span-1 row-span-1',
   m: 'col-span-2 row-span-1',
@@ -195,7 +198,7 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
           {error && <Alert>{error}</Alert>}
           {showFilters && data && (
             <div className="mb-5 flex flex-wrap items-center gap-2">
-              <div role="tablist" aria-label="Período" className="inline-flex rounded-xl bg-tinta/[0.06] p-1">
+              <div role="tablist" aria-label="Período" className="grid w-full grid-cols-4 rounded-xl bg-tinta/[0.06] p-1 sm:inline-flex sm:w-auto">
                 {DASHBOARD_PERIODS.map((p) => (
                   <button
                     key={p}
@@ -203,11 +206,12 @@ function Dashboard({ me, nothing, subtitle }: { me: Me; nothing: boolean; subtit
                     role="tab"
                     aria-selected={period === p}
                     onClick={() => setPeriod(p)}
-                    className={`rounded-[9px] px-3 py-1.5 text-[13px] font-medium transition duration-200 ease-apple ${
+                    className={`rounded-[9px] px-1.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition duration-200 ease-apple sm:px-3 ${
                       period === p ? 'bg-white text-tinta shadow-sm' : 'text-tinta/55 hover:text-tinta'
                     }`}
                   >
-                    {DASHBOARD_PERIOD_LABELS[p]}
+                    <span className="sm:hidden">{SHORT_PERIOD[p]}</span>
+                    <span className="hidden sm:inline">{DASHBOARD_PERIOD_LABELS[p]}</span>
                   </button>
                 ))}
               </div>
