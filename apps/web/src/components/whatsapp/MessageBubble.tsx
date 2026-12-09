@@ -6,7 +6,25 @@ import {
   type ChatMessage,
   type WhatsAppStatus,
 } from '@browtique/shared';
-import { AlertCircle, Ban, Bot, Check, CheckCheck, ChevronDown, Clock, Copy, Download, FileText, Reply, Smartphone, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  Ban,
+  Bot,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  Clock,
+  Copy,
+  Download,
+  FileText,
+  Forward,
+  Info,
+  Pin,
+  Reply,
+  Smartphone,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContactCard, LocationCard } from './ExtrasUi';
 
@@ -97,9 +115,16 @@ export interface BubbleActions {
   onReact: (m: ChatMessage, emoji: string) => void;
   onDelete: (m: ChatMessage) => void;
   onJump: (id: string) => void;
+  onForward: (m: ChatMessage) => void;
+  onInfo: (m: ChatMessage) => void;
+  onPin: (m: ChatMessage) => void;
+  onStar: (m: ChatMessage) => void;
 }
 
-function Menu({ children, onClose, out }: { children: ReactNode; onClose: () => void; out: boolean }) {
+/** Tipos que dá para encaminhar (o servidor confere de novo). */
+export const FORWARDABLE: ChatMessage['type'][] = ['texto', 'imagem', 'video', 'audio', 'documento'];
+
+function Menu({ children, onClose, out, up }: { children: ReactNode; onClose: () => void; out: boolean; up: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onDown = (e: MouseEvent | TouchEvent) => !box.current?.contains(e.target as Node) && onClose();
@@ -117,7 +142,7 @@ function Menu({ children, onClose, out }: { children: ReactNode; onClose: () => 
     <div
       ref={box}
       role="menu"
-      className={`absolute top-7 z-30 w-56 rounded-2xl bg-white p-1.5 text-tinta shadow-float ring-1 ring-linha ${out ? 'right-1' : 'left-1'}`}
+      className={`absolute ${up ? 'bottom-7' : 'top-7'} z-30 w-56 rounded-2xl bg-white p-1.5 text-tinta shadow-float ring-1 ring-linha ${out ? 'right-1' : 'left-1'}`}
     >
       {children}
     </div>
@@ -146,6 +171,15 @@ export function MessageBubble({
   actions: BubbleActions;
 }) {
   const [menu, setMenu] = useState(false);
+  const press = useRef<number | undefined>(undefined);
+  const bubble = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
+  // Perto do fim da tela o menu abre para cima, para não ficar cortado.
+  const openMenu = () => {
+    const r = bubble.current?.getBoundingClientRect();
+    setUp(!!r && r.top > window.innerHeight - 380);
+    setMenu(true);
+  };
   const out = m.direction === 'out';
   const canDelete =
     out &&
@@ -168,6 +202,7 @@ export function MessageBubble({
   return (
     <div id={`msg-${m.id}`} className={`flex ${out ? 'justify-end' : 'justify-start'} ${first ? 'mt-2' : ''} ${reactions.length ? 'mb-3.5' : ''}`}>
       <div
+        ref={bubble}
         className={`group relative flex max-w-[85%] flex-col rounded-[14px] px-2.5 pt-1.5 pb-1 transition sm:max-w-[65%] ${
           sticker ? '' : `shadow-[0_1px_0.5px_rgba(31,26,28,0.13)] ${out ? 'bg-bordo text-white' : 'bg-white text-tinta'}`
         } ${first && !sticker ? (out ? 'rounded-tr-[4px]' : 'rounded-tl-[4px]') : ''} ${m.status === 'falhou' ? 'ring-2 ring-bordo/40' : ''} ${
@@ -175,8 +210,17 @@ export function MessageBubble({
         }`}
         onContextMenu={(e) => {
           e.preventDefault();
-          setMenu(true);
+          openMenu();
         }}
+        // Celular: segurar o dedo na mensagem abre o menu, como no WhatsApp.
+        onTouchStart={() => {
+          press.current = window.setTimeout(() => {
+            navigator.vibrate?.(15);
+            openMenu();
+          }, 450);
+        }}
+        onTouchEnd={() => window.clearTimeout(press.current)}
+        onTouchMove={() => window.clearTimeout(press.current)}
       >
         {/* Rabinho da primeira mensagem do grupo, como no WhatsApp. */}
         {first && !sticker && (
@@ -192,7 +236,7 @@ export function MessageBubble({
         <button
           type="button"
           aria-label="Opções da mensagem"
-          onClick={() => setMenu((v) => !v)}
+          onClick={() => (menu ? setMenu(false) : openMenu())}
           className={`absolute top-1 right-1 z-10 flex size-6 items-center justify-center rounded-full opacity-0 transition group-hover:opacity-100 focus:opacity-100 ${
             out ? 'bg-bordo text-white/80' : 'bg-white text-tinta/50'
           }`}
@@ -228,6 +272,7 @@ export function MessageBubble({
             sticker ? 'w-fit self-end rounded-full bg-tinta/40 px-2 py-1 text-white' : out ? 'text-white/65' : 'text-tinta/45'
           }`}
         >
+          {m.starred && <Star className="size-3 fill-current" aria-label="Favoritada" />}
           {out && m.viaPhone && <Smartphone className="size-3" aria-label="Enviada pelo celular" />}
           {out && m.automation && (
             <span className="inline-flex items-center gap-0.5" title="Enviada por automação">
@@ -251,7 +296,7 @@ export function MessageBubble({
         )}
 
         {menu && (
-          <Menu onClose={close} out={out}>
+          <Menu onClose={close} out={out} up={up}>
             {canReact && (
               <div className="mb-1 flex justify-between border-b border-linha/70 px-1 pb-1.5">
                 {QUICK_REACTIONS.map((e) => (
@@ -272,9 +317,27 @@ export function MessageBubble({
                 ))}
               </div>
             )}
+            <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onInfo(m), close())}>
+              <Info className="size-4 text-tinta/60" /> Dados da mensagem
+            </button>
             {!m.deleted && (
               <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onReply(m), close())}>
                 <Reply className="size-4 text-tinta/60" /> Responder
+              </button>
+            )}
+            {!m.deleted && FORWARDABLE.includes(m.type) && (
+              <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onForward(m), close())}>
+                <Forward className="size-4 text-tinta/60" /> Encaminhar
+              </button>
+            )}
+            {!m.deleted && (
+              <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onPin(m), close())}>
+                <Pin className="size-4 text-tinta/60" /> {m.pinned ? 'Desafixar' : 'Fixar'}
+              </button>
+            )}
+            {!m.deleted && (
+              <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onStar(m), close())}>
+                <Star className="size-4 text-tinta/60" /> {m.starred ? 'Desfavoritar' : 'Favoritar'}
               </button>
             )}
             {!m.deleted && m.body && (

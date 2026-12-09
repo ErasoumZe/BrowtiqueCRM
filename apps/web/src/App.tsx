@@ -24,6 +24,7 @@ import { ImportClientsPage } from './pages/ImportClientsPage';
 import { LoginPage } from './pages/LoginPage';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { QuickRepliesPage } from './pages/QuickRepliesPage';
+import { ReceiptPage } from './pages/ReceiptPage';
 import { StockPage } from './pages/StockPage';
 import { UsersPage } from './pages/UsersPage';
 import { WhatsAppPage } from './pages/WhatsAppPage';
@@ -47,6 +48,7 @@ export function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/convite/:token" element={<AcceptInvitePage />} />
+          <Route path="/recibo/:id" element={<ReceiptPage />} />
           <Route element={<Layout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/usuarias" element={<AdminOnly><UsersPage /></AdminOnly>} />

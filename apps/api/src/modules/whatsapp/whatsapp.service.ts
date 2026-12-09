@@ -456,3 +456,55 @@ export async function setConversationStatus(db: Db, events: EventHub, id: string
   events.emit({ type: 'conversation', conversationId: id });
   return getConversation(db, id);
 }
+
+/** Favorita (estrela) ou tira a estrela. Só no sistema: a cliente não vê. */
+export async function starMessage(db: Db, events: EventHub, messageId: string, starred: boolean): Promise<ChatMessage> {
+  const { rows } = await db.query<{ conversation_id: string }>(
+    'UPDATE messages SET starred = $2 WHERE id = $1 RETURNING conversation_id',
+    [messageId, starred],
+  );
+  if (!rows[0]) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  events.emit({ type: 'message', conversationId: rows[0].conversation_id });
+  return (await findMessage(db, messageId))!;
+}
+
+/** Fixa a mensagem no topo da conversa (uma por vez, como no WhatsApp) ou desafixa. Só no sistema. */
+export async function pinMessage(db: Db, events: EventHub, messageId: string, pinned: boolean): Promise<ChatMessage> {
+  const ref = await findMessageRef(db, messageId);
+  if (!ref) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  if (pinned) {
+    await db.query('UPDATE messages SET pinned_at = NULL WHERE conversation_id = $1 AND pinned_at IS NOT NULL', [ref.conversation_id]);
+  }
+  await db.query('UPDATE messages SET pinned_at = $2 WHERE id = $1', [messageId, pinned ? new Date() : null]);
+  events.emit({ type: 'message', conversationId: ref.conversation_id });
+  return (await findMessage(db, messageId))!;
+}
+
+/** Tipos que dá para encaminhar: texto e arquivos (foto, vídeo, áudio, documento). */
+const FORWARDABLE: MessageType[] = ['texto', 'imagem', 'video', 'audio', 'documento'];
+
+/** Encaminha a mensagem para outras conversas (texto ou o mesmo arquivo, com a legenda). */
+export async function forwardMessage(ctx: SendCtx, userId: string, messageId: string, conversationIds: string[]): Promise<{ sent: number }> {
+  const ref = await findMessageRef(ctx.db, messageId);
+  if (!ref || ref.deleted_at) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  if (!FORWARDABLE.includes(ref.type)) throw new AppError(400, 'validation', 'Este tipo de mensagem não pode ser encaminhado.');
+  const media = ref.media_key ? await findMessageMedia(ctx.db, ref.id) : null;
+  let sent = 0;
+  for (const id of [...new Set(conversationIds)]) {
+    if (media) {
+      const conversation = await getConversation(ctx.db, id);
+      await sendStoredMedia(ctx, userId, conversation, {
+        key: media.media_key,
+        mime: media.media_mime,
+        name: media.media_name ?? 'arquivo',
+        caption: ref.body,
+        kind: ref.type === 'texto' ? undefined : (ref.type as MediaKind),
+      });
+    } else {
+      await sendMessage(ctx, userId, id, ref.body);
+    }
+    sent++;
+  }
+  await writeAudit(ctx.db, { actorUserId: userId, action: 'whatsapp.message_forwarded', target: messageId, details: { to: conversationIds.length } });
+  return { sent };
+}

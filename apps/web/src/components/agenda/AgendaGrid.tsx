@@ -1,4 +1,4 @@
-import { fromMinutes, STATUS_LABELS, toMinutes, utcToSp, type Appointment, type Block } from '@browtique/shared';
+import { formatCents, fromMinutes, STATUS_LABELS, toMinutes, utcToSp, type Appointment, type Block } from '@browtique/shared';
 import { useEffect, useState } from 'react';
 import { PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
 
@@ -168,6 +168,13 @@ export function AgendaGrid({
                         {h > 30 && (
                           <span className="block truncate opacity-80">
                             {a.start}–{fromMinutes(endMin)} · {a.service.name}
+                          </span>
+                        )}
+                        {/* Como na agenda antiga: situação e valor no cartão. */}
+                        {h > 50 && (
+                          <span className="mt-auto block truncate text-[11px] font-medium opacity-75">
+                            {STATUS_LABELS[a.status]}
+                            {a.priceCents > 0 ? ` · ${formatCents(a.priceCents)}` : ''}
                           </span>
                         )}
                       </button>

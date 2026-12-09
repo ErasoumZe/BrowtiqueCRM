@@ -215,6 +215,8 @@ export const appointmentPatchSchema = z
     status: z.enum(APPOINTMENT_STATUSES).optional(),
     /** Observação do horário. */
     notes: z.string().trim().max(1000).optional(),
+    /** Desconto no valor do serviço, em %. */
+    discountPct: z.number().int().min(0, "Desconto entre 0 e 100%.").max(100, "Desconto entre 0 e 100%.").optional(),
   })
   .refine(notEmpty, 'Nada para alterar.');
 export type AppointmentPatch = z.infer<typeof appointmentPatchSchema>;
@@ -265,8 +267,11 @@ export interface Appointment {
   status: AppointmentStatus;
   /** Observação do horário. */
   notes: string;
-  /** Preço do serviço e total já recebido, em centavos. */
+  /** Valor do atendimento (preço do serviço menos o desconto) e total já recebido, em centavos. */
   priceCents: number;
+  /** Preço cheio do serviço e desconto aplicado (%). */
+  fullPriceCents: number;
+  discountPct: number;
   paidCents: number;
   /** Valor no cartão do serviço; `null` = o mesmo. */
   cardPriceCents: number | null;

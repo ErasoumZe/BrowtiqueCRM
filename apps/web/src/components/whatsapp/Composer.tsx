@@ -22,7 +22,7 @@ import { ScheduleDialog } from './ScheduleUi';
 import { canRecordVoice, MicButton, VoiceRecorder } from './VoiceRecorder';
 import { MediaThumb, QR_COLOR_STYLE } from './quickReplyUi';
 import { useAiAvailable } from './ai';
-import { QuickReplyPanel } from './QuickReplyPanel';
+import { dockOpenByDefault, QR_DOCK_KEY, QuickReplyPanel } from './QuickReplyPanel';
 
 type Rendered = QuickReply & { editable: boolean };
 
@@ -76,7 +76,14 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const [replies, setReplies] = useState<QuickReply[] | null>(null);
   const [manualPicker, setManualPicker] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
+  // Painel das respostas rápidas: em tela larga fica aberto ao lado da conversa e lembra a escolha.
+  const [panelOpen, setPanelOpenState] = useState(dockOpenByDefault);
+  const setPanelOpen = (v: boolean | ((prev: boolean) => boolean)) =>
+    setPanelOpenState((prev) => {
+      const next = typeof v === "function" ? v(prev) : v;
+      if (window.matchMedia("(min-width: 1280px)").matches) localStorage.setItem(QR_DOCK_KEY, next ? "1" : "0");
+      return next;
+    });
   const [highlight, setHighlight] = useState(0);
   const [preview, setPreview] = useState<Rendered | null>(null);
   const [editedReplyId, setEditedReplyId] = useState<string | null>(null);
@@ -396,7 +403,8 @@ export function Composer({
           onClose={() => setPanelOpen(false)}
           onSend={(r) => void sendReply(r.id)}
           onEdit={(r) => {
-            setPanelOpen(false);
+            // Na coluna fixa o painel continua aberto; por cima da tela, fecha para mostrar a edição.
+            if (!window.matchMedia("(min-width: 1280px)").matches) setPanelOpenState(false);
             void choose(r);
           }}
         />

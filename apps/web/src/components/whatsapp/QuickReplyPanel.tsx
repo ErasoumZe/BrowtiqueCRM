@@ -44,10 +44,17 @@ export function QuickReplyPanel({
     return [...map.entries()].sort((a, b) => (a[0] === 'sem' ? 1 : b[0] === 'sem' ? -1 : a[1].name.localeCompare(b[1].name, 'pt-BR')));
   }, [replies, q]);
 
+  // Computador largo: fica fixo como uma coluna à direita da conversa (como no WaSeller). Menor: abre por cima.
+  const dock = useDock();
+  if (dock === undefined) return null;
   return createPortal(
     <aside
       aria-label="Respostas rápidas"
-      className="glass fixed inset-y-0 right-0 z-40 flex w-full max-w-[360px] flex-col border-l border-linha shadow-float"
+      className={
+        dock
+          ? 'flex h-full w-full flex-col bg-fundo/40'
+          : 'glass fixed inset-y-0 right-0 z-40 flex w-full max-w-[360px] flex-col border-l border-linha shadow-float'
+      }
     >
       <header className="flex items-center gap-2 border-b border-linha/70 p-3">
         <Zap className="size-5 text-bordo" />
@@ -131,6 +138,26 @@ export function QuickReplyPanel({
         })}
       </div>
     </aside>,
-    document.body,
+    dock ?? document.body,
   );
 }
+
+const WIDE = '(min-width: 1280px)';
+
+/** Lugar fixo do painel ao lado da conversa (só em telas largas). */
+function useDock(): HTMLElement | null | undefined {
+  // undefined = ainda procurando o lugar (não desenha nada para não piscar por cima da tela).
+  const [el, setEl] = useState<HTMLElement | null | undefined>(undefined);
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE);
+    const find = () => setEl(mq.matches ? document.getElementById('qr-dock') : null);
+    find();
+    mq.addEventListener('change', find);
+    return () => mq.removeEventListener('change', find);
+  }, []);
+  return el;
+}
+
+/** Em tela larga o painel fica aberto entre uma conversa e outra (lembra a escolha). */
+export const QR_DOCK_KEY = 'browtique:respostas-abertas';
+export const dockOpenByDefault = () => window.matchMedia(WIDE).matches && localStorage.getItem(QR_DOCK_KEY) !== '0';

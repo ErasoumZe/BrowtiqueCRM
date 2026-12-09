@@ -226,6 +226,35 @@ describe('recursos da conversa', () => {
     expect((await msgs())[0]).toMatchObject({ deleted: true, body: '' });
   });
 
+  it('favoritar e fixar: só no sistema, uma fixada por conversa', async () => {
+    const { id, msgs } = await setup();
+    const [original] = await msgs();
+    const star = await call(app, 'POST', `/api/whatsapp/messages/${original.id}/star`, julya, { starred: true });
+    expect(star.json()).toMatchObject({ starred: true, pinned: false });
+
+    const outra = (await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'Fixa esta' })).json();
+    await call(app, 'POST', `/api/whatsapp/messages/${original.id}/pin`, julya, { pinned: true });
+    await call(app, 'POST', `/api/whatsapp/messages/${outra.id}/pin`, julya, { pinned: true });
+    const depois = await msgs();
+    expect(depois.filter((m: { pinned: boolean }) => m.pinned).map((m: { id: string }) => m.id)).toEqual([outra.id]);
+    expect(depois[0].starred).toBe(true);
+
+    await call(app, 'POST', `/api/whatsapp/messages/${outra.id}/pin`, julya, { pinned: false });
+    expect((await msgs()).some((m: { pinned: boolean }) => m.pinned)).toBe(false);
+    expect((await call(app, 'POST', `/api/whatsapp/messages/${original.id}/star`, semWhats, { starred: false })).statusCode).toBe(403);
+  });
+
+  it('encaminhar texto para outras conversas', async () => {
+    const { msgs } = await setup();
+    await incoming('5532988887777', 'Oi, sou a Bia', 'IN9');
+    const bia = (await conversations()).json().find((c: { phone: string }) => c.phone.endsWith('88887777')).id as string;
+    const [original] = await msgs();
+    const res = await call(app, 'POST', `/api/whatsapp/messages/${original.id}/forward`, julya, { conversationIds: [bia] });
+    expect(res.json()).toEqual({ sent: 1 });
+    expect(sim.sent.at(-1)).toMatchObject({ to: '+5532988887777', text: 'Oi! Quanto custa?' });
+    expect((await call(app, 'POST', `/api/whatsapp/messages/${original.id}/forward`, julya, { conversationIds: [] })).statusCode).toBe(400);
+  });
+
   it('não apaga depois de 48 horas', async () => {
     const { id } = await setup();
     const sent = (await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'antiga' })).json();

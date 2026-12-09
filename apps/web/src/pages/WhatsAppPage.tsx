@@ -1,4 +1,4 @@
-import { formatPhone, previewLabel, type ChatMessage, type Conversation, type Tag, type WhatsAppStatus } from '@browtique/shared';
+import { formatPhone, MESSAGE_TYPE_PLACEHOLDER, previewLabel, type ChatMessage, type Conversation, type Tag, type WhatsAppStatus } from '@browtique/shared';
 import { STAGE_COLOR } from '../components/funnel/stageUi';
 import { TAG_STYLE } from '../components/whatsapp/tagUi';
 
@@ -36,12 +36,13 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
-import { Alert, Button, Empty, PageTitle, ScrollRow, SearchField } from '../components/ui';
+import { Alert, Button, Empty, ScrollRow, SearchField } from '../components/ui';
 import { StageBar } from '../components/funnel/StageBar';
 import { PendingCharges } from '../components/payments/PixUi';
 import { ConversationBars } from '../components/whatsapp/ScheduleUi';
 import { Composer } from '../components/whatsapp/Composer';
 import { ContactPanel } from '../components/whatsapp/ContactPanel';
+import { ForwardDialog, MessageInfoDialog } from '../components/whatsapp/MessageDialogs';
 import { ConversationAvatar, displayName } from '../components/whatsapp/ConversationAvatar';
 import { ConnectionDialog, NewConversationDialog, PROVIDER_LABEL, SimulatorDialog } from '../components/whatsapp/Dialogs';
 import { useWhatsAppEvents } from '../components/whatsapp/events';
@@ -191,6 +192,9 @@ function Thread({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [info, setInfo] = useState<ChatMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [term, setTerm] = useState('');
@@ -336,7 +340,26 @@ function Thread({
         setError(errorMessage(err));
       }
     },
+    onForward: (m) => setForwarding(m),
+    onInfo: (m) => setInfo(m),
+    onStar: async (m) => {
+      try {
+        replace(await api<ChatMessage>(`/whatsapp/messages/${m.id}/star`, { method: 'POST', body: { starred: !m.starred } }));
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
+    onPin: async (m) => {
+      try {
+        await api(`/whatsapp/messages/${m.id}/pin`, { method: 'POST', body: { pinned: !m.pinned } });
+        // Só uma fixada por conversa: atualiza todas.
+        setMessages((prev) => prev?.map((x) => ({ ...x, pinned: x.id === m.id ? !m.pinned : false })) ?? prev);
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
   };
+  const pinned = messages?.find((m) => m.pinned && !m.deleted) ?? null;
 
   function onSent(sent?: ChatMessage) {
     if (sent) setMessages((prev) => (prev && !prev.some((m) => m.id === sent.id) ? [...prev, sent] : prev));
@@ -355,7 +378,7 @@ function Thread({
 
   return (
     <div className="relative flex h-full min-h-0">
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)] lg:pb-0">
         <header className="flex h-[62px] shrink-0 items-center gap-2 border-b border-linha/70 bg-white px-3">
           <Link to="/whatsapp" className="-ml-1 rounded-full p-1 text-bordo lg:hidden" aria-label="Voltar para conversas">
             <ChevronLeft className="size-6" strokeWidth={2.2} />
@@ -381,6 +404,25 @@ function Thread({
         </header>
 
         {me?.screens.includes('funil') && <StageBar key={conversation.id} phone={conversation.phone} name={name} />}
+
+        {/* Mensagem fixada no topo, como no WhatsApp: tocar leva até ela. */}
+        {pinned && (
+          <button
+            type="button"
+            onClick={() => void jump(pinned.id)}
+            className="flex shrink-0 items-center gap-2.5 border-b border-linha/70 bg-white px-4 py-2 text-left hover:bg-fundo/60"
+          >
+            <Pin className="size-4 shrink-0 rotate-45 text-bordo" />
+            <span className="min-w-0 flex-1 truncate text-[13.5px] text-tinta/75">
+              {pinned.body || MESSAGE_TYPE_PLACEHOLDER[pinned.type] || 'Mensagem fixada'}
+            </span>
+          </button>
+        )}
+        {notice && (
+          <p role="status" className="shrink-0 bg-rosa-claro/30 px-4 py-1.5 text-center text-[13px] text-tinta/80">
+            {notice}
+          </p>
+        )}
 
         {searchOpen && (
           <div className="flex shrink-0 items-center gap-2 border-b border-linha/70 bg-white px-3 py-1.5">
@@ -483,6 +525,23 @@ function Thread({
         {error && <p className="bg-white px-4 pt-2 text-sm text-bordo">{error}</p>}
         <Composer conversationId={id} onSent={onSent} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} contactName={name} />
       </div>
+
+      {/* Coluna das respostas rápidas (computador largo); fica vazia e some quando o painel está fechado. */}
+      <div id="qr-dock" className="hidden w-[320px] shrink-0 flex-col border-l border-linha/70 xl:flex xl:empty:hidden 2xl:w-[340px]" />
+
+      {forwarding && (
+        <ForwardDialog
+          message={forwarding}
+          onClose={() => setForwarding(null)}
+          onDone={(sent) => {
+            setForwarding(null);
+            setNotice(`Encaminhada para ${sent} ${sent === 1 ? 'conversa' : 'conversas'}.`);
+            setTimeout(() => setNotice(null), 3500);
+            onChanged();
+          }}
+        />
+      )}
+      {info && <MessageInfoDialog message={info} contactName={name} onClose={() => setInfo(null)} />}
 
       {panel && (
         <ContactPanel
@@ -594,23 +653,36 @@ export function WhatsAppPage() {
     }
   }
 
+  // Celular com a conversa aberta em tela cheia: a página de trás não rola.
+  useEffect(() => {
+    if (!id || window.matchMedia('(min-width: 1024px)').matches) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [id]);
+
   const isAdmin = me?.role === 'admin';
   const usesQr = status?.provider === 'baileys';
   const unread = conversations?.reduce((sum, c) => sum + c.unreadCount, 0) ?? 0;
 
+  const subtitle = conversations
+    ? [status ? PROVIDER_LABEL[status.provider] : null, unread ? `${unread} não ${unread === 1 ? 'lida' : 'lidas'}` : 'Tudo respondido']
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+
   return (
-    <section>
-      {/* No celular, com a conversa aberta, o chat ocupa a tela toda. */}
+    // No computador, a tela do WhatsApp ocupa a altura toda (como o WhatsApp Web).
+    <section className="flex flex-col lg:h-[calc(100dvh-5.5rem)]">
       <div className={id ? 'hidden lg:block' : undefined}>
-        <PageTitle
-          subtitle={
-            conversations
-              ? [status ? PROVIDER_LABEL[status.provider] : null, unread ? `${unread} não ${unread === 1 ? 'lida' : 'lidas'}` : 'Tudo respondido']
-                  .filter(Boolean)
-                  .join(' · ')
-              : undefined
-          }
-          actions={
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h1 className="text-[26px] leading-tight font-semibold md:text-[28px]">WhatsApp</h1>
+            {subtitle && <p className="text-[13px] text-tinta/55">{subtitle}</p>}
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto [&>*]:grow [&>*]:basis-auto [&>*]:justify-center [&>*]:whitespace-nowrap sm:[&>*]:grow-0">
             <>
               {notifySupported() && (
                 <Button
@@ -647,13 +719,11 @@ export function WhatsAppPage() {
                 Nova conversa
               </Button>
             </>
-          }
-        >
-          WhatsApp
-        </PageTitle>
+          </div>
+        </header>
 
         {status && !status.connected && (
-          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-bordo/[0.07] px-4 py-3 text-sm text-bordo" role="alert">
+          <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-bordo/[0.07] px-4 py-3 text-sm text-bordo" role="alert">
             <span className="min-w-0 flex-1">WhatsApp desconectado. {status.detail}</span>
             {usesQr && isAdmin && (
               <Button size="md" className="w-full sm:w-auto" onClick={() => setDialog('connection')}>
@@ -663,34 +733,11 @@ export function WhatsAppPage() {
           </div>
         )}
         {error && <Alert>{error}</Alert>}
-      </div>
 
-      <div
-        className={`card flex overflow-hidden lg:h-[calc(100dvh-13.5rem)] lg:min-h-[460px] ${
-          id ? 'h-[calc(100dvh-10rem)] min-h-[360px]' : 'h-[calc(100dvh-17rem)] min-h-[360px]'
-        }`}
-      >
-        <aside className={`flex w-full min-w-0 flex-col border-linha/70 lg:w-[340px] lg:shrink-0 lg:border-r xl:w-[360px] ${id ? 'hidden lg:flex' : 'flex'}`}>
-          <div className="space-y-3 border-b border-linha/70 p-3 [&>div]:mb-0">
-            <SearchField placeholder="Buscar nome ou telefone (Ctrl+K)" title="Atalhos: Ctrl+K busca · Alt+↑/↓ muda de conversa · Alt+1…5 filtros" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
-            <ScrollRow label="Filtro" className="pb-0.5">
-              {FILTERS.map((f) => (
-                <button
-                  key={f.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === f.value}
-                  onClick={() => setFilter(f.value)}
-                  className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition duration-200 ease-apple ${
-                    filter === f.value ? 'bg-bordo text-white shadow-sm' : 'bg-tinta/[0.06] text-tinta/65 hover:text-tinta'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </ScrollRow>
-            {(stageTabs.length > 0 || tags.length > 0) && (
-              <ScrollRow label="Pastas do funil e etiquetas" className="pb-0.5">
+        {/* Abas do CRM (etapas do funil) e etiquetas com contador, numa faixa em cima, como no WaSeller. */}
+        {(stageTabs.length > 0 || tags.length > 0) && (
+          <div className="mb-3">
+              <ScrollRow label="Pastas do funil e etiquetas" className="py-0.5">
                 {stageTabs.map((s) => {
                   const on = tab?.kind === "stageId" && tab.id === s.id;
                   return (
@@ -725,9 +772,33 @@ export function WhatsAppPage() {
                   );
                 })}
               </ScrollRow>
-            )}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
+        )}
+      </div>
+
+      <div className="card flex min-h-[420px] overflow-hidden lg:min-h-0 lg:flex-1">
+        <aside className={`flex w-full min-w-0 flex-col border-linha/70 lg:w-[340px] lg:shrink-0 lg:border-r xl:w-[380px] ${id ? 'hidden lg:flex' : 'flex'}`}>
+          <div className="space-y-2.5 border-b border-linha/70 p-3 [&>div]:mb-0">
+            <SearchField placeholder="Buscar nome ou telefone (Ctrl+K)" title="Atalhos: Ctrl+K busca · Alt+↑/↓ muda de conversa · Alt+1…5 filtros" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
+            {/* Filtros quebram linha em vez de cortar. */}
+            <div role="tablist" aria-label="Filtro" className="flex flex-wrap gap-1.5">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === f.value}
+                  onClick={() => setFilter(f.value)}
+                  className={`rounded-full px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition duration-200 ease-apple ${
+                    filter === f.value ? 'bg-bordo text-white shadow-sm' : 'bg-tinta/[0.06] text-tinta/65 hover:text-tinta'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 lg:overflow-y-auto">
             {conversations && (
               <ConversationList
                 conversations={conversations}
@@ -740,7 +811,14 @@ export function WhatsAppPage() {
           </div>
         </aside>
 
-        <div className={`min-w-0 flex-1 ${id ? 'block' : 'hidden lg:block'}`}>
+        {/* Celular: a conversa abre em tela cheia, como no WhatsApp. Computador: ao lado da lista. */}
+        <div
+          className={`min-w-0 flex-1 ${
+            id
+              ? 'fixed inset-0 z-40 flex flex-col bg-white pt-[env(safe-area-inset-top)] lg:static lg:z-auto lg:block lg:pt-0'
+              : 'hidden lg:block'
+          }`}
+        >
           {selected ? (
             <Thread conversation={selected} features={status?.features} typing={typing[selected.id] ?? false} onChanged={refresh} />
           ) : (

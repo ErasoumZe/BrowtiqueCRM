@@ -18,7 +18,7 @@ import { brDateToIso } from '../../masks';
 import type { Catalog } from '../../catalog';
 import { Modal, Select } from '../Modal';
 import { Alert, Button, Field, Initials } from '../ui';
-import { CalendarClock, Check, ChevronRight, MessageCircle, MessageSquareText } from 'lucide-react';
+import { CalendarClock, Check, ChevronRight, FileText, MessageCircle, MessageSquareText } from 'lucide-react';
 import { useAuth } from '../../auth';
 import { centsToMoney, moneyToCents } from '../../masks';
 import { MethodPicker, MoneyField } from '../finance/EntryDialogs';
@@ -357,6 +357,7 @@ export function EditAppointmentDialog({
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [, bump] = useState(0);
 
   async function send(body: Record<string, unknown>) {
     setBusy(true);
@@ -424,12 +425,20 @@ export function EditAppointmentDialog({
         ))}
       </div>
 
+      <PriceField
+        appointment={appointment}
+        onChanged={(updated) => {
+          Object.assign(appointment, updated);
+          bump((n) => n + 1);
+        }}
+      />
+
       <NotesField appointment={appointment} />
 
       {me?.screens.includes('whatsapp') && <WhatsAppActions appointmentId={appointment.id} />}
 
       {canReceive && appointment.status !== 'cancelado' && (
-        <PaymentSection appointment={appointment} onSaved={onSaved} />
+        <PaymentSection key={appointment.priceCents} appointment={appointment} onSaved={onSaved} />
       )}
 
       <form onSubmit={reschedule}>
@@ -536,6 +545,72 @@ function WhatsAppActions({ appointmentId }: { appointmentId: string }) {
 }
 
 /** Observação do horário (salva sozinha ao sair do campo). */
+/** Valor do atendimento com desconto (%), como na agenda antiga, e o recibo para imprimir ou mandar em PDF. */
+function PriceField({ appointment, onChanged }: { appointment: Appointment; onChanged: (a: Appointment) => void }) {
+  const [pct, setPct] = useState(String(appointment.discountPct || ''));
+  const [state, setState] = useState<'' | 'salvando' | 'erro'>('');
+  async function save() {
+    const value = Math.min(100, Math.max(0, Number(pct.replace(/\D/g, '') || 0)));
+    if (value === appointment.discountPct) return;
+    setState('salvando');
+    try {
+      onChanged(await api<Appointment>(`/appointments/${appointment.id}`, { method: 'PATCH', body: { discountPct: value } }));
+      setState('');
+    } catch {
+      setState('erro');
+    }
+  }
+  const full = appointment.fullPriceCents;
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl bg-fundo p-3">
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{appointment.service.name}</span>
+        <span className="block text-sm text-tinta/55">
+          {full > 0 ? (
+            appointment.discountPct > 0 ? (
+              <>
+                <s className="text-tinta/40">{formatCents(full)}</s> → <strong className="text-tinta">{formatCents(appointment.priceCents)}</strong> ({appointment.discountPct}% de desconto)
+              </>
+            ) : (
+              formatCents(full)
+            )
+          ) : (
+            'Valor sob consulta'
+          )}
+          {state === 'salvando' && ' · salvando…'}
+          {state === 'erro' && ' · não salvou'}
+        </span>
+      </span>
+      {full > 0 && (
+        <label className="flex items-center gap-1.5 text-sm text-tinta/60">
+          Desconto
+          <span className="relative">
+            <input
+              inputMode="numeric"
+              aria-label="Desconto em porcentagem"
+              value={pct}
+              placeholder="0"
+              onChange={(e) => setPct(e.target.value.replace(/\D/g, '').slice(0, 3))}
+              onBlur={() => void save()}
+              onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.blur(), e.preventDefault())}
+              className="h-9 w-16 rounded-lg border border-linha bg-white pr-6 pl-2 text-right tabular-nums outline-none focus:border-rosa focus:ring-4 focus:ring-rosa/15"
+            />
+            <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-tinta/40">%</span>
+          </span>
+        </label>
+      )}
+      <a
+        href={`/recibo/${appointment.id}?d=${appointment.date}`}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-sm font-medium text-bordo ring-1 ring-linha transition hover:ring-rosa"
+      >
+        <FileText className="size-4" /> Gerar recibo
+      </a>
+    </div>
+  );
+}
+
 function NotesField({ appointment }: { appointment: Appointment }) {
   const [notes, setNotes] = useState(appointment.notes ?? '');
   const [state, setState] = useState<'' | 'salvando' | 'salvo' | 'erro'>('');

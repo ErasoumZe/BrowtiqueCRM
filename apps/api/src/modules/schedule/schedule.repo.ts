@@ -22,11 +22,12 @@ interface AppointmentRow {
   service_name: string;
   price_cents: number;
   card_price_cents: number | null;
+  discount_pct: number;
   paid_cents: number;
 }
 
 const APPOINTMENT_SELECT = `
-  SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes,
+  SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, a.discount_pct,
          c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
          p.id AS professional_id, p.name AS professional_name,
          s.id AS service_id, s.name AS service_name, s.price_cents, s.card_price_cents,
@@ -49,7 +50,9 @@ function toAppointment(r: AppointmentRow): Appointment {
     end: utcToSp(r.ends_at).time,
     status: r.status,
     notes: r.notes,
-    priceCents: r.price_cents,
+    priceCents: Math.round((r.price_cents * (100 - r.discount_pct)) / 100),
+    fullPriceCents: r.price_cents,
+    discountPct: r.discount_pct,
     cardPriceCents: r.card_price_cents,
     paidCents: r.paid_cents,
   };
@@ -125,7 +128,7 @@ export async function insertAppointment(
 export async function updateAppointment(
   db: Db,
   id: string,
-  data: { professionalId?: string; serviceId?: string; period?: Period; status?: AppointmentStatus; notes?: string },
+  data: { professionalId?: string; serviceId?: string; period?: Period; status?: AppointmentStatus; notes?: string; discountPct?: number },
 ): Promise<void> {
   await db.query(
     `UPDATE appointments SET
@@ -135,6 +138,7 @@ export async function updateAppointment(
         ends_at = COALESCE($5::timestamptz, ends_at),
         status = COALESCE($6::text, status),
         notes = COALESCE($7::text, notes),
+        discount_pct = COALESCE($8::int, discount_pct),
         updated_at = now()
       WHERE id = $1`,
     [
@@ -145,6 +149,7 @@ export async function updateAppointment(
       data.period?.to ?? null,
       data.status ?? null,
       data.notes ?? null,
+      data.discountPct ?? null,
     ],
   );
 }

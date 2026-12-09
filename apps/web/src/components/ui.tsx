@@ -118,26 +118,28 @@ export function ScrollRow({ children, className = '', label }: { children: React
   }, [update, children]);
   const mask = `linear-gradient(to right, ${edges.left ? 'transparent, #000 28px' : '#000, #000'}, ${edges.right ? '#000 calc(100% - 28px), transparent' : '#000, #000'})`;
   const nudge = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.7, behavior: 'smooth' });
-  const arrow = 'absolute top-1/2 hidden size-7 -translate-y-1/2 items-center justify-center rounded-full bg-white text-tinta/60 shadow-card ring-1 ring-linha/80 transition hover:text-bordo pointer-fine:flex';
+  // Setinhas ao lado da linha (nunca por cima dos botões); só no computador e só quando há mais para ver.
+  const arrow =
+    'hidden size-7 shrink-0 items-center justify-center rounded-full bg-white text-tinta/60 shadow-card ring-1 ring-linha/80 transition hover:text-bordo pointer-fine:flex';
   return (
-    <div className="relative">
+    <div className="flex items-center gap-1.5">
+      {edges.left && (
+        <button type="button" tabIndex={-1} aria-hidden onClick={() => nudge(-1)} className={arrow}>
+          <ChevronLeft className="size-4" />
+        </button>
+      )}
       <div
         ref={ref}
         role="tablist"
         aria-label={label}
         onScroll={update}
         style={{ maskImage: mask, WebkitMaskImage: mask }}
-        className={`flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${className}`}
+        className={`flex min-w-0 flex-1 gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${className}`}
       >
         {children}
       </div>
-      {edges.left && (
-        <button type="button" tabIndex={-1} aria-hidden onClick={() => nudge(-1)} className={`${arrow} left-0`}>
-          <ChevronLeft className="size-4" />
-        </button>
-      )}
       {edges.right && (
-        <button type="button" tabIndex={-1} aria-hidden onClick={() => nudge(1)} className={`${arrow} right-0`}>
+        <button type="button" tabIndex={-1} aria-hidden onClick={() => nudge(1)} className={arrow}>
           <ChevronRight className="size-4" />
         </button>
       )}

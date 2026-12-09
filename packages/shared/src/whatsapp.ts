@@ -91,6 +91,9 @@ export interface ChatMessage {
   deleted: boolean;
   /** Enviada por automação (confirmação, aniversário, follow-up…). */
   automation: boolean;
+  /** Favoritada (estrela) e fixada no topo da conversa: só no sistema, a cliente não vê. */
+  starred: boolean;
+  pinned: boolean;
 }
 
 /** Cartão de contato: o corpo da mensagem guarda "Nome", quebra de linha, "+55telefone". */

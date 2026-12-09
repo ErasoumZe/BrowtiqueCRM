@@ -38,6 +38,9 @@ import {
   sendVoiceNote,
   setConversationStatus,
   startConversation,
+  forwardMessage,
+  pinMessage,
+  starMessage,
 } from './whatsapp.service';
 
 const idParams = z.object({ id: z.uuid('Conversa inválida.') });
@@ -274,6 +277,25 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/whatsapp/messages/:id/delete', async (req) => {
     const user = requireScreen(req, 'whatsapp');
     return deleteForEveryone(ctx, user.id, idParams.parse(req.params).id);
+  });
+
+  // Favoritar, fixar no topo e encaminhar, como no WhatsApp.
+  app.post('/api/whatsapp/messages/:id/star', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const { starred } = z.object({ starred: z.boolean() }).parse(req.body);
+    return starMessage(db, events, idParams.parse(req.params).id, starred);
+  });
+  app.post('/api/whatsapp/messages/:id/pin', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const { pinned } = z.object({ pinned: z.boolean() }).parse(req.body);
+    return pinMessage(db, events, idParams.parse(req.params).id, pinned);
+  });
+  app.post('/api/whatsapp/messages/:id/forward', async (req) => {
+    const user = requireScreen(req, 'whatsapp');
+    const { conversationIds } = z
+      .object({ conversationIds: z.array(z.uuid('Conversa inválida.')).min(1, 'Escolha para quem encaminhar.').max(10, 'No máximo 10 conversas.') })
+      .parse(req.body);
+    return forwardMessage(ctx, user.id, idParams.parse(req.params).id, conversationIds);
   });
 
   // Foto de perfil (404 quando a cliente não tem ou esconde: a tela mostra as iniciais).

@@ -8,6 +8,8 @@ import {
   type Block,
 } from '@browtique/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+
+const WEEKDAY_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 import { api, errorMessage } from '../api';
 import { dayBounds, weekDates } from '../agenda';
 import { formatLongDate, formatShortDate, useCatalog } from '../catalog';
@@ -187,6 +189,33 @@ export function AgendaPage() {
           </select>
         )}
       </div>
+
+      {/* Dias da semana em botões, como na agenda antiga: um clique muda o dia. */}
+      {view === 'dia' && (
+        <div className="mb-4">
+          <ScrollRow label="Dias da semana">
+            {weekDates(date).map((d) => {
+              const on = d === date;
+              const today = d === todaySp();
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setDate(d)}
+                  className={`flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5 text-[12px] leading-tight font-medium transition ${
+                    on ? 'bg-bordo text-white shadow-sm' : today ? 'bg-rosa-claro/40 text-bordo' : 'bg-tinta/[0.05] text-tinta/65 hover:text-tinta'
+                  }`}
+                >
+                  <span className="capitalize">{WEEKDAY_SHORT[weekdayOf(d)]}</span>
+                  <span className="tabular-nums">{d.slice(8, 10)}/{d.slice(5, 7)}</span>
+                </button>
+              );
+            })}
+          </ScrollRow>
+        </div>
+      )}
 
       {(error || catalogError) && <Alert>{error ?? catalogError}</Alert>}
       {catalog && active.length === 0 && (

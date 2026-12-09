@@ -228,6 +228,7 @@ export async function changeAppointment(
         period,
         status: patch.status,
         notes: patch.notes,
+        discountPct: patch.discountPct,
       });
       await writeAudit(tx, {
         actorUserId: actorId,

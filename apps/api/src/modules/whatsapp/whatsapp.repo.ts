@@ -126,6 +126,8 @@ interface MessageRow {
   reaction_out: string | null;
   deleted_at: Date | null;
   automation: boolean;
+  starred: boolean;
+  pinned_at: Date | null;
   q_id: string | null;
   q_direction: 'in' | 'out' | null;
   q_type: MessageType | null;
@@ -136,7 +138,7 @@ interface MessageRow {
 const MESSAGE_SELECT = `
   SELECT m.id, m.conversation_id, m.direction, m.type, m.body, m.status,
          u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at,
-         m.media_key, m.media_mime, m.media_name, m.reaction_in, m.reaction_out, m.deleted_at, m.automation,
+         m.media_key, m.media_mime, m.media_name, m.reaction_in, m.reaction_out, m.deleted_at, m.automation, m.starred, m.pinned_at,
          q.id AS q_id, q.direction AS q_direction, q.type AS q_type, q.body AS q_body, q.deleted_at AS q_deleted_at
     FROM messages m
     LEFT JOIN users u ON u.id = m.sent_by
@@ -159,6 +161,8 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   reactions: { in: r.reaction_in, out: r.reaction_out },
   deleted: r.deleted_at !== null,
   automation: r.automation,
+  starred: r.starred,
+  pinned: r.pinned_at !== null,
   media: r.media_key && !r.deleted_at ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
 });
 

@@ -283,4 +283,13 @@ describe('bloqueio que se repete e observação', () => {
     const res = await call(app, 'PATCH', `/api/appointments/${appt.id}`, julya, { notes: 'Alergia a henna' });
     expect(res.json().notes).toBe('Alergia a henna');
   });
+
+  it('desconto (%) muda o valor do atendimento', async () => {
+    const appt = (await book('15:00')).json();
+    const full = appt.priceCents as number;
+    expect(appt).toMatchObject({ discountPct: 0, fullPriceCents: full });
+    const res = await call(app, 'PATCH', `/api/appointments/${appt.id}`, julya, { discountPct: 10 });
+    expect(res.json()).toMatchObject({ discountPct: 10, fullPriceCents: full, priceCents: Math.round(full * 0.9) });
+    expect((await call(app, 'PATCH', `/api/appointments/${appt.id}`, julya, { discountPct: 120 })).statusCode).toBe(400);
+  });
 });

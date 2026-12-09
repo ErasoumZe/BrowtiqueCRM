@@ -25,7 +25,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
 import { Logo, Monogram } from '../brand/Logo';
-import { buildMenu, type MenuItem } from '../menu';
+import { buildMenu, groupMenu, type MenuItem } from '../menu';
 import { Modal } from './Modal';
 import { initialsOf } from './ui';
 
@@ -163,14 +163,17 @@ export function Layout() {
             <Logo className={`hidden h-[27px] text-bordo ${wide ? 'lg:block' : ''}`} />
           </button>
         </div>
-        <nav aria-label="Menu principal" className="flex-1 overflow-y-auto px-3 [scrollbar-width:thin]">
-          <ul className="space-y-0.5">
-            {menu.map((item) => (
-              <li key={item.to}>
-                <SidebarLink item={item} wide={wide} />
-              </li>
-            ))}
-          </ul>
+        <nav aria-label="Menu principal" className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-2 [scrollbar-width:thin]">
+          {/* Blocos como nos Ajustes do iPhone */}
+          {groupMenu(menu).map((group) => (
+            <ul key={group[0]!.group} className="space-y-0.5 rounded-2xl bg-white/65 p-1 ring-1 ring-linha/60">
+              {group.map((item) => (
+                <li key={item.to}>
+                  <SidebarLink item={item} wide={wide} />
+                </li>
+              ))}
+            </ul>
+          ))}
         </nav>
         <div
           className={`m-3 flex flex-col items-center gap-2 rounded-2xl bg-white/70 p-2 ring-1 ring-linha/70 ${
@@ -230,18 +233,23 @@ export function Layout() {
 
       {moreOpen && (
         <Modal title="Mais" onClose={() => setMoreOpen(false)}>
+          <div className="space-y-3">
+          {groupMenu(more).map((group) => (
+            <ul key={group[0]!.group} className="list-card">
+              {group.map((item) => {
+                const Icon = MENU_ICONS[item.to] ?? House;
+                return (
+                  <li key={item.to}>
+                    <NavLink to={item.to} className="flex items-center gap-3 px-4 py-3.5">
+                      <Icon className="size-5 text-bordo" strokeWidth={1.8} />
+                      {item.label}
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          ))}
           <ul className="list-card">
-            {more.map((item) => {
-              const Icon = MENU_ICONS[item.to] ?? House;
-              return (
-                <li key={item.to}>
-                  <NavLink to={item.to} className="flex items-center gap-3 px-4 py-3.5">
-                    <Icon className="size-5 text-bordo" strokeWidth={1.8} />
-                    {item.label}
-                  </NavLink>
-                </li>
-              );
-            })}
             <li>
               <button
                 type="button"
@@ -253,6 +261,7 @@ export function Layout() {
               </button>
             </li>
           </ul>
+          </div>
         </Modal>
       )}
     </div>

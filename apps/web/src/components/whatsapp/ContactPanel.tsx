@@ -1,6 +1,6 @@
-import { formatPhone, TAG_COLORS, type ChatMessage, type Client, type Conversation, type Tag, type TagColor } from '@browtique/shared';
+import { formatPhone, MESSAGE_TYPE_PLACEHOLDER, TAG_COLORS, type ChatMessage, type Client, type Conversation, type Tag, type TagColor } from '@browtique/shared';
 import { TAG_STYLE } from './tagUi';
-import { Archive, ArchiveRestore, ChevronRight, MailWarning, Pin, PinOff, Send, Sparkles, UserPlus, UserRound, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronRight, MailWarning, Pin, PinOff, Send, Sparkles, Star, UserPlus, UserRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../../api';
@@ -45,6 +45,7 @@ export function ContactPanel({
     }
   }
   const photos = messages.filter((m) => m.media && (m.type === 'imagem' || m.type === 'video')).slice(-9).reverse();
+  const starred = messages.filter((m) => m.starred && !m.deleted).reverse();
 
   async function act(path: string, body: unknown) {
     setError(null);
@@ -138,6 +139,25 @@ export function ContactPanel({
                 ),
               )}
             </div>
+          </section>
+        )}
+
+        {starred.length > 0 && (
+          <section className="mt-2 bg-white px-5 py-4">
+            <h4 className="mb-2 flex items-center gap-1.5 text-sm text-tinta/55">
+              <Star className="size-3.5 fill-current" /> Mensagens favoritas
+            </h4>
+            <ul className="space-y-1.5">
+              {starred.map((m) => (
+                <li key={m.id} className="rounded-xl bg-fundo px-3 py-2 text-[13.5px]">
+                  <span className="line-clamp-3 whitespace-pre-wrap">{m.body || MESSAGE_TYPE_PLACEHOLDER[m.type]}</span>
+                  <span className="mt-0.5 block text-[11px] text-tinta/45">
+                    {m.direction === 'out' ? 'Você' : 'Cliente'} ·{' '}
+                    {new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(m.createdAt))}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 
