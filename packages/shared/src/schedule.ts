@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recurrenceSchema } from './recurrence';
 import { clientInputSchema } from './clients';
 
 export const TIME_ZONE = 'America/Sao_Paulo';
@@ -171,6 +172,8 @@ export const blockSchema = z
     reason: z.string().trim().max(120).default(''),
     /** Repetir todo dia em que o studio abre até esta data (ex.: "Limpeza do Studio"). */
     repeatUntil: dateField.nullable().default(null),
+    /** Repetição estilo iPhone (pula os dias em que o studio está fechado). */
+    repeat: recurrenceSchema.nullable().default(null),
   })
   .refine((v) => toMinutes(v.end) > toMinutes(v.start), endAfterStart)
   .refine((v) => v.allProfessionals || Boolean(v.professionalId), { message: 'Escolha a profissional.', path: ['professionalId'] })
@@ -203,6 +206,8 @@ export const appointmentCreateSchema = z
     date: dateField,
     time: timeField,
     endTime: timeField.optional(),
+    /** Repetir o horário (ex.: design toda 3ª semana): cria um horário em cada data. */
+    repeat: recurrenceSchema.nullable().optional(),
   })
   .refine((v) => Boolean(v.clientId || v.newClient), 'Escolha a cliente.');
 export type AppointmentCreate = z.infer<typeof appointmentCreateSchema>;
@@ -281,6 +286,13 @@ export interface Appointment {
   paidCents: number;
   /** Valor no cartão do serviço; `null` = o mesmo. */
   cardPriceCents: number | null;
+  /** Série do horário que se repete; null = horário avulso. */
+  seriesId: string | null;
+}
+
+/** Resposta ao marcar com repetição: o primeiro horário e o resumo da série. */
+export interface BookedAppointment extends Appointment {
+  series?: { created: number; skipped: { date: string; reason: string }[] };
 }
 
 /**

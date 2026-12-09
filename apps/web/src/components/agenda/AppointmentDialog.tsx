@@ -24,6 +24,9 @@ import { centsToMoney, moneyToCents } from '../../masks';
 import { MethodPicker, MoneyField } from '../finance/EntryDialogs';
 import { CardFields, cardBody, NO_CARD, useMachines, type CardChoice } from '../payments/CardFields';
 import { ClientPicker, type ClientChoice } from './ClientPicker';
+import { RepeatField } from './RepeatField';
+import { describeRecurrence, type BookedAppointment, type Recurrence } from '@browtique/shared';
+import { Repeat } from 'lucide-react';
 
 /** Pagamento do atendimento: quanto foi pago e registro do restante (só para quem tem o Caixa). */
 function PaymentSection({ appointment, onSaved }: { appointment: Appointment; onSaved: () => void }) {
@@ -278,6 +281,10 @@ export function NewAppointmentDialog({
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [repeat, setRepeat] = useState<Recurrence | null>(null);
+  const [custom, setCustom] = useState(false);
+  // Resumo da série depois de marcar, quando alguma data não coube.
+  const [summary, setSummary] = useState<BookedAppointment['series'] | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -288,9 +295,10 @@ export function NewAppointmentDialog({
     setBusy(true);
     setError(null);
     try {
-      await api('/appointments', {
+      const booked = await api<BookedAppointment>('/appointments', {
         method: 'POST',
         body: {
+          ...(repeat ? { repeat } : {}),
           professionalId: slot.professionalId,
           serviceId: slot.serviceId,
           date: slot.date,
@@ -307,13 +315,37 @@ export function NewAppointmentDialog({
               }),
         },
       });
-      onSaved();
+      if (booked.series?.skipped.length) setSummary(booked.series);
+      else onSaved();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   }
+
+  const br = (d: string) => d.split('-').reverse().join('/');
+  if (summary)
+    return (
+      <Modal title="Horários marcados" onClose={onSaved}>
+        <p className="mb-3">
+          {summary.created} {summary.created === 1 ? 'horário marcado' : 'horários marcados'} ({describeRecurrence(repeat)}).
+        </p>
+        <Alert>
+          {summary.skipped.length === 1 ? 'Esta data ficou de fora' : 'Estas datas ficaram de fora'} por não caber na agenda:
+          <ul className="mt-1 list-disc pl-5">
+            {summary.skipped.map((s) => (
+              <li key={s.date}>
+                {br(s.date)} — {s.reason}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+        <Button className="w-full" onClick={onSaved}>
+          Ok
+        </Button>
+      </Modal>
+    );
 
   return (
     <Modal title="Novo horário" onClose={onClose}>
@@ -327,8 +359,9 @@ export function NewAppointmentDialog({
           }}
         />
         <SlotFields catalog={catalog} {...slot} set={(p) => setSlot({ ...slot, ...p })} />
+        <RepeatField value={repeat} onChange={setRepeat} date={slot.date} custom={custom} onCustom={setCustom} />
         <Button type="submit" disabled={busy} className="w-full">
-          {busy ? 'Marcando…' : 'Marcar horário'}
+          {busy ? 'Marcando…' : repeat ? 'Marcar horários' : 'Marcar horário'}
         </Button>
       </form>
     </Modal>
@@ -386,6 +419,19 @@ export function EditAppointmentDialog({
   }
 
   const setStatus = (status: AppointmentStatus) => void send({ status });
+  async function cancelSeries() {
+    if (!window.confirm('Cancelar este horário e os próximos desta repetição?')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/appointments/${appointment.id}/cancel-series`, { method: 'POST' });
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   const canReceive = me?.screens.includes('financeiro') ?? false;
 
   return (
@@ -424,6 +470,16 @@ export function EditAppointmentDialog({
           </button>
         ))}
       </div>
+      {appointment.seriesId && (
+        <p className="-mt-4 mb-6 flex flex-wrap items-center gap-x-2 text-sm text-tinta/55">
+          <Repeat className="size-3.5" /> Este horário se repete.
+          {['agendado', 'confirmado'].includes(appointment.status) && (
+            <button type="button" disabled={busy} onClick={() => void cancelSeries()} className="font-medium text-bordo hover:underline disabled:opacity-50">
+              Cancelar este e os próximos
+            </button>
+          )}
+        </p>
+      )}
 
       <PriceField
         appointment={appointment}

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { onAppointmentBooked } from '../funnel/funnel.service';
 import {
   addDays,
+  recurrenceDates,
   BOOKING_HOURS,
   fromMinutes,
   spToUtc,
@@ -12,6 +13,7 @@ import {
   type Appointment,
   type AppointmentCreate,
   type AppointmentPatch,
+  type BookedAppointment,
   type Block,
   type BlockInput,
 } from '@browtique/shared';
@@ -135,8 +137,34 @@ export async function bookAppointment(
   db: Db,
   actorId: string | null,
   input: AppointmentCreate,
-): Promise<Appointment> {
-  const appointment = await bookInTransaction(db, actorId, input);
+): Promise<BookedAppointment> {
+  let appointment: BookedAppointment;
+  if (!input.repeat) {
+    appointment = await bookInTransaction(db, actorId, input);
+  } else {
+    // Repetição estilo iPhone: um horário em cada data (pula dias com o studio fechado).
+    // O primeiro precisa caber; os outros que derem conflito são pulados e avisados.
+    const hours = await getHours(db);
+    const closed = (date: string) => !hours.studio.some((h) => h.weekday === weekdayOf(date));
+    const dates = recurrenceDates(input.date, input.repeat, closed);
+    if (!dates.length) throw new AppError(400, 'validation', 'Nenhuma data com o studio aberto nessa repetição.');
+    const seriesId = randomUUID();
+    const first = await bookInTransaction(db, actorId, { ...input, date: dates[0]! }, seriesId);
+    const rest = { ...input, clientId: first.client.id, newClient: undefined };
+    const skipped: { date: string; reason: string }[] = [];
+    let created = 1;
+    for (const date of dates.slice(1)) {
+      try {
+        await bookInTransaction(db, actorId, { ...rest, date }, seriesId, false);
+        created++;
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        skipped.push({ date, reason: err.message });
+      }
+    }
+    await writeAudit(db, { actorUserId: actorId, action: 'appointment.series_created', target: first.id, details: { seriesId, created, skipped: skipped.length } });
+    appointment = { ...first, series: { created, skipped } };
+  }
   emitEvent(db, 'horario_marcado', {
     id: appointment.id,
     date: appointment.date,
@@ -151,7 +179,13 @@ export async function bookAppointment(
   return appointment;
 }
 
-function bookInTransaction(db: Db, actorId: string | null, input: AppointmentCreate): Promise<Appointment> {
+function bookInTransaction(
+  db: Db,
+  actorId: string | null,
+  input: AppointmentCreate,
+  seriesId: string | null = null,
+  updateFunnel = true,
+): Promise<Appointment> {
   return guardRace(() =>
     db.transaction(async (tx) => {
       const clientId = input.clientId
@@ -171,12 +205,15 @@ function bookInTransaction(db: Db, actorId: string | null, input: AppointmentCre
         serviceId: input.serviceId,
         period,
         createdBy: actorId,
+        seriesId,
       });
       await writeAudit(tx, { actorUserId: actorId, action: 'appointment.created', target: id });
       const appointment = (await findAppointment(tx, id))!;
       // Funil: o cartão da cliente vai para "Agendada".
-      const client = await getClient(tx, clientId);
-      await onAppointmentBooked(tx, actorId, client.phone, client.name, input.serviceId);
+      if (updateFunnel) {
+        const client = await getClient(tx, clientId);
+        await onAppointmentBooked(tx, actorId, client.phone, client.name, input.serviceId);
+      }
       return appointment;
     }),
   );
@@ -253,11 +290,14 @@ export async function createBlock(db: Db, actorId: string, input: BlockInput): P
   const until = input.repeatUntil ?? input.date;
   if (addDays(input.date, 366) < until) throw new AppError(400, 'validation', 'Repita por no máximo um ano.');
   const hours = await getHours(db);
-  const repeating = Boolean(input.repeatUntil) || professionals.length > 1;
+  const closed = (date: string) => !hours.studio.some((h) => h.weekday === weekdayOf(date));
+  // Repetição estilo iPhone; o antigo "repetir até" vira "todos os dias até".
+  const rule = input.repeat ?? (input.repeatUntil ? { freq: 'diaria' as const, interval: 1, weekdays: [], end: { type: 'data' as const, until } } : null);
+  const dates = rule ? recurrenceDates(input.date, rule, closed) : [input.date];
+  const repeating = dates.length > 1 || Boolean(rule) || professionals.length > 1;
   const seriesId = repeating ? randomUUID() : null;
   const created: Block[] = [];
-  for (let date = input.date; date <= until; date = addDays(date, 1)) {
-    if (input.repeatUntil && !hours.studio.some((h) => h.weekday === weekdayOf(date))) continue;
+  for (const date of dates) {
     for (const professionalId of professionals) {
       created.push(
         await insertBlock(db, {
@@ -356,4 +396,18 @@ export async function freeSlots(
     }
   }
   return found;
+}
+
+/** Cancela este horário e os próximos da mesma série (só os ainda agendados ou confirmados). */
+export async function cancelSeries(db: Db, actorId: string, id: string): Promise<number> {
+  const { rows } = await db.query<{ series_id: string | null; starts_at: Date }>('SELECT series_id, starts_at FROM appointments WHERE id = $1', [id]);
+  if (!rows[0]) throw notFound('Agendamento');
+  if (!rows[0].series_id) throw new AppError(400, 'validation', 'Este horário não se repete.');
+  const { rows: done } = await db.query(
+    `UPDATE appointments SET status = 'cancelado'
+      WHERE series_id = $1 AND starts_at >= $2 AND status IN ('agendado', 'confirmado') RETURNING id`,
+    [rows[0].series_id, rows[0].starts_at],
+  );
+  await writeAudit(db, { actorUserId: actorId, action: 'appointment.series_cancelled', target: id, details: { count: done.length } });
+  return done.length;
 }

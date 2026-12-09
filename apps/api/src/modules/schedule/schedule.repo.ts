@@ -24,10 +24,11 @@ interface AppointmentRow {
   card_price_cents: number | null;
   discount_pct: number;
   paid_cents: number;
+  series_id: string | null;
 }
 
 const APPOINTMENT_SELECT = `
-  SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, a.discount_pct,
+  SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, a.discount_pct, a.series_id,
          c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
          p.id AS professional_id, p.name AS professional_name,
          s.id AS service_id, s.name AS service_name, s.price_cents, s.card_price_cents,
@@ -55,6 +56,7 @@ function toAppointment(r: AppointmentRow): Appointment {
     discountPct: r.discount_pct,
     cardPriceCents: r.card_price_cents,
     paidCents: r.paid_cents,
+    seriesId: r.series_id,
   };
 }
 
@@ -115,12 +117,12 @@ export async function findOverlappingBlock(
 
 export async function insertAppointment(
   db: Db,
-  data: { clientId: string; professionalId: string; serviceId: string; period: Period; createdBy: string | null },
+  data: { clientId: string; professionalId: string; serviceId: string; period: Period; createdBy: string | null; seriesId?: string | null },
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at, created_by)
-     VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6) RETURNING id`,
-    [data.clientId, data.professionalId, data.serviceId, data.period.from, data.period.to, data.createdBy],
+    `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at, created_by, series_id)
+     VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7) RETURNING id`,
+    [data.clientId, data.professionalId, data.serviceId, data.period.from, data.period.to, data.createdBy, data.seriesId ?? null],
   );
   return rows[0]!.id;
 }

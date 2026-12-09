@@ -1,9 +1,10 @@
-import { addDays, type Block } from '@browtique/shared';
+import type { Block, Recurrence } from '@browtique/shared';
 import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../../api';
 import type { Catalog } from '../../catalog';
 import { Modal, Select } from '../Modal';
 import { Alert, Button, Field } from '../ui';
+import { RepeatField } from './RepeatField';
 
 const ALL = '__todas__';
 
@@ -19,8 +20,8 @@ export function NewBlockDialog({
   onSaved: () => void;
 }) {
   const [form, setForm] = useState({ professionalId: '', date, start: '12:00', end: '13:00', reason: '' });
-  const [repeat, setRepeat] = useState(false);
-  const [until, setUntil] = useState(addDays(date, 90));
+  const [repeat, setRepeat] = useState<Recurrence | null>(null);
+  const [custom, setCustom] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
@@ -33,7 +34,7 @@ export function NewBlockDialog({
       const all = form.professionalId === ALL;
       await api('/blocks', {
         method: 'POST',
-        body: { ...form, professionalId: all ? null : form.professionalId, allProfessionals: all, repeatUntil: repeat ? until : null },
+        body: { ...form, professionalId: all ? null : form.professionalId, allProfessionals: all, repeat },
       });
       onSaved();
     } catch (err) {
@@ -64,11 +65,7 @@ export function NewBlockDialog({
           <Field label="Até" type="time" required value={form.end} onChange={(e) => set({ end: e.target.value })} />
         </div>
         <Field label="Motivo (opcional)" placeholder="Limpeza do Studio, almoço, folga, curso…" value={form.reason} onChange={(e) => set({ reason: e.target.value })} />
-        <label className="mb-3 flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} className="size-4 accent-bordo" />
-          Repetir todo dia em que o studio abre
-        </label>
-        {repeat && <Field label="Repetir até" type="date" required min={form.date} value={until} onChange={(e) => setUntil(e.target.value)} />}
+        <RepeatField value={repeat} onChange={setRepeat} date={form.date} custom={custom} onCustom={setCustom} />
         <Button type="submit" disabled={busy} className="w-full">
           Bloquear
         </Button>

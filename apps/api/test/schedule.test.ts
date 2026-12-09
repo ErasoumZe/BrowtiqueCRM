@@ -293,3 +293,36 @@ describe('bloqueio que se repete e observação', () => {
     expect((await call(app, 'PATCH', `/api/appointments/${appt.id}`, julya, { discountPct: 120 })).statusCode).toBe(400);
   });
 });
+
+describe('repetição estilo iPhone', () => {
+  it('horário toda semana: cria a série, pula o dia com conflito e cancela "este e os próximos"', async () => {
+    const ocupado = await book('14:00', { date: '2026-12-15' });
+    expect(ocupado.statusCode).toBe(201);
+    const res = await book('14:00', { repeat: { freq: 'semanal', end: { type: 'vezes', count: 3 } } });
+    expect(res.statusCode).toBe(201);
+    const first = res.json();
+    expect(first.date).toBe(TUESDAY);
+    expect(first.seriesId).toBeTruthy();
+    expect(first.series.created).toBe(2);
+    expect(first.series.skipped).toEqual([{ date: '2026-12-15', reason: expect.any(String) }]);
+    const lista = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=2026-12-31`, julya)).json();
+    expect(lista.filter((a: { seriesId: string | null }) => a.seriesId === first.seriesId).map((a: { date: string }) => a.date)).toEqual([TUESDAY, '2026-12-22']);
+    const cancel = await call(app, 'POST', `/api/appointments/${first.id}/cancel-series`, julya);
+    expect(cancel.json()).toEqual({ ok: true, cancelled: 2 });
+    expect((await call(app, 'POST', `/api/appointments/${ocupado.json().id}/cancel-series`, julya)).statusCode).toBe(400);
+  });
+
+  it('bloqueio "todos os dias" pula os dias em que o studio está fechado', async () => {
+    const res = await call(app, 'POST', '/api/blocks', julya, {
+      professionalId: yaraId,
+      date: TUESDAY,
+      start: '12:00',
+      end: '13:00',
+      repeat: { freq: 'diaria', end: { type: 'vezes', count: 2 } },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().count).toBe(2);
+    const blocos = (await call(app, 'GET', `/api/blocks?from=${TUESDAY}&to=2026-12-31`, julya)).json();
+    expect(blocos.map((b: { date: string }) => b.date)).toEqual([TUESDAY, '2026-12-15']);
+  });
+});

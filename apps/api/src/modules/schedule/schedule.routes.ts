@@ -7,6 +7,7 @@ import { getClient } from '../clients/clients.service';
 import { listAppointments, listBlocks, listClientAppointments } from './schedule.repo';
 import {
   bookAppointment,
+  cancelSeries,
   changeAppointment,
   createBlock,
   periodFromDates,
@@ -28,6 +29,11 @@ export function registerScheduleRoutes(app: FastifyInstance, { db }: Ctx): void 
     const user = requireScreen(req, 'agenda');
     const appointment = await bookAppointment(db, user.id, appointmentCreateSchema.parse(req.body));
     return reply.status(201).send(appointment);
+  });
+
+  app.post('/api/appointments/:id/cancel-series', async (req) => {
+    const user = requireScreen(req, 'agenda');
+    return { ok: true, cancelled: await cancelSeries(db, user.id, idParams.parse(req.params).id) };
   });
 
   app.patch('/api/appointments/:id', async (req) => {
