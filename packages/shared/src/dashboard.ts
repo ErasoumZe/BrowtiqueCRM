@@ -107,7 +107,7 @@ export interface DashboardData {
     next: { id: string; date: string; start: string; client: string; service: string; professional: string; status: string }[];
   };
   leads?: { total: number; items: { conversationId: string; name: string; waitingSince: string; preview: string }[] };
-  photos?: { id: string; url: string; clientId: string; clientName: string; kind: 'antes' | 'depois'; createdAt: string }[];
+  photos?: { id: string; url: string; clientId: string; clientName: string; kind: 'antes' | 'depois'; createdAt: string; /** A cliente autorizou o uso da imagem (só então dá para copiar). */ consent: boolean }[];
   funnel?: { name: string; stages: { name: string; color: string; count: number }[] };
   birthdays?: { id: string; name: string; date: string; age: number; inDays: number }[];
   lowStock?: { id: string; name: string; stock: number; minStock: number }[];

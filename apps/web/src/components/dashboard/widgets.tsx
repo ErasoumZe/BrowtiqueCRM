@@ -16,6 +16,7 @@ import {
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatShortDate } from '../../catalog';
+import { GallerySlideshow } from './GallerySlideshow';
 import { buildMenu } from '../../menu';
 import { MENU_ICONS } from '../Layout';
 import { STAGE_COLOR } from '../funnel/stageUi';
@@ -333,27 +334,17 @@ function Leads({ data, size }: WidgetProps) {
 }
 
 // ---------------------------------------------------------------- Galeria
-function Galeria({ data, size }: WidgetProps) {
+function Galeria({ data }: WidgetProps) {
   const photos = data.photos ?? [];
-  if (photos.length === 0) return <Shell kind="galeria"><Quiet>As fotos de antes e depois aparecem aqui</Quiet></Shell>;
-  const shown = photos.slice(0, size === 'g' ? 9 : 4);
+  if (photos.length === 0)
+    return (
+      <Shell kind="galeria">
+        <Quiet>Coloque fotos de antes e depois na ficha clínica da cliente e elas aparecem aqui</Quiet>
+      </Shell>
+    );
   return (
     <Shell kind="galeria">
-      <div className={`grid min-h-0 flex-1 gap-1.5 ${size === 'g' ? 'grid-cols-3 grid-rows-3' : 'grid-cols-4'}`}>
-        {shown.map((p) => (
-          <Link
-            key={p.id}
-            to={`/ficha-clinica/${p.clientId}`}
-            className="group relative min-h-0 overflow-hidden rounded-xl bg-offwhite"
-            title={`${p.clientName} · ${p.kind}`}
-          >
-            <img src={p.url} alt={`${p.clientName}, ${p.kind}`} loading="lazy" className="size-full object-cover transition duration-500 ease-apple group-hover:scale-105" />
-            <span className="absolute bottom-1 left-1 rounded-full bg-black/45 px-1.5 text-[9px] font-medium text-white backdrop-blur">
-              {p.kind}
-            </span>
-          </Link>
-        ))}
-      </div>
+      <GallerySlideshow photos={photos} />
     </Shell>
   );
 }

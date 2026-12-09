@@ -721,6 +721,13 @@ export function Composer({
               if (e.target.value.trim() && !e.target.value.startsWith('/')) notifyTyping();
             }}
             onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              // Colar uma imagem (ex.: copiada da Galeria do início) vira anexo, como no WhatsApp Web.
+              const img = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
+              if (!img) return;
+              e.preventDefault();
+              pickFile(img.name && img.name !== 'image.png' ? img : new File([img], `foto-${Date.now()}.png`, { type: img.type }));
+            }}
             maxLength={4000}
             placeholder={file ? 'Legenda (opcional)' : 'Mensagem'}
             title="Digite / para usar uma resposta rápida"

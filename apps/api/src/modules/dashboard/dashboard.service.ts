@@ -225,11 +225,11 @@ export async function dashboard(
 
   // ---------- Galeria ----------
   if (has(screens, 'ficha_clinica')) {
-    const photos = await db.query<{ id: string; client_id: string; name: string; kind: 'antes' | 'depois'; created_at: Date }>(
-      `SELECT p.id, p.client_id, c.name, p.kind, p.created_at FROM client_photos p JOIN clients c ON c.id = p.client_id
-        WHERE c.anonymized_at IS NULL ORDER BY p.created_at DESC LIMIT 12`,
+    const photos = await db.query<{ id: string; client_id: string; name: string; kind: 'antes' | 'depois'; created_at: Date; consent: boolean }>(
+      `SELECT p.id, p.client_id, c.name, p.kind, p.created_at, c.image_consent AS consent FROM client_photos p JOIN clients c ON c.id = p.client_id
+        WHERE c.anonymized_at IS NULL ORDER BY p.created_at DESC LIMIT 30`,
     );
-    data.photos = photos.rows.map((r) => ({ id: r.id, url: `/api/photos/${r.id}`, clientId: r.client_id, clientName: r.name, kind: r.kind, createdAt: iso(r.created_at) }));
+    data.photos = photos.rows.map((r) => ({ id: r.id, url: `/api/photos/${r.id}`, clientId: r.client_id, clientName: r.name, kind: r.kind, createdAt: iso(r.created_at), consent: r.consent }));
   }
 
   // ---------- Funil ----------
