@@ -29,12 +29,13 @@ const LETTERS: Letter[] = [
 
 const STAGGER = 0.11; // segundos entre uma letra e a próxima
 const LETTER_IN = 0.55;
-const WAVE_AT = LETTERS.length * STAGGER + LETTER_IN + 0.05;
+const LETTERS_DONE = LETTERS.length * STAGGER + LETTER_IN;
+// Ordem: as letras surgem → um reflexo de luz (champanhe) atravessa a palavra devagar → a perninha do Q balança.
+const SHINE_AT = LETTERS_DONE - 0.15;
+const SHINE_DUR = 3.4; // bem lento e suave: um reflexo de joia, não um flash
+const WAVE_AT = SHINE_AT + SHINE_DUR - 0.5; // a fita começa a balançar quando o reflexo está saindo
 const WAVE_DUR = 1.3;
-// Brilho: um reflexo de luz (champanhe) atravessa as letras em diagonal, logo depois que a palavra fica completa.
-const SHINE_AT = WAVE_AT + 0.1;
-const SHINE_DUR = 2.8; // lento e suave: um reflexo de joia, não um flash
-const TOTAL_MS = (Math.max(WAVE_AT + WAVE_DUR, SHINE_AT + SHINE_DUR) + 0.4) * 1000;
+const TOTAL_MS = (WAVE_AT + WAVE_DUR + 0.4) * 1000;
 // A própria logo serve de máscara: o brilho só aparece em cima das letras.
 const LOGO_MASK = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${LOGO.viewBox}'><path fill-rule='evenodd' d='${LOGO.d}'/></svg>`,
@@ -105,7 +106,7 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
         /* Glow: um halo rosado bem suave em volta da logo, que acende e apaga junto com o reflexo. */
         @keyframes intro-halo {
           0%, 100% { filter: drop-shadow(0 0 0 rgba(187, 101, 114, 0)); }
-          50% { filter: drop-shadow(0 0 22px rgba(187, 101, 114, 0.38)) drop-shadow(0 0 6px rgba(255, 236, 214, 0.5)); }
+          55% { filter: drop-shadow(0 0 18px rgba(187, 101, 114, 0.12)); }
         }
         .intro-halo { animation: intro-halo ${SHINE_DUR}s ease-in-out ${SHINE_AT}s both; }
         /* Fita ao vento: inclina e estica a perninha do Q a partir da linha onde ela se prende
@@ -135,9 +136,11 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
             105deg,
             transparent 0%,
             transparent 30%,
-            rgba(255, 236, 214, 0.18) 40%,
-            rgba(255, 246, 232, 0.85) 50%,
-            rgba(255, 236, 214, 0.18) 60%,
+            rgba(255, 238, 220, 0.08) 38%,
+            rgba(255, 244, 230, 0.32) 46%,
+            rgba(255, 248, 238, 0.5) 50%,
+            rgba(255, 244, 230, 0.32) 54%,
+            rgba(255, 238, 220, 0.08) 62%,
             transparent 70%,
             transparent 100%
           );
