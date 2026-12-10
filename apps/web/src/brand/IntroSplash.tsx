@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { LOGO } from './paths';
 
 /**
@@ -30,19 +30,26 @@ const LETTERS: Letter[] = [
 const STAGGER = 0.11; // segundos entre uma letra e a próxima
 const LETTER_IN = 0.55;
 const WAVE_AT = LETTERS.length * STAGGER + LETTER_IN + 0.05;
-const WAVE_DUR = 1.3;
+// Fita ao vento: a perninha vira tiras finas; cada tira ondula um pouco depois da anterior
+// (a onda corre da esquerda para a direita, como vento passando na fita). As pontas quase não mexem.
+const STRIPS = 30;
+const RIBBON_X0 = 1590;
+const RIBBON_X1 = 2110;
+const STRIP_LAG = 0.032; // atraso entre tiras (s)
+const FLUTTER = 1.5; // duração da ondulação de cada tira (s)
+const WAVE_DUR = STRIPS * STRIP_LAG + FLUTTER;
 const TOTAL_MS = (WAVE_AT + WAVE_DUR + 0.35) * 1000;
 const OUT_MS = 450;
 
 /** Uma letra em camada própria: o mesmo quadro da logo, recortado quando precisa (Q, U e a perninha). */
-function Layer({ d, clip, className, style }: { d: string; clip?: string; className: string; style: React.CSSProperties }) {
+function Layer({ d, clip, rect: custom, className, style }: { d: string; clip?: string; rect?: { x: number; y: number; width: number; height: number }; className: string; style: React.CSSProperties }) {
   const [, , w, h] = LOGO.viewBox.split(' ').map(Number) as [number, number, number, number];
   const rect =
     clip === 'intro-q' ? { x: 0, y: 0, width: QU_SPLIT_X, height: TAIL_Y }
     : clip === 'intro-u' ? { x: QU_SPLIT_X, y: 0, width: w, height: TAIL_Y }
     : clip === 'tail' ? { x: 0, y: TAIL_Y, width: w, height: h }
-    : null;
-  const id = `intro-clip-${clip}`;
+    : custom ?? null;
+  const id = `intro-clip-${useId().replace(/:/g, "")}`;
   return (
     <svg viewBox={LOGO.viewBox} className={`absolute inset-0 size-full overflow-visible ${className}`} style={style} aria-hidden fill="currentColor">
       {rect && (
@@ -75,7 +82,7 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
     return () => window.removeEventListener('keydown', skip);
   }, []);
 
-  const [, , w, h] = LOGO.viewBox.split(' ').map(Number);
+  const [, , w, h] = LOGO.viewBox.split(' ').map(Number) as [number, number, number, number];
   return (
     <div
       role="status"
@@ -95,23 +102,26 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
         }
         .intro-letter { opacity: 0; will-change: opacity, transform; animation: intro-letter ${LETTER_IN}s cubic-bezier(0.32, 0.72, 0, 1) forwards; }
         .intro-wrap { animation: intro-glow 1.2s cubic-bezier(0.32, 0.72, 0, 1) both; }
-        /* Fita ao vento: inclina e estica a perninha do Q a partir da linha onde ela se prende
-           (essa linha não se mexe, então a fita nunca se solta do Q nem do U); o balanço vai morrendo. */
-        @keyframes intro-ribbon {
+        /* Cada tira estica e encolhe a partir da linha onde a perninha se prende (essa linha fica parada,
+           então a fita nunca se solta); --a é a força da onda naquela tira, maior no meio da fita. */
+        @keyframes intro-flutter {
           0% { transform: none; }
-          16% { transform: skewX(-9deg) scaleY(1.1); }
-          36% { transform: skewX(6deg) scaleY(0.93); }
-          56% { transform: skewX(-3.5deg) scaleY(1.05); }
-          76% { transform: skewX(1.5deg) scaleY(0.98); }
+          11% { transform: scaleY(calc(1 + var(--a))); }
+          24% { transform: scaleY(calc(1 - var(--a) * 0.8)); }
+          37% { transform: scaleY(calc(1 + var(--a) * 0.6)); }
+          50% { transform: scaleY(calc(1 - var(--a) * 0.42)); }
+          63% { transform: scaleY(calc(1 + var(--a) * 0.27)); }
+          76% { transform: scaleY(calc(1 - var(--a) * 0.15)); }
+          88% { transform: scaleY(calc(1 + var(--a) * 0.06)); }
           100% { transform: none; }
         }
-        .intro-ribbon {
-          transform-origin: ${(1760 / 2418) * 100}% ${(TAIL_Y / 522) * 100}%;
+        .intro-strip {
+          transform-origin: 50% ${(TAIL_Y / 522) * 100}%;
           will-change: transform;
-          animation: intro-ribbon ${WAVE_DUR}s ease-in-out ${WAVE_AT}s both;
+          animation: intro-flutter ${FLUTTER}s ease-in-out both;
         }
         @media (prefers-reduced-motion: reduce) {
-          .intro-letter, .intro-wrap, .intro-ribbon { animation: none; opacity: 1; }
+          .intro-letter, .intro-wrap, .intro-strip { animation: none; opacity: 1; }
         }
       `}</style>
       <div className="intro-wrap relative w-[min(86vw,980px)] text-bordo" style={{ aspectRatio: `${w} / ${h}` }} role="img" aria-label="Browtique">
@@ -120,8 +130,25 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
           <Layer key={l.key} d={l.d} clip={l.clip} className="intro-letter" style={{ animationDelay: `${i * STAGGER}s` }} />
         ))}
         {/* A perninha do Q: surge junto com o Q e depois balança como fita ao vento. */}
-        <div className="intro-ribbon absolute inset-0">
-          <Layer d={QU} clip="tail" className="intro-letter" style={{ animationDelay: `${6 * STAGGER + 0.08}s` }} />
+        <div className="intro-letter absolute inset-0" style={{ animationDelay: `${6 * STAGGER + 0.08}s` }}>
+          {/* Fora da faixa da fita (pontinhas à esquerda/direita): parado. */}
+          <Layer d={QU} rect={{ x: 0, y: TAIL_Y, width: RIBBON_X0, height: h }} className="" style={{}} />
+          <Layer d={QU} rect={{ x: RIBBON_X1, y: TAIL_Y, width: w, height: h }} className="" style={{}} />
+          {Array.from({ length: STRIPS }, (_, i) => {
+            const width = (RIBBON_X1 - RIBBON_X0) / STRIPS;
+            const t = (i + 0.5) / STRIPS;
+            const env = Math.sin(Math.PI * t); // 0 nas pontas, 1 no meio
+            return (
+              <Layer
+                key={i}
+                d={QU}
+                // Sobra de 4 de cada lado: as tiras se cobrem e não aparece risco entre elas
+                rect={{ x: RIBBON_X0 + i * width - 4, y: TAIL_Y, width: width + 8, height: h }}
+                className="intro-strip"
+                style={{ animationDelay: `${WAVE_AT + i * STRIP_LAG}s`, ['--a' as string]: (0.22 * env).toFixed(3), ['--s' as string]: (7 * env).toFixed(2) }}
+              />
+            );
+          })}
         </div>
       </div>
     </div>
