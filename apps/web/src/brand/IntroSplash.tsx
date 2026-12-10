@@ -33,7 +33,7 @@ const WAVE_AT = LETTERS.length * STAGGER + LETTER_IN + 0.05;
 const WAVE_DUR = 1.3;
 // Brilho: um reflexo de luz (champanhe) atravessa as letras em diagonal, logo depois que a palavra fica completa.
 const SHINE_AT = WAVE_AT + 0.1;
-const SHINE_DUR = 1.25;
+const SHINE_DUR = 2.8; // lento e suave: um reflexo de joia, não um flash
 const TOTAL_MS = (Math.max(WAVE_AT + WAVE_DUR, SHINE_AT + SHINE_DUR) + 0.4) * 1000;
 // A própria logo serve de máscara: o brilho só aparece em cima das letras.
 const LOGO_MASK = `url("data:image/svg+xml,${encodeURIComponent(
@@ -102,6 +102,12 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
         }
         .intro-letter { opacity: 0; will-change: opacity, transform; animation: intro-letter ${LETTER_IN}s cubic-bezier(0.32, 0.72, 0, 1) forwards; }
         .intro-wrap { animation: intro-glow 1.2s cubic-bezier(0.32, 0.72, 0, 1) both; }
+        /* Glow: um halo rosado bem suave em volta da logo, que acende e apaga junto com o reflexo. */
+        @keyframes intro-halo {
+          0%, 100% { filter: drop-shadow(0 0 0 rgba(187, 101, 114, 0)); }
+          50% { filter: drop-shadow(0 0 22px rgba(187, 101, 114, 0.38)) drop-shadow(0 0 6px rgba(255, 236, 214, 0.5)); }
+        }
+        .intro-halo { animation: intro-halo ${SHINE_DUR}s ease-in-out ${SHINE_AT}s both; }
         /* Fita ao vento: inclina e estica a perninha do Q a partir da linha onde ela se prende
            (essa linha não se mexe, então a fita nunca se solta do Q nem do U); o balanço vai morrendo. */
         @keyframes intro-ribbon {
@@ -128,25 +134,27 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
           background-image: linear-gradient(
             105deg,
             transparent 0%,
-            transparent 38%,
-            rgba(255, 236, 214, 0.25) 44%,
-            rgba(255, 246, 232, 0.95) 50%,
-            rgba(255, 236, 214, 0.25) 56%,
-            transparent 62%,
+            transparent 30%,
+            rgba(255, 236, 214, 0.18) 40%,
+            rgba(255, 246, 232, 0.85) 50%,
+            rgba(255, 236, 214, 0.18) 60%,
+            transparent 70%,
             transparent 100%
           );
           background-size: 280% 100%;
           background-repeat: no-repeat;
           opacity: 0;
           will-change: background-position, opacity;
-          animation: intro-shine ${SHINE_DUR}s cubic-bezier(0.45, 0, 0.25, 1) ${SHINE_AT}s both;
+          animation: intro-shine ${SHINE_DUR}s cubic-bezier(0.37, 0, 0.63, 1) ${SHINE_AT}s both;
         }
         @media (prefers-reduced-motion: reduce) {
           .intro-shine { display: none; }
+          .intro-halo { animation: none; }
           .intro-letter, .intro-wrap, .intro-ribbon { animation: none; opacity: 1; }
         }
       `}</style>
       <div className="intro-wrap relative w-[min(86vw,980px)] text-bordo" style={{ aspectRatio: `${w} / ${h}` }} role="img" aria-label="Browtique">
+        <div className="intro-halo absolute inset-0">
         {/* Cada letra é uma camada própria (opacidade e movimento ficam com a placa de vídeo, sem engasgar). */}
         {LETTERS.map((l, i) => (
           <Layer key={l.key} d={l.d} clip={l.clip} className="intro-letter" style={{ animationDelay: `${i * STAGGER}s` }} />
@@ -157,6 +165,7 @@ export function IntroSplash({ onDone }: { onDone: () => void }) {
         </div>
         {/* Reflexo de luz por cima das letras. */}
         <div className="intro-shine pointer-events-none absolute inset-0" aria-hidden />
+        </div>
       </div>
     </div>
   );
