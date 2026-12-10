@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
+import { queueIntro } from '../brand/IntroSplash';
 import { Alert, AuthCard, Button, Field, PasswordField } from '../components/ui';
 
 export function LoginPage() {
@@ -21,7 +22,9 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      setMe(await api<Me>('/auth/login', { method: 'POST', body: { email, password } }));
+      const logged = await api<Me>('/auth/login', { method: 'POST', body: { email, password } });
+      queueIntro();
+      setMe(logged);
       navigate('/', { replace: true });
     } catch (err) {
       setError(errorMessage(err));

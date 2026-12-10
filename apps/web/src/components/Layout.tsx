@@ -25,13 +25,14 @@ import {
 } from 'lucide-react';
 import { useIncomingNotifications } from './whatsapp/notify';
 import { usePref } from '../prefs';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
 import { Logo, Monogram } from '../brand/Logo';
 import { buildMenu, groupMenu, type MenuItem } from '../menu';
 import { Modal } from './Modal';
 import { initialsOf } from './ui';
+import { clearIntro, hasIntro, IntroSplash } from '../brand/IntroSplash';
 
 export const MENU_ICONS: Record<string, LucideIcon> = {
   '/': House,
@@ -127,6 +128,12 @@ export function Layout() {
     localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0');
   };
   const wide = !collapsed;
+  // Abertura com a logo animada, logo depois do login.
+  const [intro, setIntro] = useState(hasIntro);
+  const endIntro = useCallback(() => {
+    clearIntro();
+    setIntro(false);
+  }, []);
 
   // Recarrega as permissões a cada troca de tela: o que a admin desligar some do menu.
   useEffect(() => {
@@ -149,6 +156,7 @@ export function Layout() {
 
   return (
     <div className="min-h-dvh md:flex">
+      {intro && <IntroSplash onDone={endIntro} />}
       {/* Computador: barra lateral translúcida */}
       <aside
         className={`glass sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col overflow-hidden border-r border-linha/80 transition-[width] duration-300 ease-apple md:flex ${
