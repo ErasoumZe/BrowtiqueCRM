@@ -110,7 +110,7 @@ export function ProductsPicker({ value, onChange }: { value: ProductLine[]; onCh
       .then((list) => setProducts(list.filter((p) => p.active)))
       .catch(() => setProducts([]));
   }, []);
-  if (products !== null && products.length === 0) return null;
+  const none = products !== null && products.length === 0;
   const set = (i: number, patch: Partial<ProductLine>) => onChange(value.map((v, k) => (k === i ? { ...v, ...patch } : v)));
   const total = value.reduce((sum, l) => sum + (products?.find((p) => p.id === l.productId)?.priceCents ?? 0) * l.quantity, 0);
   return (
@@ -146,12 +146,14 @@ export function ProductsPicker({ value, onChange }: { value: ProductLine[]; onCh
       <div className="flex items-center justify-between">
         <button
           type="button"
-          disabled={value.length >= 20}
+          disabled={value.length >= 20 || none}
+          title={none ? 'Cadastre os produtos na tela Estoque' : undefined}
           onClick={() => onChange([...value, { productId: '', quantity: 1 }])}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-bordo hover:text-bordo-escuro disabled:opacity-40"
         >
           <Plus className="size-4" /> <Package className="size-3.5" /> Adicionar produto
         </button>
+        {none && <span className="text-xs text-tinta/45">Nenhum produto cadastrado (tela Estoque).</span>}
         {total > 0 && <span className="text-sm text-tinta/60">Produtos: {formatCents(total)}</span>}
       </div>
     </div>
