@@ -63,6 +63,8 @@ export async function ingest(
 ): Promise<number> {
   const { db, events, storage } = ctx;
   let saved = 0;
+  // Conversas que receberam mensagens antigas (histórico): no fim, a última mensagem vira a prévia.
+  const historyTouched = new Set<string>();
   for (const e of inbound) {
     if (e.kind === 'status') {
       const conversationId = await advanceStatus(db, e.providerMessageId, e.status);
@@ -87,6 +89,28 @@ export async function ingest(
     if (e.kind === 'presence') {
       const conversationId = await findConversationIdByPhone(db, e.phone);
       if (conversationId) events.emit({ type: 'presence', conversationId, typing: e.typing });
+      continue;
+    }
+    if (e.history) {
+      // Histórico: só guarda (sem funil, sem aviso, sem robô, sem baixar arquivos antigos).
+      const conversationId = await upsertConversation(db, e.phone, e.fromMe ? null : e.contactName);
+      const id = await insertMessage(db, {
+        conversationId,
+        direction: e.fromMe ? 'out' : 'in',
+        type: e.type,
+        body: e.text,
+        status: 'lida',
+        providerMessageId: e.providerMessageId,
+        sentBy: null,
+        viaPhone: e.fromMe,
+        at: e.at,
+        replyToId: null,
+        chat: e.chat ?? null,
+      });
+      if (id) {
+        saved++;
+        historyTouched.add(conversationId);
+      }
       continue;
     }
     const isNew = !e.fromMe && !(await findConversationIdByPhone(db, e.phone));
@@ -128,6 +152,21 @@ export async function ingest(
     if (!e.fromMe) emitEvent(db, 'mensagem_recebida', { conversationId, phone: e.phone, name: e.contactName, type: e.type, text: e.text ?? '' });
     // Texto da cliente: automações podem reagir (ex.: "1" confirma o horário).
     if (!e.fromMe && e.type === 'texto' && e.text) await runInboundHooks(ctx, { conversationId, phone: e.phone, text: e.text });
+  }
+  if (historyTouched.size) {
+    // A conversa fica na posição da mensagem mais recente que ela tem (antiga ou nova).
+    await db.query(
+      `UPDATE conversations cv SET last_message_at = last.created_at, last_message_preview = left(last.preview, 140)
+         FROM (
+           SELECT DISTINCT ON (m.conversation_id) m.conversation_id, m.created_at,
+                  CASE WHEN m.body <> '' THEN m.body ELSE '[' || m.type || ']' END AS preview
+             FROM messages m WHERE m.conversation_id = ANY($1::uuid[])
+            ORDER BY m.conversation_id, m.created_at DESC
+         ) last
+        WHERE cv.id = last.conversation_id`,
+      [[...historyTouched]],
+    );
+    for (const conversationId of historyTouched) events.emit({ type: 'message', conversationId });
   }
   return saved;
 }
@@ -217,6 +256,21 @@ export async function sendMessage(
   return deliverOut(ctx, userId, conversation, { type: 'texto', body: text, replyTo }, (opts) =>
     ctx.whatsapp.sendText(conversation.phone, text, opts),
   );
+}
+
+/**
+ * Pergunta com opções para tocar (lembrete: "Sim, confirmo" / "Não, quero remarcar").
+ * Se a conexão não tiver esse recurso, vai como texto com as opções numeradas.
+ */
+export async function sendChoice(ctx: SendCtx, conversationId: string, question: string, options: string[]): Promise<ChatMessage> {
+  const conversation = await getConversation(ctx.db, conversationId);
+  const choose = ctx.whatsapp.sendChoice?.bind(ctx.whatsapp);
+  if (!choose) {
+    const text = `${question}\n${options.map((o, i) => `${i + 1} - ${o}`).join('\n')}`;
+    return sendMessage(ctx, null, conversationId, text);
+  }
+  const body = `📊 ${question}\n${options.map((o) => `○ ${o}`).join('\n')}`;
+  return deliverOut(ctx, null, conversation, { type: 'texto', body }, () => choose(conversation.phone, question, options));
 }
 
 /** Envia um arquivo já guardado no armazenamento. */

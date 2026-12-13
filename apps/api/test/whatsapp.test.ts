@@ -308,3 +308,30 @@ describe('notas do contato', () => {
     expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/notes`, julya)).json()).toEqual([]);
   });
 });
+
+describe('histórico ao conectar', () => {
+  it('conversas antigas entram sem aviso, sem "não lida", sem funil e na posição da data delas', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/whatsapp/webhook/segredo-de-teste',
+      payload: [
+        { kind: 'message', phone: '5532988880001', contactName: 'Bia', providerMessageId: 'H1', text: 'Oi, tem horário sábado?', at: '2026-11-20T13:00:00Z', history: true },
+        { kind: 'message', phone: '5532988880001', providerMessageId: 'H2', text: 'Tem sim!', fromMe: true, at: '2026-11-20T13:05:00Z', history: true },
+      ],
+    });
+    const [conv] = (await conversations()).json();
+    expect(conv).toMatchObject({ unreadCount: 0, lastMessagePreview: 'Tem sim!' });
+    expect(new Date(conv.lastMessageAt).toISOString()).toBe('2026-11-20T13:05:00.000Z');
+    const msgs = (await call(app, 'GET', `/api/whatsapp/conversations/${conv.id}/messages`, admin)).json();
+    expect(msgs.map((m: { body: string }) => m.body)).toEqual(['Oi, tem horário sábado?', 'Tem sim!']);
+    // Não vira cartão de "Novo contato" no funil.
+    expect((await db.query("SELECT count(*)::int AS n FROM deals")).rows[0]).toEqual({ n: 0 });
+    // Repetir o mesmo histórico não duplica.
+    await app.inject({
+      method: 'POST',
+      url: '/api/whatsapp/webhook/segredo-de-teste',
+      payload: [{ kind: 'message', phone: '5532988880001', providerMessageId: 'H1', text: 'Oi, tem horário sábado?', at: '2026-11-20T13:00:00Z', history: true }],
+    });
+    expect((await call(app, 'GET', `/api/whatsapp/conversations/${conv.id}/messages`, admin)).json()).toHaveLength(2);
+  });
+});

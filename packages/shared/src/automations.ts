@@ -52,6 +52,13 @@ Nosso endereço: Rua Halfeld 525 loja 116 - Galeria Comercial Solar (próximo a 
 
 - Browtique | Sobrancelhas & Estética`;
 
+/** Opções da pergunta do lembrete (até 20 letras cada: limite dos botões da Meta). */
+export const CONFIRM_OPTIONS = ['Sim, confirmo ✅', 'Não, quero remarcar'] as const;
+
+/** Resposta quando a cliente diz que não vem: a equipe assume para remarcar (o horário não muda). */
+export const RESCHEDULE_TEXT =
+  'Tudo bem, #primeiroNome! 💕 Vamos passar o seu atendimento para a nossa equipe e já já agendamos um novo horário para você.';
+
 /** Lembrete do próximo horário (cliente que já veio). Usado ao marcar o retorno e na véspera. */
 export const NEXT_APPOINTMENT_TEXT = `⏰ Próximo agendamento dia (#diaSemana) #dataExtenso às #hora com a profissional #profissional
 Serviço: #servico
@@ -118,12 +125,15 @@ export const automationSettingsSchema = z
         text: longText(NEXT_APPOINTMENT_TEXT),
         /** Cliente nova (primeiro atendimento). */
         firstVisitText: longText(FIRST_VISIT_REMINDER_TEXT),
+        /** Logo depois do lembrete, manda a pergunta com as opções para tocar (Sim / Não). */
+        buttons: z.boolean().default(true),
+        question: z.string().trim().min(3).max(200).default('Podemos confirmar o seu horário?'),
         thanksText: z.string().trim().max(500).default('Perfeito, #primeiroNome! Horário confirmado ✅ Até lá!'),
         rescheduleText: z
           .string()
           .trim()
           .max(500)
-          .default('Sem problemas, #primeiroNome! Já já uma das meninas te chama para remarcar 💕'),
+          .default(RESCHEDULE_TEXT),
       })
       .prefault({}),
 

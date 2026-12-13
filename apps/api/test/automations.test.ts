@@ -51,12 +51,15 @@ const book = async () =>
   (await call(app, 'POST', '/api/appointments', admin, { clientId: anaId, professionalId: yaraId, serviceId: designId, date: TUESDAY, time: '10:00' })).json()
     .id as string;
 const queue = async (status = 'pendente') => (await call(app, 'GET', `/api/automations/queue?status=${status}`, admin)).json() as QueuedMessage[];
-const clientSays = (text: string, id = `IN-${Math.random()}`) =>
-  app.inject({
+// A resposta chega logo depois do lembrete: o envio fica com a hora de agora (os testes usam datas fixas de dezembro).
+const clientSays = async (text: string, id = `IN-${Math.random()}`) => {
+  await db.query(`UPDATE automation_queue SET sent_at = now() WHERE status = 'enviada' AND kind = 'confirmacao'`);
+  return app.inject({
     method: 'POST',
     url: '/api/whatsapp/webhook/segredo-de-teste',
     payload: [{ kind: 'message', phone: '5532991181088', contactName: 'Ana', providerMessageId: id, text }],
   });
+};
 
 describe('configuração', () => {
   it('começa tudo desligado e só a admin mexe', async () => {
@@ -102,7 +105,7 @@ describe('mensagem ao agendar', () => {
     await plan(ctx, eve);
     expect((await queue()).some((q) => q.kind === 'confirmacao')).toBe(true);
     expect(await sendNext(ctx, eve)).toBe('enviada');
-    expect(sim.sent.at(-1)!.text).toContain('⏰ Próximo agendamento dia (Quarta) 9 de Dezembro às 14:00');
+    expect(sim.sent.at(-2)!.text).toContain('⏰ Próximo agendamento dia (Quarta) 9 de Dezembro às 14:00');
     expect(next).toBeTruthy();
   });
 
@@ -121,8 +124,10 @@ describe('confirmação de horário', () => {
     expect(await plan(ctx, now)).toBe(1);
     expect(await plan(ctx, now)).toBe(0); // não duplica
     expect(await sendNext(ctx, now)).toBe('enviada');
-    // Ana é cliente nova: recebe o texto de primeiro atendimento, com o valor.
-    const sent = sim.sent.at(-1)!.text!;
+    // Ana é cliente nova: recebe o texto de primeiro atendimento, com o valor…
+    const sent = sim.sent.at(-2)!.text!;
+    // …e logo depois a pergunta com as opções para tocar (enquete/botões).
+    expect(sim.sent.at(-1)!.text).toBe('[escolha] Podemos confirmar o seu horário? | Sim, confirmo ✅ / Não, quero remarcar');
     expect(sent).toContain('Olá Ana 💖 Passando pra te lembrar que dia (Amanhã) 8 de Dezembro às 10:00 vc tem um encontro marcado com a profissional Yara.');
     expect(sent).toContain('Serviço: Design\nValor: R$ 60,00');
     expect(sent).toContain('Podemos confirmar?');
@@ -143,10 +148,38 @@ describe('confirmação de horário', () => {
     await clientSays('Preciso remarcar');
     const [conv] = (await call(app, 'GET', '/api/whatsapp/conversations', julya)).json();
     expect(conv.attention.text).toBe('Pediu para remarcar o Design de 08/12 às 10:00.');
-    expect(sim.sent.at(-1)!.text).toContain('Sem problemas, Ana!');
+    expect(sim.sent.at(-1)!.text).toBe('Tudo bem, Ana! 💕 Vamos passar o seu atendimento para a nossa equipe e já já agendamos um novo horário para você.');
 
     await call(app, 'POST', `/api/whatsapp/conversations/${conv.id}/messages`, julya, { text: 'Oi Ana! Que dia fica bom?' });
     expect((await call(app, 'GET', `/api/whatsapp/conversations/${conv.id}`, julya)).json().attention).toBeNull();
+  });
+
+  it('tocar nas opções: "Sim, confirmo" confirma; "Não, quero remarcar" avisa a equipe e não muda o horário', async () => {
+    await settings({ confirmation: { enabled: true, sendAt: '10:00' } });
+    const apptId = await book();
+    const now = at('2026-12-07', '10:00');
+    await plan(ctx, now);
+    await sendNext(ctx, now);
+    await clientSays('Não, quero remarcar');
+    const status = async () =>
+      (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, admin)).json().find((a: { id: string }) => a.id === apptId).status;
+    expect(await status()).toBe('agendado');
+    const [conv] = (await call(app, 'GET', '/api/whatsapp/conversations', julya)).json();
+    expect(conv.attention.text).toContain('Pediu para remarcar');
+
+    // Num outro lembrete, tocar em "Sim, confirmo ✅" confirma.
+    await db.query(`UPDATE automation_queue SET awaiting_reply = true WHERE kind = 'confirmacao'`);
+    await clientSays('Sim, confirmo ✅');
+    expect(await status()).toBe('confirmado');
+  });
+
+  it('sem os botões, vai só o lembrete', async () => {
+    await settings({ confirmation: { enabled: true, sendAt: '10:00', buttons: false } });
+    await book();
+    const now = at('2026-12-07', '10:00');
+    await plan(ctx, now);
+    await sendNext(ctx, now);
+    expect(sim.sent.some((m) => m.text.startsWith('[escolha]'))).toBe(false);
   });
 
   it('horário cancelado antes do envio não recebe confirmação', async () => {

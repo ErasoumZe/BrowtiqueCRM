@@ -1,11 +1,12 @@
-import { existsSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { WhatsAppConnection } from '@browtique/shared';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
   downloadMediaMessage,
+  getAggregateVotesInPollMessage,
   useMultiFileAuthState,
   type AuthenticationState,
   type WAMessage,
@@ -32,7 +33,7 @@ export interface SocketLike {
     jid: string,
     content: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): Promise<{ key: { id?: string | null } } | undefined>;
+  ): Promise<{ key: { id?: string | null }; message?: unknown } | undefined>;
   sendPresenceUpdate?(type: 'composing' | 'recording' | 'paused', jid: string): Promise<void>;
   presenceSubscribe?(jid: string): Promise<void>;
   profilePictureUrl?(jid: string, type?: 'image' | 'preview'): Promise<string | undefined>;
@@ -43,7 +44,12 @@ export interface SocketLike {
   signalRepository?: { lidMapping?: { getPNForLID(lid: string): Promise<string | null> } };
 }
 
-export type MakeSocket = (auth: AuthenticationState, logger: ILogger) => SocketLike;
+/** Devolve uma mensagem que o studio mandou (o WhatsApp pede para abrir os votos das enquetes). */
+export type GetMessage = (key: { id?: string | null }) => Promise<unknown | undefined>;
+export type MakeSocket = (auth: AuthenticationState, logger: ILogger, getMessage?: GetMessage) => SocketLike;
+
+/** Conversas antigas que entram ao conectar: só as dos últimos dias. */
+export const HISTORY_DAYS = 90;
 
 export interface BaileysOptions {
   /** Pasta onde a sessão do celular fica salva (sobrevive a reinícios do servidor). */
@@ -51,6 +57,8 @@ export interface BaileysOptions {
   /** Trava para uma cópia do sistema por vez usar a sessão (produção). Sem ela, não trava (testes). */
   lockFile?: string;
   makeSocket?: MakeSocket;
+  /** Onde ficam guardadas as enquetes enviadas (para ler os votos). Padrão: ao lado da sessão. */
+  pollsFile?: string;
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
 
@@ -69,10 +77,12 @@ function quietLogger(log: NonNullable<BaileysOptions['log']>): ILogger {
   return logger;
 }
 
-const defaultMakeSocket: MakeSocket = (auth, logger) =>
+const defaultMakeSocket: MakeSocket = (auth, logger, getMessage) =>
   makeWASocket({
     auth,
     logger,
+    // Enquete do lembrete: o voto da cliente chega cifrado e só abre com a enquete original.
+    getMessage: async (key) => ((await getMessage?.(key)) as never) ?? undefined,
     browser: Browsers.macOS('Browtique CRM'),
     // Não aparecer "online" o tempo todo: o celular continua recebendo as notificações.
     markOnlineOnConnect: false,
@@ -127,6 +137,27 @@ export async function toInboundMessages(
   return out;
 }
 
+/**
+ * Histórico (conversas antigas que o celular manda ao conectar): só conversas com uma pessoa
+ * (sem grupos, status ou canais) e só dos últimos HISTORY_DAYS dias.
+ */
+export function historyMessages(messages: unknown[], now = Date.now()): unknown[] {
+  const since = now / 1000 - HISTORY_DAYS * 86400;
+  return messages.filter((raw) => {
+    const m = obj(raw);
+    const jid = String(obj(m.key).remoteJid ?? '');
+    if (!jid.endsWith('@s.whatsapp.net') && !jid.endsWith('@lid')) return false;
+    const ts = Number(m.messageTimestamp);
+    return Number.isFinite(ts) && ts >= since;
+  });
+}
+
+/** Voto numa enquete do studio → a opção escolhida (null se tirou o voto ou não deu para ler). */
+export function pollChoice(poll: unknown, pollUpdates: unknown[]): string | null {
+  const votes = getAggregateVotesInPollMessage({ message: poll as never, pollUpdates: pollUpdates as never });
+  return votes.find((v) => v.voters.length > 0 && v.name !== 'Unknown')?.name ?? null;
+}
+
 /** Converte "messages.update" (confirmações de entrega e leitura). */
 export function toStatusEvents(updates: unknown[]): InboundEvent[] {
   return updates.flatMap((raw): InboundEvent[] => {
@@ -159,6 +190,23 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
   let retries = 0;
   let retryTimer: NodeJS.Timeout | null = null;
   const jidCache = new Map<string, string>();
+
+  // Enquetes enviadas (guardadas em arquivo para os votos abrirem mesmo depois de reiniciar o servidor).
+  const pollsFile = o.pollsFile ?? path.join(path.dirname(o.authDir), 'whatsapp-polls.json');
+  const polls = new Map<string, { message: unknown; at: number }>();
+  try {
+    if (existsSync(pollsFile)) {
+      for (const [id, v] of Object.entries(JSON.parse(readFileSync(pollsFile, 'utf8')) as Record<string, { message: unknown; at: number }>)) polls.set(id, v);
+    }
+  } catch {
+    /* arquivo estragado: começa vazio */
+  }
+  const savePolls = async () => {
+    const weekAgo = Date.now() - 7 * 86400_000;
+    for (const [id, v] of polls) if (v.at < weekAgo) polls.delete(id);
+    await writeFile(pollsFile, JSON.stringify(Object.fromEntries(polls))).catch(() => {});
+  };
+  const getMessage: GetMessage = async (key) => (key.id ? polls.get(key.id)?.message : undefined);
   const lock = o.lockFile ? createInstanceLock(o.lockFile) : null;
 
   const set = (patch: Partial<WhatsAppConnection>) => {
@@ -183,7 +231,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
     await mkdir(o.authDir, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(o.authDir);
     set({ state: 'conectando', detail: 'Conectando ao WhatsApp…' });
-    const s = makeSocket(state, logger);
+    const s = makeSocket(state, logger, getMessage);
     sock = s;
     const on = <T>(event: string, handler: (data: T) => void | Promise<void>) =>
       s.ev.on(event, handler as (data: never) => void);
@@ -237,6 +285,52 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
 
     on<unknown[]>('messages.update', async (updates) => {
       await deliver(toStatusEvents(updates));
+      // Voto numa enquete do studio (ex.: lembrete "Sim, confirmo"): vira uma mensagem com a opção escolhida.
+      const votes: InboundEvent[] = [];
+      for (const raw of updates) {
+        const u = obj(raw);
+        const pollUpdates = obj(u.update).pollUpdates;
+        const pollId = obj(u.key).id;
+        if (!Array.isArray(pollUpdates) || typeof pollId !== 'string') continue;
+        const poll = polls.get(pollId);
+        if (!poll) continue;
+        const voteKey = obj(obj(pollUpdates[pollUpdates.length - 1]).pollUpdateMessageKey);
+        if (voteKey.fromMe === true) continue;
+        const choice = pollChoice(poll.message, pollUpdates);
+        if (!choice) continue;
+        let jid = String(voteKey.remoteJid ?? obj(u.key).remoteJid ?? '');
+        if (jid.endsWith('@lid')) jid = String(voteKey.remoteJidAlt ?? (await s.signalRepository?.lidMapping?.getPNForLID(jid)) ?? '');
+        const phone = phoneFromJid(jid);
+        if (!phone) continue;
+        votes.push({
+          kind: 'message',
+          phone,
+          contactName: null,
+          providerMessageId: String(voteKey.id ?? `voto-${pollId}-${Date.now()}`),
+          type: 'texto',
+          text: choice,
+          fromMe: false,
+          at: new Date(),
+          chat: String(voteKey.remoteJid ?? ''),
+        });
+      }
+      await deliver(votes);
+    });
+
+    // Conversas antigas que o celular manda logo depois de conectar (aos poucos, em partes).
+    on<{ messages: unknown[]; contacts?: { id: string; name?: string; notify?: string }[] }>('messaging-history.set', async ({ messages, contacts }) => {
+      const recent = historyMessages(messages ?? []);
+      if (recent.length === 0) return;
+      const names = new Map((contacts ?? []).map((c) => [c.id, c.name ?? c.notify ?? null]));
+      const lidToPn = async (lid: string) => (await s.signalRepository?.lidMapping?.getPNForLID(lid)) ?? null;
+      const events = await toInboundMessages(recent, lidToPn);
+      for (const e of events) {
+        if (e.kind !== 'message') continue;
+        e.history = true;
+        if (!e.contactName && e.chat) e.contactName = names.get(e.chat) ?? null;
+      }
+      log('info', `[whatsapp] histórico: ${events.length} mensagem(ns) antigas`);
+      await deliver(events);
     });
 
     // "digitando…" da cliente (só chega das conversas abertas na tela, ver watchPresence).
@@ -336,6 +430,16 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
               : { document: m.data, mimetype: m.mime, fileName: m.fileName, caption };
       const jid = await jidFor(s, phoneE164);
       return sent(jid, await s.sendMessage(jid, content, quotedOpt(jid, opts)));
+    },
+    async sendChoice(phoneE164, question, options) {
+      const s = connected();
+      const jid = await jidFor(s, phoneE164);
+      const msg = await s.sendMessage(jid, { poll: { name: question, values: options, selectableCount: 1 } });
+      if (msg?.key.id && msg.message) {
+        polls.set(msg.key.id, { message: msg.message, at: Date.now() });
+        await savePolls();
+      }
+      return sent(jid, msg);
     },
     async sendContact(phoneE164, contact, opts) {
       const s = connected();

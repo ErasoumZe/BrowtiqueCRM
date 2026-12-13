@@ -118,6 +118,21 @@ export function createMetaProvider(o: MetaOptions): WhatsAppProvider {
       return post({ to: phoneE164, type: 'text', text: { body: text, preview_url: false } }, phoneE164, opts);
     },
 
+    async sendChoice(phoneE164, question, options) {
+      // Botões de resposta: até 3, título com no máximo 20 letras.
+      return post(
+        {
+          type: 'interactive',
+          interactive: {
+            type: 'button',
+            body: { text: question },
+            action: { buttons: options.slice(0, 3).map((title, i) => ({ type: 'reply', reply: { id: `op${i + 1}`, title: title.slice(0, 20) } })) },
+          },
+        },
+        phoneE164,
+      );
+    },
+
     async sendContact(phoneE164, contact, opts) {
       const first = contact.name.split(' ')[0] ?? contact.name;
       return post(

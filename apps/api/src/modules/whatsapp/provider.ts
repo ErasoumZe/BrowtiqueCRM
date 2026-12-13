@@ -32,6 +32,8 @@ export type InboundEvent =
       quotedId?: string;
       /** Conversa no provedor (JID no Baileys), para citar/reagir/apagar depois. */
       chat?: string;
+      /** Veio do histórico (conversas antigas sincronizadas ao conectar): não dispara avisos nem automações. */
+      history?: boolean;
     }
   | { kind: 'status'; providerMessageId: string; status: MessageStatus }
   /** Reação a uma mensagem; emoji vazio = reação removida. */
@@ -91,6 +93,12 @@ export interface WhatsAppProvider {
   readonly name: WaProvider;
   sendText(phoneE164: string, text: string, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
   sendMedia(phoneE164: string, media: OutboundMedia, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
+  /**
+   * Pergunta com opções para a cliente tocar (ex.: "Sim, confirmo" / "Não, quero remarcar").
+   * Meta: botões de verdade. Conexão direta: enquete de uma escolha (os botões não aparecem mais por ela).
+   * A escolha volta como uma mensagem de texto com o nome da opção.
+   */
+  sendChoice?(phoneE164: string, question: string, options: string[]): Promise<{ providerMessageId: string; chat?: string }>;
   /** Envia um cartão de contato. */
   sendContact?(phoneE164: string, contact: { name: string; phone: string }, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
   /** Reage a uma mensagem (emoji vazio remove). */
@@ -156,6 +164,11 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     async setTyping(to: string, typing: boolean) {
       if (typing) provider.typing.push(to);
     },
+    async sendChoice(to: string, question: string, options: string[]) {
+      provider.check();
+      provider.sent.push({ to, text: `[escolha] ${question} | ${options.join(' / ')}` });
+      return { providerMessageId: `sim-${randomUUID()}` };
+    },
     async sendContact(to: string, contact: { name: string; phone: string }) {
       provider.check();
       provider.sent.push({ to, text: `[contato] ${contact.name} ${contact.phone}` });
@@ -195,7 +208,8 @@ export function createSimulatorProvider(): WhatsAppProvider & {
             type: m?.type ?? 'texto',
             text: String(ev.text ?? ''),
             fromMe: Boolean(ev.fromMe),
-            at: new Date(),
+            at: ev.at ? new Date(String(ev.at)) : new Date(),
+            ...(ev.history ? { history: true } : {}),
             ...(ev.quotedId ? { quotedId: String(ev.quotedId) } : {}),
             ...(m
               ? { media: { mime: m.mime, fileName: m.fileName ?? null, load: async () => Buffer.from(m.base64, 'base64') } }

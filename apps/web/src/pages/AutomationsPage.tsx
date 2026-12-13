@@ -1,6 +1,7 @@
 import {
   AUTOMATION_KIND_LABELS,
   AUTOMATION_VARIABLES,
+  CONFIRM_OPTIONS,
   formatPhone,
   type AftercareRule,
   type AutomationSettings,
@@ -461,7 +462,7 @@ export function AutomationsPage() {
       <Card
         icon={<CalendarCheck className="size-5" />}
         title="Lembrete da véspera"
-        subtitle="No dia anterior ao horário. Se a cliente responder 1, sim ou ok, o horário fica confirmado na agenda; 2 ou remarcar avisa a equipe."
+        subtitle="Todo dia, no horário escolhido, vai para quem tem horário no dia seguinte. Se ela tocar em Sim (ou responder sim/1), o horário fica confirmado na agenda; se tocar em Não, a equipe é avisada para remarcar e o horário não muda."
         action={
           <Switch
             checked={s.confirmation.enabled}
@@ -488,15 +489,37 @@ export function AutomationsPage() {
           onChange={(text) => set({ confirmation: { ...s.confirmation, text } })}
           rows={7}
         />
+        <div className="mb-4 flex items-center justify-between gap-4 rounded-2xl bg-tinta/[0.03] px-4 py-3 ring-1 ring-linha/70">
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">Botões Sim / Não na mensagem</span>
+            <span className="block text-xs text-tinta/55">
+              Logo depois do lembrete vai a pergunta com “{CONFIRM_OPTIONS[0]}” e “{CONFIRM_OPTIONS[1]}” para ela tocar. Na conexão por QR Code aparece
+              como enquete (os botões não aparecem por ela); com a API oficial da Meta, como botões.
+            </span>
+          </span>
+          <Switch
+            checked={s.confirmation.buttons}
+            label="Botões Sim/Não"
+            onChange={() => set({ confirmation: { ...s.confirmation, buttons: !s.confirmation.buttons } })}
+          />
+        </div>
+        {s.confirmation.buttons && (
+          <Field
+            label="Pergunta dos botões"
+            value={s.confirmation.question}
+            maxLength={200}
+            onChange={(e) => set({ confirmation: { ...s.confirmation, question: e.target.value } })}
+          />
+        )}
         <TemplateField
-          label='Resposta quando ela confirma ("1")'
+          label='Resposta quando ela confirma (Sim)'
           value={s.confirmation.thanksText}
           onChange={(thanksText) => set({ confirmation: { ...s.confirmation, thanksText } })}
           variables={['#primeiroNome']}
           rows={2}
         />
         <TemplateField
-          label='Resposta quando ela pede para remarcar ("2")'
+          label='Resposta quando ela diz que não vem (Não) — a equipe é avisada e o horário não muda'
           value={s.confirmation.rescheduleText}
           onChange={(rescheduleText) => set({ confirmation: { ...s.confirmation, rescheduleText } })}
           variables={['#primeiroNome']}

@@ -286,3 +286,30 @@ describe('formato das mensagens do Baileys', () => {
     ).toEqual([{ kind: 'status', providerMessageId: 'X', status: 'lida' }]);
   });
 });
+
+describe('histórico e enquete (conexão direta)', () => {
+  it('histórico: só conversas com uma pessoa e dos últimos 90 dias', async () => {
+    const { historyMessages } = await import('../src/modules/whatsapp/baileys');
+    const now = Date.parse('2026-12-13T12:00:00Z');
+    const ts = (iso: string) => Date.parse(iso) / 1000;
+    const msgs = [
+      { key: { remoteJid: '5532988880001@s.whatsapp.net', id: 'a' }, messageTimestamp: ts('2026-12-01T10:00:00Z') },
+      { key: { remoteJid: '123@g.us', id: 'grupo' }, messageTimestamp: ts('2026-12-01T10:00:00Z') },
+      { key: { remoteJid: 'status@broadcast', id: 'status' }, messageTimestamp: ts('2026-12-01T10:00:00Z') },
+      { key: { remoteJid: '5532988880001@s.whatsapp.net', id: 'velha' }, messageTimestamp: ts('2026-08-01T10:00:00Z') },
+      { key: { remoteJid: '999@lid', id: 'lid' }, messageTimestamp: ts('2026-12-10T10:00:00Z') },
+    ];
+    expect(historyMessages(msgs, now).map((m) => (m as { key: { id: string } }).key.id)).toEqual(['a', 'lid']);
+  });
+
+  it('voto na enquete do lembrete vira a opção escolhida', async () => {
+    const { createHash } = await import('node:crypto');
+    const { pollChoice } = await import('../src/modules/whatsapp/baileys');
+    const poll = { pollCreationMessage: { name: 'Podemos confirmar?', options: [{ optionName: 'Sim, confirmo ✅' }, { optionName: 'Não, quero remarcar' }] } };
+    const hash = (s: string) => createHash('sha256').update(Buffer.from(s)).digest();
+    const vote = (name: string | null) => [{ pollUpdateMessageKey: { id: 'v1', remoteJid: '5532988880001@s.whatsapp.net' }, vote: { selectedOptions: name ? [hash(name)] : [] } }];
+    expect(pollChoice(poll, vote('Sim, confirmo ✅'))).toBe('Sim, confirmo ✅');
+    expect(pollChoice(poll, vote('Não, quero remarcar'))).toBe('Não, quero remarcar');
+    expect(pollChoice(poll, vote(null))).toBeNull(); // tirou o voto
+  });
+});

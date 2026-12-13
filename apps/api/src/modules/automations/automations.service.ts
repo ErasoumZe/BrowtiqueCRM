@@ -4,6 +4,7 @@ import {
   appointmentVars,
   automationSettingsSchema,
   confirmationAnswer,
+  CONFIRM_OPTIONS,
   DEFAULT_AUTOMATION_SETTINGS,
   fillTemplate,
   spToUtc,
@@ -28,7 +29,7 @@ import { moveDeal } from '../funnel/funnel.service';
 import { sendQuickReply } from '../whatsapp/quick-replies';
 import type { InboundText } from '../whatsapp/hooks';
 import { setAttention, upsertConversation } from '../whatsapp/whatsapp.repo';
-import { sendMessage } from '../whatsapp/whatsapp.service';
+import { sendChoice, sendMessage } from '../whatsapp/whatsapp.service';
 
 const SETTINGS_KEY = 'automations';
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
@@ -576,6 +577,12 @@ export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 
     } else {
       const sent = await sendMessage(ctx, null, conversationId, text);
       ok = sent.status !== 'falhou';
+      // Lembrete da véspera: em seguida, a pergunta com "Sim, confirmo" / "Não, quero remarcar" para tocar.
+      if (ok && item.kind === 'confirmacao' && settings.confirmation.buttons) {
+        await sendChoice(ctx, conversationId, settings.confirmation.question, [...CONFIRM_OPTIONS]).catch((err) =>
+          console.warn(`[automacoes] pergunta do lembrete não foi: ${(err as Error).message}`),
+        );
+      }
     }
     if (!ok) return finish(db, item.id, 'falhou', 'O WhatsApp não aceitou a mensagem', conversationId, now).then(() => 'falhou');
     await finish(db, item.id, 'enviada', null, conversationId, now);
