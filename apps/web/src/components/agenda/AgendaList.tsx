@@ -52,6 +52,7 @@ export function AgendaList({
                         <span className="mt-1 block font-medium">{item.a.client.name}</span>
                         <span className="block text-sm opacity-80">
                           {item.a.service.name} · {item.a.professional.name}
+                          {item.a.notes && <span className="font-medium"> · 📝 {item.a.notes}</span>}
                         </span>
                       </button>
                     </li>

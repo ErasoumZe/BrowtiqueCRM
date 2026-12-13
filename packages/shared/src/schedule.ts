@@ -226,6 +226,8 @@ export type AppointmentCreate = z.infer<typeof appointmentCreateSchema>;
 
 export const appointmentPatchSchema = z
   .object({
+    /** Trocar a cliente do horário (marcou na cliente errada). */
+    clientId: z.uuid('Cliente inválida.').optional(),
     professionalId: z.uuid('Escolha a profissional.').optional(),
     serviceId: z.uuid('Escolha o serviço.').optional(),
     date: dateField.optional(),

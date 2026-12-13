@@ -137,7 +137,7 @@ export async function insertAppointment(
 export async function updateAppointment(
   db: Db,
   id: string,
-  data: { professionalId?: string; serviceId?: string; period?: Period; status?: AppointmentStatus; notes?: string; discountPct?: number },
+  data: { clientId?: string; professionalId?: string; serviceId?: string; period?: Period; status?: AppointmentStatus; notes?: string; discountPct?: number },
 ): Promise<void> {
   await db.query(
     `UPDATE appointments SET
@@ -148,6 +148,7 @@ export async function updateAppointment(
         status = COALESCE($6::text, status),
         notes = COALESCE($7::text, notes),
         discount_pct = COALESCE($8::int, discount_pct),
+        client_id = COALESCE($9::uuid, client_id),
         updated_at = now()
       WHERE id = $1`,
     [
@@ -159,6 +160,7 @@ export async function updateAppointment(
       data.status ?? null,
       data.notes ?? null,
       data.discountPct ?? null,
+      data.clientId ?? null,
     ],
   );
 }

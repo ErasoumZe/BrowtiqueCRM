@@ -8,6 +8,7 @@ import {
   toMinutes,
   weekdayOf,
   type Appointment,
+  type Client,
   type AppointmentMessages,
   type AppointmentStatus,
 } from '@browtique/shared';
@@ -27,7 +28,7 @@ import { ClientPicker, type ClientChoice } from './ClientPicker';
 import { RepeatField } from './RepeatField';
 import { ExtraServices, ProductsPicker, type ExtraService, type ProductLine } from './BookingExtras';
 import { describeRecurrence, type BookedAppointment, type Recurrence } from '@browtique/shared';
-import { Repeat } from 'lucide-react';
+import { Pencil, Repeat } from 'lucide-react';
 
 /** Pagamento do atendimento: quanto foi pago e registro do restante (só para quem tem o Caixa). */
 function PaymentSection({ appointment, onSaved }: { appointment: Appointment; onSaved: () => void }) {
@@ -415,6 +416,19 @@ export function EditAppointmentDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [, bump] = useState(0);
+  // "Editar atendimento": cliente, profissional, serviço, dia, horário e duração, tudo de uma vez.
+  const [editing, setEditing] = useState(false);
+  const [client, setClient] = useState<ClientChoice | null>(null);
+  async function startEditing() {
+    setError(null);
+    try {
+      const c = await api<Client>(`/clients/${appointment.client.id}`);
+      setClient({ kind: 'existing', client: c });
+    } catch {
+      setClient({ kind: 'existing', client: { ...appointment.client, color: null, leadSource: null } });
+    }
+    setEditing(true);
+  }
 
   async function send(body: Record<string, unknown>) {
     setBusy(true);
@@ -429,9 +443,24 @@ export function EditAppointmentDialog({
     }
   }
 
-  function reschedule(e: FormEvent) {
+  async function reschedule(e: FormEvent) {
     e.preventDefault();
+    if (!client) return setError('Escolha a cliente.');
     const changes: Record<string, string> = {};
+    // Cliente nova cadastrada na hora: cria o cadastro antes de trocar.
+    let clientId = client.kind === 'existing' ? client.client.id : null;
+    if (client.kind === 'new') {
+      try {
+        const created = await api<Client>('/clients', {
+          method: 'POST',
+          body: { name: client.name, phone: client.phone, birthDate: brDateToIso(client.birthDate), leadSource: client.leadSource || null, colorId: client.colorId },
+        });
+        clientId = created.id;
+      } catch (err) {
+        return setError(errorMessage(err));
+      }
+    }
+    if (clientId && clientId !== appointment.client.id) changes.clientId = clientId;
     if (slot.professionalId !== appointment.professional.id) changes.professionalId = slot.professionalId;
     if (slot.serviceId !== appointment.service.id) changes.serviceId = slot.serviceId;
     if (slot.date !== appointment.date) changes.date = slot.date;
@@ -474,6 +503,26 @@ export function EditAppointmentDialog({
         </span>
         <ChevronRight className="size-[18px] text-tinta/25 group-hover:text-bordo" />
       </Link>
+
+      {editing ? (
+        <form onSubmit={(e) => void reschedule(e)} className="mb-6 rounded-2xl p-4 ring-1 ring-linha">
+          <p className="mb-3 font-semibold">Editar atendimento</p>
+          <ClientPicker value={client} onChange={setClient} />
+          <SlotFields catalog={catalog} {...slot} set={(p) => setSlot({ ...slot, ...p })} />
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy} className="flex-1">
+              {busy ? 'Salvando…' : 'Salvar alterações'}
+            </Button>
+            <Button type="button" variant="quiet" onClick={() => setEditing(false)}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Button variant="ghost" className="mb-6 w-full" onClick={() => void startEditing()}>
+          <Pencil className="size-4" /> Editar atendimento
+        </Button>
+      )}
 
       <p className="mb-2 text-sm font-medium text-tinta/80">Situação</p>
       <div className="mb-6 flex flex-wrap gap-2">
@@ -529,13 +578,6 @@ export function EditAppointmentDialog({
         <PaymentSection key={appointment.priceCents} appointment={appointment} onSaved={onSaved} />
       )}
 
-      <form onSubmit={reschedule}>
-        <p className="mb-2 text-sm font-medium text-tinta/80">Remarcar</p>
-        <SlotFields catalog={catalog} {...slot} set={(p) => setSlot({ ...slot, ...p })} />
-        <Button type="submit" disabled={busy} variant="ghost" className="w-full">
-          Salvar remarcação
-        </Button>
-      </form>
     </Modal>
   );
 }

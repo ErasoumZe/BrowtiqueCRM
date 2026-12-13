@@ -419,3 +419,15 @@ describe('nova tela de agendamento', () => {
     expect((await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json()).toEqual([]);
   });
 });
+
+describe('editar atendimento', () => {
+  it('troca dia, horário e a cliente de uma vez', async () => {
+    const admin = await loginAs(app, 'loren@browtique.test');
+    const bia = (await call(app, 'POST', '/api/clients', admin, { name: 'Bia Souza', phone: '32988881111', birthDate: '1992-01-02' })).json();
+    const appt = (await book('10:00')).json();
+    const res = await patch(appt.id, { clientId: bia.id, time: '14:00', endTime: '14:40' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ start: '14:00', end: '14:40', client: { id: bia.id, name: 'Bia Souza' } });
+    expect((await patch(appt.id, { clientId: '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(404);
+  });
+});

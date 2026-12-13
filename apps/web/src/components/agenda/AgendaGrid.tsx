@@ -173,6 +173,7 @@ export function AgendaGrid({
                         {h > 30 && (
                           <span className="block truncate opacity-80">
                             {a.start}–{fromMinutes(endMin)} · {a.service.name}
+                            {a.notes && <span className="font-medium"> · 📝 {a.notes}</span>}
                           </span>
                         )}
                         {/* Como na agenda antiga: situação e valor no cartão. */}

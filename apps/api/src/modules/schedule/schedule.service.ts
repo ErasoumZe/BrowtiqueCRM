@@ -286,7 +286,9 @@ export async function changeAppointment(
         await assertFree(tx, current.professional.name, current.professional.id, own, id);
       }
 
+      if (patch.clientId && patch.clientId !== current.client.id) await getClient(tx, patch.clientId);
       await updateAppointment(tx, id, {
+        clientId: patch.clientId,
         professionalId: patch.professionalId,
         serviceId: patch.serviceId,
         period,
