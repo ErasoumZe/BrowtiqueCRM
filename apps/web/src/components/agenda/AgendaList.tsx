@@ -22,7 +22,8 @@ export function AgendaList({
     <div className="space-y-6">
       {dates.map((date) => {
         const items = [
-          ...appointments.filter((a) => a.date === date).map((a) => ({ kind: 'a' as const, start: a.start, a })),
+          // Cancelado sai da agenda (continua no histórico da cliente).
+          ...appointments.filter((a) => a.date === date && a.status !== 'cancelado').map((a) => ({ kind: 'a' as const, start: a.start, a })),
           ...blocks.filter((b) => b.date === date).map((b) => ({ kind: 'b' as const, start: b.start, b })),
         ].sort((x, y) => x.start.localeCompare(y.start));
         return (
@@ -53,6 +54,7 @@ export function AgendaList({
                         <span className="block text-sm opacity-80">
                           {item.a.service.name} · {item.a.professional.name}
                           {item.a.notes && <span className="font-medium"> · 📝 {item.a.notes}</span>}
+                          {item.a.client.leadSource && <span> · {item.a.client.leadSource}</span>}
                         </span>
                       </button>
                     </li>

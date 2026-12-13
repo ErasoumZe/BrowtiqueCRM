@@ -387,7 +387,7 @@ describe('nova tela de agendamento', () => {
     });
     expect(res.statusCode).toBe(201);
     const first = res.json();
-    expect(first).toMatchObject({ start: '10:00', end: '10:40', notes: 'Alergia a henna', client: { color: '#3b82f6' } });
+    expect(first).toMatchObject({ start: '10:00', end: '10:40', notes: 'Alergia a henna', client: { color: '#3b82f6', leadSource: 'Voucher de Natal' } });
     expect(first.products).toEqual([expect.objectContaining({ name: 'Sérum de sobrancelha', quantity: 2, priceCents: 8900, sold: false })]);
     const dia = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json();
     expect(dia.map((a: { start: string; end: string; service: { name: string } }) => `${a.start}-${a.end} ${a.service.name}`)).toEqual([
@@ -429,5 +429,15 @@ describe('editar atendimento', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ start: '14:00', end: '14:40', client: { id: bia.id, name: 'Bia Souza' } });
     expect((await patch(appt.id, { clientId: '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(404);
+  });
+});
+
+describe('editar horário confirmado', () => {
+  it('muda dia e horário e continua confirmado', async () => {
+    const appt = (await book('10:00')).json();
+    await patch(appt.id, { status: 'confirmado' });
+    const moved = await patch(appt.id, { time: '15:00', endTime: '15:40' });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json()).toMatchObject({ start: '15:00', status: 'confirmado' });
   });
 });

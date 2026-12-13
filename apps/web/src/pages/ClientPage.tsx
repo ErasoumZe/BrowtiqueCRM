@@ -55,7 +55,10 @@ function History({ clientId }: { clientId: string }) {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{a.service.name}</p>
-                <p className="truncate text-sm text-tinta/50">com {a.professional.name}</p>
+                <p className="truncate text-sm text-tinta/50">
+                  com {a.professional.name}
+                  {a.notes ? ` · 📝 ${a.notes}` : ''}
+                </p>
               </div>
               <span className="flex items-center gap-1.5 text-sm text-tinta/60">
                 <span className={`size-2 rounded-full ${STATUS_DOT[a.status]}`} aria-hidden />
@@ -161,7 +164,7 @@ export function ClientPage() {
           <InfoRow label="CPF">{formatCpf(client.cpf) || <span className="text-tinta/35">—</span>}</InfoRow>
           <InfoRow label="E-mail">{client.email || <span className="text-tinta/35">—</span>}</InfoRow>
           <InfoRow label="Cidade">{client.city || <span className="text-tinta/35">—</span>}</InfoRow>
-          <InfoRow label="Como conheceu">{client.leadSource || <span className="text-tinta/35">—</span>}</InfoRow>
+          <InfoRow label="Segmentação">{client.leadSource || <span className="text-tinta/35">—</span>}</InfoRow>
           <InfoRow label="Cor na agenda">
             {client.color ? (
               <span className="inline-flex items-center gap-1.5">

@@ -284,7 +284,7 @@ export interface Block {
 export interface Appointment {
   id: string;
   /** color = cor da cliente na agenda (null = sem cor escolhida). */
-  client: { id: string; name: string; phone: string; color: string | null };
+  client: { id: string; name: string; phone: string; color: string | null; leadSource: string | null };
   /** Produtos que ela vai levar; sold = a venda já foi registrada (saiu do estoque). */
   products: { id: string; productId: string; name: string; quantity: number; priceCents: number; sold: boolean }[];
   professional: { id: string; name: string };

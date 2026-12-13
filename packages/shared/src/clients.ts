@@ -177,7 +177,7 @@ export interface LeadSource {
   id: string;
   name: string;
 }
-export const leadSourceSchema = z.object({ name: z.string().trim().min(1, 'Escreva a origem.').max(40, 'Nome muito longo.') });
+export const leadSourceSchema = z.object({ name: z.string().trim().min(1, 'Escreva a segmentação.').max(40, 'Nome muito longo.') });
 
 export interface ClientList {
   items: Client[];

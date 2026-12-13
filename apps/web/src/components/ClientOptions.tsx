@@ -136,9 +136,9 @@ function ColorRow({ color, onSave, onDelete }: { color: ClientColor; onSave: (v:
 
 /**
  * Origem da cliente (de onde conheceu o studio), em botões como as cores:
- * toca para escolher (tocar de novo tira); "Editar origens" cria e tira opções.
+ * toca para escolher (tocar de novo tira); "Editar segmentações" cria e tira opções.
  */
-export function LeadSourceSelect({ value, onChange, label = 'Origem (de onde conheceu o studio)' }: { value: string; onChange: (v: string) => void; label?: string }) {
+export function LeadSourceSelect({ value, onChange, label = 'Segmentação (de onde conheceu o studio)' }: { value: string; onChange: (v: string) => void; label?: string }) {
   const { sources, reload } = useLeadSources();
   const [editing, setEditing] = useState(false);
   const names = sources.map((s) => s.name);
@@ -149,7 +149,7 @@ export function LeadSourceSelect({ value, onChange, label = 'Origem (de onde con
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-tinta/80">{label}</span>
         <button type="button" onClick={() => setEditing(true)} className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-bordo hover:text-bordo-escuro">
-          <Pencil className="size-3.5" /> Editar origens
+          <Pencil className="size-3.5" /> Editar segmentações
         </button>
       </div>
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
@@ -171,7 +171,7 @@ export function LeadSourceSelect({ value, onChange, label = 'Origem (de onde con
             </button>
           );
         })}
-        {options.length === 0 && <p className="text-sm text-tinta/50">Nenhuma origem criada. Clique em “Editar origens”.</p>}
+        {options.length === 0 && <p className="text-sm text-tinta/50">Nenhuma segmentação criada. Clique em “Editar segmentações”.</p>}
       </div>
       {editing && (
         <SourceEditor
@@ -210,8 +210,8 @@ function SourceEditor({
     }
   };
   return (
-    <Modal title="Origens das clientes" onClose={onClose}>
-      <p className="mb-4 text-sm text-tinta/60">De onde a cliente conheceu o studio. Tirar uma origem não muda o cadastro de quem já tem.</p>
+    <Modal title="Segmentações" onClose={onClose}>
+      <p className="mb-4 text-sm text-tinta/60">De onde a cliente conheceu o studio (Instagram, TikTok, conversa pessoal…). Tirar uma segmentação não muda o cadastro de quem já tem.</p>
       {error && <Alert>{error}</Alert>}
       <ul className="mb-5 list-card">
         {sources.map((s) => (
@@ -219,7 +219,7 @@ function SourceEditor({
             <span className="min-w-0 flex-1 truncate text-[15px]">{s.name}</span>
             <button
               type="button"
-              onClick={() => window.confirm(`Tirar a origem "${s.name}" da lista?`) && void run(() => api(`/lead-sources/${s.id}`, { method: 'DELETE' }))}
+              onClick={() => window.confirm(`Tirar a segmentação "${s.name}" da lista?`) && void run(() => api(`/lead-sources/${s.id}`, { method: 'DELETE' }))}
               aria-label={`Tirar ${s.name}`}
               className="rounded-full p-1.5 text-tinta/40 hover:bg-bordo/[0.06] hover:text-bordo"
             >
@@ -228,7 +228,7 @@ function SourceEditor({
           </li>
         ))}
       </ul>
-      <p className="mb-2 text-sm font-medium text-tinta/80">Nova origem</p>
+      <p className="mb-2 text-sm font-medium text-tinta/80">Nova segmentação</p>
       <div className="flex items-end gap-2 [&>div]:mb-0">
         <div className="flex-1">
           <Field label="Nome" placeholder="ex.: Voucher, post no Instagram, feira…" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />

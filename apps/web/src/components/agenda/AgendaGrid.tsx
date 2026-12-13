@@ -174,14 +174,13 @@ export function AgendaGrid({
                           <span className="block truncate opacity-80">
                             {a.start}–{fromMinutes(endMin)} · {a.service.name}
                             {a.notes && <span className="font-medium"> · 📝 {a.notes}</span>}
+                            <span className="font-semibold"> · {STATUS_LABELS[a.status]}</span>
+                            {a.client.leadSource && <span> · {a.client.leadSource}</span>}
                           </span>
                         )}
-                        {/* Como na agenda antiga: situação e valor no cartão. */}
-                        {h > 50 && (
-                          <span className="mt-auto block truncate text-[11px] font-medium opacity-75">
-                            {STATUS_LABELS[a.status]}
-                            {a.priceCents > 0 ? ` · ${formatCents(a.priceCents)}` : ''}
-                          </span>
+                        {/* Valor no cartão, quando cabe (como na agenda antiga). */}
+                        {h > 50 && a.priceCents > 0 && (
+                          <span className="mt-auto block truncate text-[11px] font-medium opacity-75">{formatCents(a.priceCents)}</span>
                         )}
                       </button>
                       {canResize && (

@@ -117,7 +117,7 @@ export function ClientForm({
         />
         <Field label="E-mail (opcional)" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
         <Field label="Cidade (opcional)" autoComplete="off" value={city} onChange={(e) => setCity(e.target.value)} />
-        <LeadSourceSelect label="Como conheceu o studio (opcional)" value={leadSource} onChange={setLeadSource} />
+        <LeadSourceSelect label="Segmentação (de onde conheceu o studio, opcional)" value={leadSource} onChange={setLeadSource} />
       </div>
       <ColorPicker value={colorId} onChange={setColorId} />
       {similar.length > 0 && (

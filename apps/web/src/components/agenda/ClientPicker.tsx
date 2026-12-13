@@ -45,7 +45,7 @@ export function ClientPicker({
             <p className="truncate font-medium">{value.client.name}</p>
             <p className="text-sm text-tinta/50">
               {formatPhone(value.client.phone)}
-              {value.client.leadSource ? ` · veio por ${value.client.leadSource}` : ''}
+              {value.client.leadSource ? ` · ${value.client.leadSource}` : ''}
             </p>
           </div>
           <button type="button" className={linkButton} onClick={() => onChange(null)}>

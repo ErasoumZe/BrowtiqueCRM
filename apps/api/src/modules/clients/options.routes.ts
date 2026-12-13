@@ -56,7 +56,7 @@ export function registerClientOptionRoutes(app: FastifyInstance, { db }: Ctx): v
     const user = canUse(req);
     const { name } = leadSourceSchema.parse(req.body);
     const exists = await db.query('SELECT 1 FROM lead_sources WHERE lower(name) = lower($1)', [name]);
-    if (exists.rows[0]) throw new AppError(409, 'conflict', 'Essa origem já existe.');
+    if (exists.rows[0]) throw new AppError(409, 'conflict', 'Essa segmentação já existe.');
     const { rows } = await db.query<LeadSource>(
       'INSERT INTO lead_sources (name, position) VALUES ($1, (SELECT coalesce(max(position), 0) + 1 FROM lead_sources)) RETURNING id, name',
       [name],
@@ -68,7 +68,7 @@ export function registerClientOptionRoutes(app: FastifyInstance, { db }: Ctx): v
     const user = canUse(req);
     const { id } = idParams.parse(req.params);
     const { rows } = await db.query('DELETE FROM lead_sources WHERE id = $1 RETURNING id', [id]);
-    if (!rows[0]) throw notFound('Origem');
+    if (!rows[0]) throw notFound('Segmentação');
     await writeAudit(db, { actorUserId: user.id, action: 'lead_source.deleted', target: id });
     return { ok: true };
   });

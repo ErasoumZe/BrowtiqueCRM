@@ -17,6 +17,7 @@ interface AppointmentRow {
   client_name: string;
   client_phone: string;
   client_color: string | null;
+  client_lead_source: string | null;
   products: { id: string; product_id: string; name: string; quantity: number; price_cents: number; sold: boolean }[] | null;
   professional_id: string;
   professional_name: string;
@@ -31,7 +32,7 @@ interface AppointmentRow {
 
 const APPOINTMENT_SELECT = `
   SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, a.discount_pct, a.series_id,
-         c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
+         c.id AS client_id, c.name AS client_name, c.phone AS client_phone, c.lead_source AS client_lead_source,
          (SELECT cc.color FROM client_colors cc WHERE cc.id = c.color_id) AS client_color,
          (SELECT json_agg(json_build_object('id', ap.id, 'product_id', ap.product_id, 'name', pr.name, 'quantity', ap.quantity,
                  'price_cents', ap.price_cents, 'sold', ap.payment_id IS NOT NULL) ORDER BY ap.created_at)
@@ -49,7 +50,7 @@ function toAppointment(r: AppointmentRow): Appointment {
   const start = utcToSp(r.starts_at);
   return {
     id: r.id,
-    client: { id: r.client_id, name: r.client_name, phone: r.client_phone, color: r.client_color },
+    client: { id: r.client_id, name: r.client_name, phone: r.client_phone, color: r.client_color, leadSource: r.client_lead_source },
     products: (r.products ?? []).map((p) => ({ id: p.id, productId: p.product_id, name: p.name, quantity: p.quantity, priceCents: p.price_cents, sold: p.sold })),
     professional: { id: r.professional_id, name: r.professional_name },
     service: { id: r.service_id, name: r.service_name },
