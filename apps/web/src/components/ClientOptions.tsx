@@ -2,7 +2,7 @@ import type { ClientColor, LeadSource } from '@browtique/shared';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '../api';
-import { Modal, Select } from './Modal';
+import { Modal } from './Modal';
 import { Alert, Button, Field } from './ui';
 
 /** Opções de cor da agenda (a equipe cria). */
@@ -134,60 +134,119 @@ function ColorRow({ color, onSave, onDelete }: { color: ClientColor; onSave: (v:
   );
 }
 
-const NEW = '__nova__';
-
-/** Origem da cliente: escolhe na lista ou cria uma nova na hora ("+ Nova origem…"). */
+/**
+ * Origem da cliente (de onde conheceu o studio), em botões como as cores:
+ * toca para escolher (tocar de novo tira); "Editar origens" cria e tira opções.
+ */
 export function LeadSourceSelect({ value, onChange, label = 'Origem (de onde conheceu o studio)' }: { value: string; onChange: (v: string) => void; label?: string }) {
   const { sources, reload } = useLeadSources();
-  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const names = sources.map((s) => s.name);
+  // Origem antiga que não está mais na lista continua aparecendo para quem já tem.
+  const options = [...names, ...(value && !names.includes(value) ? [value] : [])];
+  return (
+    <div className="mb-4">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="text-sm font-medium text-tinta/80">{label}</span>
+        <button type="button" onClick={() => setEditing(true)} className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-bordo hover:text-bordo-escuro">
+          <Pencil className="size-3.5" /> Editar origens
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
+        {options.map((name) => {
+          const on = value === name;
+          return (
+            <button
+              key={name}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(on ? '' : name)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-medium ring-1 transition ${
+                on ? 'bg-bordo text-white shadow-sm ring-bordo' : 'bg-white/70 text-tinta/80 ring-linha hover:ring-tinta/30'
+              }`}
+            >
+              {on && <Check className="size-3.5" strokeWidth={3} />}
+              {name}
+            </button>
+          );
+        })}
+        {options.length === 0 && <p className="text-sm text-tinta/50">Nenhuma origem criada. Clique em “Editar origens”.</p>}
+      </div>
+      {editing && (
+        <SourceEditor
+          sources={sources}
+          onClose={() => setEditing(false)}
+          onChanged={async () => {
+            await reload();
+          }}
+          onCreated={(name) => onChange(name)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SourceEditor({
+  sources,
+  onClose,
+  onChanged,
+  onCreated,
+}: {
+  sources: LeadSource[];
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+  onCreated: (name: string) => void;
+}) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const names = sources.map((s) => s.name);
-
-  async function create() {
+  const run = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
-      const created = await api<LeadSource>('/lead-sources', { method: 'POST', body: { name } });
-      await reload();
-      onChange(created.name);
-      setAdding(false);
-      setName('');
+      await fn();
+      await onChanged();
     } catch (err) {
       setError(errorMessage(err));
     }
-  }
-
-  if (adding) {
-    return (
-      <div className="mb-4">
-        <div className="flex items-end gap-2 [&>div]:mb-0">
-          <div className="flex-1">
-            <Field label="Nova origem" autoFocus placeholder="ex.: Voucher, post no Instagram…" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <Button variant="ghost" disabled={!name.trim()} onClick={() => void create()}>
-            Criar
-          </Button>
-          <Button variant="quiet" onClick={() => setAdding(false)}>
-            Cancelar
-          </Button>
-        </div>
-        {error && <p className="mt-1 text-sm text-bordo">{error}</p>}
-      </div>
-    );
-  }
+  };
   return (
-    <Select
-      label={label}
-      value={value}
-      onChange={(e) => (e.target.value === NEW ? setAdding(true) : onChange(e.target.value))}
-    >
-      <option value="">Escolha</option>
-      {[...names, ...(value && !names.includes(value) ? [value] : [])].map((s) => (
-        <option key={s} value={s}>
-          {s}
-        </option>
-      ))}
-      <option value={NEW}>+ Nova origem…</option>
-    </Select>
+    <Modal title="Origens das clientes" onClose={onClose}>
+      <p className="mb-4 text-sm text-tinta/60">De onde a cliente conheceu o studio. Tirar uma origem não muda o cadastro de quem já tem.</p>
+      {error && <Alert>{error}</Alert>}
+      <ul className="mb-5 list-card">
+        {sources.map((s) => (
+          <li key={s.id} className="flex items-center gap-2 px-4 py-2.5">
+            <span className="min-w-0 flex-1 truncate text-[15px]">{s.name}</span>
+            <button
+              type="button"
+              onClick={() => window.confirm(`Tirar a origem "${s.name}" da lista?`) && void run(() => api(`/lead-sources/${s.id}`, { method: 'DELETE' }))}
+              aria-label={`Tirar ${s.name}`}
+              className="rounded-full p-1.5 text-tinta/40 hover:bg-bordo/[0.06] hover:text-bordo"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="mb-2 text-sm font-medium text-tinta/80">Nova origem</p>
+      <div className="flex items-end gap-2 [&>div]:mb-0">
+        <div className="flex-1">
+          <Field label="Nome" placeholder="ex.: Voucher, post no Instagram, feira…" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <Button
+          variant="ghost"
+          disabled={!name.trim()}
+          onClick={() =>
+            void run(async () => {
+              const created = await api<LeadSource>('/lead-sources', { method: 'POST', body: { name } });
+              setName('');
+              onCreated(created.name);
+            })
+          }
+        >
+          <Plus className="size-4" /> Criar
+        </Button>
+      </div>
+    </Modal>
   );
 }
