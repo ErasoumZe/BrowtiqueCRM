@@ -54,8 +54,12 @@ describe('produtos', () => {
     expect(adj.json().stock).toBe(10);
   });
 
-  it('exige a tela Estoque', async () => {
-    expect((await call(app, 'GET', '/api/products', semEstoque)).statusCode).toBe(403);
+  it('quem só tem a Agenda vê a lista (para pôr produto no horário), mas mexer no estoque exige a tela Estoque', async () => {
+    expect((await call(app, 'GET', '/api/products', semEstoque)).statusCode).toBe(200);
+    expect((await call(app, 'POST', '/api/products', semEstoque, { name: 'Pinça', priceCents: 2500 })).statusCode).toBe(403);
+    const nada = await seedUser(db, { email: 'nada@browtique.test', screens: ['clientes'] });
+    expect(nada).toBeTruthy();
+    expect((await call(app, 'GET', '/api/products', await loginAs(app, 'nada@browtique.test'))).statusCode).toBe(403);
   });
 });
 

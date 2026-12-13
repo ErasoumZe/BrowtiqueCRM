@@ -1,7 +1,7 @@
 import { formatCents, fromMinutes, STATUS_LABELS, toMinutes, utcToSp, type Appointment, type Block } from '@browtique/shared';
 import { ProfessionalAvatar } from './ProfessionalPhoto';
 import { useEffect, useState } from 'react';
-import { PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
+import { clientCardStyle, PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
 
 const isPaid = (a: Appointment) => a.priceCents > 0 && a.paidCents >= a.priceCents;
 
@@ -167,6 +167,7 @@ export function AgendaGrid({
                         aria-label={`${a.start} às ${a.end}: ${a.client.name}, ${a.service.name}, ${STATUS_LABELS[a.status]}${isPaid(a) ? ', pago' : ''}`}
                         onClick={() => !resizing && onAppointment(a)}
                         className={`flex size-full flex-col items-start justify-start overflow-hidden rounded-lg px-2.5 py-1 text-left text-xs transition duration-200 ease-apple hover:brightness-[0.97] hover:shadow-card ${STATUS_STYLES[a.status]}`}
+                        style={clientCardStyle(a.status, a.client.color)}
                       >
                         <span className="block truncate font-medium">{isPaid(a) && <span aria-hidden>✓ </span>}{a.client.name}</span>
                         {h > 30 && (

@@ -1,5 +1,5 @@
 import { STATUS_LABELS, type Appointment, type Block } from '@browtique/shared';
-import { STATUS_STYLES } from '../../agenda';
+import { clientCardStyle, STATUS_STYLES } from '../../agenda';
 import { formatLongDate } from '../../catalog';
 
 /** Visão de celular: horários em lista, agrupados por dia. */
@@ -39,6 +39,7 @@ export function AgendaList({
                         type="button"
                         onClick={() => onAppointment(item.a)}
                         className={`w-full rounded-xl p-4 text-left shadow-sm ${STATUS_STYLES[item.a.status]}`}
+                        style={clientCardStyle(item.a.status, item.a.client.color)}
                       >
                         <span className="flex items-center justify-between gap-2 text-sm">
                           <span className="font-semibold">

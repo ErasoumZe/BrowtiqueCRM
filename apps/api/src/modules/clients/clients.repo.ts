@@ -10,12 +10,14 @@ interface ClientRow {
   email: string | null;
   city: string | null;
   lead_source: string | null;
+  color: { id: string; name: string; color: string } | null;
   anonymized_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const COLUMNS = `id, name, phone, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, cpf, email, city, lead_source,
+  (SELECT json_build_object('id', cc.id, 'name', cc.name, 'color', cc.color) FROM client_colors cc WHERE cc.id = clients.color_id) AS color,
   anonymized_at, created_at, updated_at`;
 export const PAGE_SIZE = 50;
 
@@ -28,6 +30,7 @@ const toClient = (r: ClientRow): Client => ({
   email: r.email,
   city: r.city,
   leadSource: r.lead_source,
+  color: r.color,
   anonymized: r.anonymized_at !== null,
   createdAt: new Date(r.created_at).toISOString(),
   updatedAt: new Date(r.updated_at).toISOString(),
@@ -89,10 +92,10 @@ export async function findConflict(
 
 export async function insertClient(db: Db, input: ClientInput): Promise<Client> {
   const { rows } = await db.query<ClientRow>(
-    `INSERT INTO clients (name, search_name, phone, birth_date, cpf, email, city, lead_source)
-     VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8)
+    `INSERT INTO clients (name, search_name, phone, birth_date, cpf, email, city, lead_source, color_id)
+     VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9)
      RETURNING ${COLUMNS}`,
-    [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf, input.email ?? null, input.city ?? null, input.leadSource ?? null],
+    [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf, input.email ?? null, input.city ?? null, input.leadSource ?? null, input.colorId ?? null],
   );
   return toClient(rows[0]!);
 }
@@ -112,6 +115,7 @@ export async function updateClient(
         email = CASE WHEN $8::boolean THEN $9::text ELSE email END,
         city = CASE WHEN $10::boolean THEN $11::text ELSE city END,
         lead_source = CASE WHEN $12::boolean THEN $13::text ELSE lead_source END,
+        color_id = CASE WHEN $14::boolean THEN $15::uuid ELSE color_id END,
         updated_at = now()
       WHERE id = $1 RETURNING ${COLUMNS}`,
     [
@@ -128,6 +132,8 @@ export async function updateClient(
       patch.city ?? null,
       patch.leadSource !== undefined,
       patch.leadSource ?? null,
+      patch.colorId !== undefined,
+      patch.colorId ?? null,
     ],
   );
   return toClient(rows[0]!);

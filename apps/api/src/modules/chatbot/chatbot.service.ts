@@ -311,7 +311,7 @@ async function book(
   const slot = data.slot!;
   try {
     const appt = await bookAppointment(db, null, {
-      ...(clientId ? { clientId } : { newClient: { name: name!, phone: message.phone, birthDate: birthDate! } }),
+      ...(clientId ? { clientId } : { newClient: { name: name!, phone: message.phone, birthDate: birthDate!, leadSource: 'WhatsApp', colorId: null } }),
       professionalId: slot.professionalId,
       serviceId: data.serviceId!,
       date: slot.date,

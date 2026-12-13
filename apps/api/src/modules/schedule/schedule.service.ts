@@ -150,7 +150,7 @@ export async function bookAppointment(
     if (!dates.length) throw new AppError(400, 'validation', 'Nenhuma data com o studio aberto nessa repetição.');
     const seriesId = randomUUID();
     const first = await bookInTransaction(db, actorId, { ...input, date: dates[0]! }, seriesId);
-    const rest = { ...input, clientId: first.client.id, newClient: undefined };
+    const rest = { ...input, clientId: first.client.id, newClient: undefined, products: undefined };
     const skipped: { date: string; reason: string }[] = [];
     let created = 1;
     for (const date of dates.slice(1)) {
@@ -190,7 +190,7 @@ function bookInTransaction(
     db.transaction(async (tx) => {
       const clientId = input.clientId
         ? (await getClient(tx, input.clientId)).id
-        : (await createClient(tx, actorId, { ...input.newClient!, cpf: null, email: null, city: null, leadSource: null })).id;
+        : (await createClient(tx, actorId, { cpf: null, email: null, city: null, ...input.newClient!, leadSource: input.newClient!.leadSource ?? null, colorId: input.newClient!.colorId ?? null })).id;
       const service = await findService(tx, input.serviceId);
       const start = toMinutes(input.time);
       const end = input.endTime ? toMinutes(input.endTime) : start + (service?.durationMin ?? 0);
@@ -208,6 +208,33 @@ function bookInTransaction(
         seriesId,
       });
       await writeAudit(tx, { actorUserId: actorId, action: 'appointment.created', target: id });
+      if (input.notes) await tx.query('UPDATE appointments SET notes = $2 WHERE id = $1', [id, input.notes]);
+      // Mais serviços na mesma visita: um depois do outro, com a mesma profissional.
+      let cursor = period.to;
+      for (const extra of input.extraServices ?? []) {
+        const s = await findService(tx, extra.serviceId);
+        const from = toMinutes(utcToSp(new Date(cursor)).time);
+        const extraPeriod = await validateSlot(
+          tx,
+          { professionalId: input.professionalId, serviceId: extra.serviceId, date: input.date, start: from, end: from + (extra.durationMin ?? s?.durationMin ?? 0) },
+          null,
+        );
+        const extraId = await insertAppointment(tx, { clientId, professionalId: input.professionalId, serviceId: extra.serviceId, period: extraPeriod, createdBy: actorId, seriesId });
+        await writeAudit(tx, { actorUserId: actorId, action: 'appointment.created', target: extraId });
+        cursor = extraPeriod.to;
+      }
+      // Produtos que ela vai levar: ficam no horário (preço de hoje); a venda é registrada depois.
+      for (const item of input.products ?? []) {
+        const { rows } = await tx.query<{ price_cents: number; active: boolean; name: string }>('SELECT price_cents, active, name FROM products WHERE id = $1', [item.productId]);
+        if (!rows[0]) throw new AppError(404, 'not_found', 'Produto não encontrado.');
+        if (!rows[0].active) throw new AppError(400, 'validation', `O produto ${rows[0].name} está desativado.`);
+        await tx.query('INSERT INTO appointment_products (appointment_id, product_id, quantity, price_cents) VALUES ($1, $2, $3, $4)', [
+          id,
+          item.productId,
+          item.quantity,
+          rows[0].price_cents,
+        ]);
+      }
       const appointment = (await findAppointment(tx, id))!;
       // Funil: o cartão da cliente vai para "Agendada".
       if (updateFunnel) {

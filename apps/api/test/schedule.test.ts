@@ -355,3 +355,67 @@ describe('agenda por profissional', () => {
     expect((await call(app, 'PUT', '/api/permissions/agenda-all', julya, { userId: julyaUser, enabled: true })).statusCode).toBe(403);
   });
 });
+
+describe('nova tela de agendamento', () => {
+  it('cliente nova com origem e cor; dois serviços seguidos; produto e observação; venda do produto', async () => {
+    const admin = await loginAs(app, 'loren@browtique.test');
+    // Yara faz os dois serviços.
+    await call(app, 'PATCH', `/api/professionals/${yaraId}`, admin, { serviceIds: [designId, microId] });
+    // (No banco de verdade as três já vêm prontas; aqui os testes começam com tudo vazio.)
+    for (const [name, color] of [['Cliente nova', '#3B82F6'], ['Aniversariante', '#eab308'], ['Cliente do studio', '#bb6572']]) {
+      expect((await call(app, 'POST', '/api/client-colors', julya, { name, color })).statusCode).toBe(201);
+    }
+    expect((await call(app, 'POST', '/api/client-colors', julya, { name: 'Sem cor', color: 'azul' })).statusCode).toBe(400);
+    const cores = (await call(app, 'GET', '/api/client-colors', julya)).json();
+    expect(cores.map((c: { name: string }) => c.name)).toEqual(['Cliente nova', 'Aniversariante', 'Cliente do studio']);
+    const azul = cores[0];
+    // Origem nova criada na hora.
+    const voucher = await call(app, 'POST', '/api/lead-sources', julya, { name: 'Voucher de Natal' });
+    expect(voucher.statusCode).toBe(201);
+    expect((await call(app, 'POST', '/api/lead-sources', julya, { name: 'voucher de natal' })).statusCode).toBe(409);
+    const produto = (await call(app, 'POST', '/api/products', admin, { name: 'Sérum de sobrancelha', priceCents: 8900, initialStock: 5 })).json();
+
+    const res = await call(app, 'POST', '/api/appointments', julya, {
+      newClient: { name: 'Bia Lima', phone: '32988887777', birthDate: '1995-03-10', leadSource: 'Voucher de Natal', colorId: azul.id },
+      professionalId: yaraId,
+      serviceId: designId,
+      date: TUESDAY,
+      time: '10:00',
+      extraServices: [{ serviceId: microId, durationMin: 90 }],
+      products: [{ productId: produto.id, quantity: 2 }],
+      notes: 'Alergia a henna',
+    });
+    expect(res.statusCode).toBe(201);
+    const first = res.json();
+    expect(first).toMatchObject({ start: '10:00', end: '10:40', notes: 'Alergia a henna', client: { color: '#3b82f6' } });
+    expect(first.products).toEqual([expect.objectContaining({ name: 'Sérum de sobrancelha', quantity: 2, priceCents: 8900, sold: false })]);
+    const dia = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json();
+    expect(dia.map((a: { start: string; end: string; service: { name: string } }) => `${a.start}-${a.end} ${a.service.name}`)).toEqual([
+      '10:00-10:40 Design',
+      '10:40-12:10 Micropigmentação',
+    ]);
+    const cliente = (await call(app, 'GET', `/api/clients/${first.client.id}`, admin)).json();
+    expect(cliente).toMatchObject({ leadSource: 'Voucher de Natal', color: { name: 'Cliente nova', color: '#3b82f6' } });
+
+    // Venda dos produtos do horário: entra no caixa e sai do estoque.
+    const vendido = (await call(app, 'POST', `/api/appointments/${first.id}/products/sell`, julya, { method: 'pix' })).json();
+    expect(vendido.products[0].sold).toBe(true);
+    const estoque = (await call(app, 'GET', '/api/products', admin)).json().find((p: { id: string }) => p.id === produto.id);
+    expect(estoque.stock).toBe(3);
+    expect((await call(app, 'POST', `/api/appointments/${first.id}/products/sell`, julya, { method: 'pix' })).statusCode).toBe(400);
+
+    // Trocar a cor da cliente muda a cor no horário.
+    const studio = cores[2];
+    await call(app, 'PATCH', `/api/clients/${first.client.id}`, admin, { colorId: studio.id });
+    expect((await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json()[0].client.color).toBe('#bb6572');
+  });
+
+  it('segundo serviço que não cabe desfaz tudo', async () => {
+    const admin = await loginAs(app, 'loren@browtique.test');
+    await call(app, 'PATCH', `/api/professionals/${yaraId}`, admin, { serviceIds: [designId, microId] });
+    // A agenda aceita até 20:00: Design 18:30-19:10 cabe, a Micro de 120 min (até 21:10) não.
+    const res = await book('18:30', { extraServices: [{ serviceId: microId }] });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json()).toEqual([]);
+  });
+});

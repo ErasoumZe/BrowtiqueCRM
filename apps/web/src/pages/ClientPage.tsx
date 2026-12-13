@@ -162,6 +162,16 @@ export function ClientPage() {
           <InfoRow label="E-mail">{client.email || <span className="text-tinta/35">—</span>}</InfoRow>
           <InfoRow label="Cidade">{client.city || <span className="text-tinta/35">—</span>}</InfoRow>
           <InfoRow label="Como conheceu">{client.leadSource || <span className="text-tinta/35">—</span>}</InfoRow>
+          <InfoRow label="Cor na agenda">
+            {client.color ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-3.5 rounded-full" style={{ background: client.color.color }} aria-hidden />
+                {client.color.name}
+              </span>
+            ) : (
+              <span className="text-tinta/35">—</span>
+            )}
+          </InfoRow>
         </div>
       )}
 

@@ -25,6 +25,7 @@ import { MethodPicker, MoneyField } from '../finance/EntryDialogs';
 import { CardFields, cardBody, NO_CARD, useMachines, type CardChoice } from '../payments/CardFields';
 import { ClientPicker, type ClientChoice } from './ClientPicker';
 import { RepeatField } from './RepeatField';
+import { ExtraServices, ProductsPicker, type ExtraService, type ProductLine } from './BookingExtras';
 import { describeRecurrence, type BookedAppointment, type Recurrence } from '@browtique/shared';
 import { Repeat } from 'lucide-react';
 
@@ -285,6 +286,9 @@ export function NewAppointmentDialog({
   const [custom, setCustom] = useState(false);
   // Resumo da série depois de marcar, quando alguma data não coube.
   const [summary, setSummary] = useState<BookedAppointment['series'] | null>(null);
+  const [extras, setExtras] = useState<ExtraService[]>([]);
+  const [products, setProducts] = useState<ProductLine[]>([]);
+  const [notes, setNotes] = useState('');
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -292,6 +296,8 @@ export function NewAppointmentDialog({
       setError('Escolha a cliente.');
       return;
     }
+    if (extras.some((x) => !x.serviceId)) return setError('Escolha o serviço de cada linha (ou tire a linha vazia).');
+    if (products.some((x) => !x.productId)) return setError('Escolha o produto de cada linha (ou tire a linha vazia).');
     setBusy(true);
     setError(null);
     try {
@@ -304,6 +310,9 @@ export function NewAppointmentDialog({
           date: slot.date,
           time: slot.time,
           ...(slotEnd(slot, catalog) ? { endTime: slotEnd(slot, catalog) } : {}),
+          ...(extras.length ? { extraServices: extras.map((x) => ({ serviceId: x.serviceId, ...(x.durationMin ? { durationMin: x.durationMin } : {}) })) } : {}),
+          ...(products.length ? { products } : {}),
+          ...(notes.trim() ? { notes: notes.trim() } : {}),
           ...(client.kind === 'existing'
             ? { clientId: client.client.id }
             : {
@@ -311,6 +320,8 @@ export function NewAppointmentDialog({
                   name: client.name,
                   phone: client.phone,
                   birthDate: brDateToIso(client.birthDate),
+                  leadSource: client.leadSource || null,
+                  colorId: client.colorId,
                 },
               }),
         },
@@ -359,6 +370,19 @@ export function NewAppointmentDialog({
           }}
         />
         <SlotFields catalog={catalog} {...slot} set={(p) => setSlot({ ...slot, ...p })} />
+        <ExtraServices catalog={catalog} professionalId={slot.professionalId} startsAt={slotEnd(slot, catalog)} value={extras} onChange={setExtras} />
+        <ProductsPicker value={products} onChange={setProducts} />
+        <label className="mb-4 block">
+          <span className="mb-1.5 block text-sm font-medium text-tinta/80">Observação (opcional)</span>
+          <textarea
+            rows={2}
+            maxLength={1000}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Algo importante para quem vai atender: alergia, preferência, primeira vez…"
+            className="w-full resize-none rounded-xl border border-linha bg-white px-3 py-2 text-[15px] outline-none focus:border-rosa focus:ring-4 focus:ring-rosa/15"
+          />
+        </label>
         <RepeatField value={repeat} onChange={setRepeat} date={slot.date} custom={custom} onCustom={setCustom} />
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? 'Marcando…' : repeat ? 'Marcar horários' : 'Marcar horário'}
@@ -490,6 +514,14 @@ export function EditAppointmentDialog({
       />
 
       <NotesField appointment={appointment} />
+
+      <AppointmentProducts
+        appointment={appointment}
+        onChanged={(updated) => {
+          Object.assign(appointment, updated);
+          bump((n) => n + 1);
+        }}
+      />
 
       {me?.screens.includes('whatsapp') && <WhatsAppActions appointmentId={appointment.id} />}
 
@@ -663,6 +695,68 @@ function PriceField({ appointment, onChanged }: { appointment: Appointment; onCh
       >
         <FileText className="size-4" /> Gerar recibo
       </a>
+    </div>
+  );
+}
+
+/** Produtos que a cliente vai levar: tira o que desistiu e registra a venda (caixa + estoque) de uma vez. */
+function AppointmentProducts({ appointment, onChanged }: { appointment: Appointment; onChanged: (a: Appointment) => void }) {
+  const [method, setMethod] = useState<PaymentMethod>('pix');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!appointment.products.length) return null;
+  const pending = appointment.products.filter((p) => !p.sold);
+  const total = pending.reduce((sum, p) => sum + p.priceCents * p.quantity, 0);
+  const run = async (fn: () => Promise<Appointment>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      onChanged(await fn());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mb-6">
+      <p className="mb-2 text-sm font-medium text-tinta/80">Produtos</p>
+      {error && <Alert>{error}</Alert>}
+      <ul className="mb-3 list-card">
+        {appointment.products.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+            <span className="min-w-0 flex-1 truncate">
+              {p.name} <span className="text-tinta/50">×{p.quantity}</span>
+            </span>
+            <span className="tabular-nums text-tinta/70">{formatCents(p.priceCents * p.quantity)}</span>
+            {p.sold ? (
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">vendido</span>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(() => api<Appointment>(`/appointments/${appointment.id}/products/${p.id}`, { method: 'DELETE' }))}
+                className="text-xs font-medium text-tinta/45 hover:text-bordo"
+              >
+                Tirar
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {pending.length > 0 && (
+        <div className="rounded-2xl bg-fundo p-3">
+          <MethodPicker value={method} onChange={setMethod} />
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void run(() => api<Appointment>(`/appointments/${appointment.id}/products/sell`, { method: 'POST', body: { method } }))}
+          >
+            Registrar venda dos produtos · {formatCents(total)}
+          </Button>
+          <p className="mt-2 text-xs text-tinta/50">Entra no caixa e sai do estoque.</p>
+        </div>
+      )}
     </div>
   );
 }

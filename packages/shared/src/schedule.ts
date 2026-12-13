@@ -200,7 +200,7 @@ export const STATUS_LABELS: Record<AppointmentStatus, string> = {
 export const appointmentCreateSchema = z
   .object({
     clientId: z.uuid('Cliente inválida.').optional(),
-    newClient: clientInputSchema.pick({ name: true, phone: true, birthDate: true }).optional(),
+    newClient: clientInputSchema.pick({ name: true, phone: true, birthDate: true, leadSource: true, colorId: true }).optional(),
     professionalId: z.uuid('Escolha a profissional.'),
     serviceId: z.uuid('Escolha o serviço.'),
     date: dateField,
@@ -208,6 +208,18 @@ export const appointmentCreateSchema = z
     endTime: timeField.optional(),
     /** Repetir o horário (ex.: design toda 3ª semana): cria um horário em cada data. */
     repeat: recurrenceSchema.nullable().optional(),
+    /** Mais serviços na mesma visita: cada um entra logo depois do anterior, com a mesma profissional. */
+    extraServices: z
+      .array(z.object({ serviceId: z.uuid('Escolha o serviço.'), durationMin: z.number().int().min(5).max(600).optional() }))
+      .max(5, 'No máximo 6 serviços por visita.')
+      .optional(),
+    /** Produtos que ela vai levar (a venda e a baixa no estoque saem ao registrar a venda no horário). */
+    products: z
+      .array(z.object({ productId: z.uuid('Produto inválido.'), quantity: z.number().int().min(1).max(99) }))
+      .max(20)
+      .optional(),
+    /** Observação para quem vai atender (alergia, preferência…). */
+    notes: z.string().trim().max(1000).optional(),
   })
   .refine((v) => Boolean(v.clientId || v.newClient), 'Escolha a cliente.');
 export type AppointmentCreate = z.infer<typeof appointmentCreateSchema>;
@@ -269,7 +281,10 @@ export interface Block {
 
 export interface Appointment {
   id: string;
-  client: { id: string; name: string; phone: string };
+  /** color = cor da cliente na agenda (null = sem cor escolhida). */
+  client: { id: string; name: string; phone: string; color: string | null };
+  /** Produtos que ela vai levar; sold = a venda já foi registrada (saiu do estoque). */
+  products: { id: string; productId: string; name: string; quantity: number; priceCents: number; sold: boolean }[];
   professional: { id: string; name: string };
   service: { id: string; name: string };
   date: string;

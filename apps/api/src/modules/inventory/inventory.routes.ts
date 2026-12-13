@@ -2,7 +2,7 @@ import { productInputSchema, productPatchSchema, saleInputSchema, stockMoveSchem
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
-import { requireScreen } from '../auth/guards';
+import { requireAnyScreen, requireScreen } from '../auth/guards';
 import { listProducts } from './inventory.repo';
 import { createProduct, editProduct, moveStock, sellProducts } from './inventory.service';
 
@@ -10,7 +10,8 @@ const idParams = z.object({ id: z.uuid('Produto inválido.') });
 
 export function registerInventoryRoutes(app: FastifyInstance, { db }: Ctx): void {
   app.get('/api/products', async (req) => {
-    requireScreen(req, 'estoque');
+    // Quem marca horário vê a lista para pôr produtos no atendimento (mexer no estoque continua só no Estoque).
+    requireAnyScreen(req, ['estoque', 'agenda']);
     return listProducts(db);
   });
 

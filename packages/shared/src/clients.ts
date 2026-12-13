@@ -116,6 +116,8 @@ export const clientInputSchema = z.object({
     .refine((v) => v === null || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'E-mail inválido.'),
   city: optionalText(80),
   leadSource: optionalText(40),
+  /** Cor da cliente na agenda (uma das opções criadas pela equipe); null = sem cor. */
+  colorId: z.uuid('Cor inválida.').nullish().transform((v) => v ?? null),
 });
 export type ClientInput = z.output<typeof clientInputSchema>;
 
@@ -152,10 +154,30 @@ export interface Client {
   city: string | null;
   /** De onde conheceu o studio (Instagram, indicação…). */
   leadSource: string | null;
+  /** Cor na agenda (ex.: azul "Cliente nova"). */
+  color: ClientColor | null;
   anonymized: boolean;
   createdAt: string;
   updatedAt: string;
 }
+
+/** Opção de cor que a equipe cria (nome + cor) e escolhe para cada cliente. */
+export interface ClientColor {
+  id: string;
+  name: string;
+  color: string;
+}
+export const clientColorSchema = z.object({
+  name: z.string().trim().min(1, 'Dê um nome para a cor.').max(40, 'Nome muito longo.'),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Escolha uma cor.'),
+});
+
+/** Opção de origem (de onde conheceu o studio). */
+export interface LeadSource {
+  id: string;
+  name: string;
+}
+export const leadSourceSchema = z.object({ name: z.string().trim().min(1, 'Escreva a origem.').max(40, 'Nome muito longo.') });
 
 export interface ClientList {
   items: Client[];

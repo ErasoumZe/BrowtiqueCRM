@@ -1,14 +1,15 @@
 import { formatPhone, type Client, type ClientList } from '@browtique/shared';
 import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api } from '../../api';
+import { api, errorMessage } from '../../api';
 import { maskBrDate, maskPhone } from '../../masks';
 import { Field, Initials } from '../ui';
+import { ColorPicker, LeadSourceSelect } from '../ClientOptions';
 
 export type ClientChoice =
-  | { kind: 'existing'; client: Pick<Client, 'id' | 'name' | 'phone'> }
+  | { kind: 'existing'; client: Pick<Client, 'id' | 'name' | 'phone' | 'color' | 'leadSource'> }
   /** birthDate fica como digitado (dd/mm/aaaa); quem envia converte. */
-  | { kind: 'new'; name: string; phone: string; birthDate: string };
+  | { kind: 'new'; name: string; phone: string; birthDate: string; leadSource: string; colorId: string | null };
 
 const linkButton = 'text-sm font-medium text-bordo transition hover:text-bordo-escuro';
 
@@ -37,15 +38,22 @@ export function ClientPicker({
 
   if (value?.kind === 'existing') {
     return (
-      <div className="mb-5 flex items-center gap-3 rounded-2xl bg-fundo p-3">
-        <Initials name={value.client.name} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{value.client.name}</p>
-          <p className="text-sm text-tinta/50">{formatPhone(value.client.phone)}</p>
+      <div className="mb-5 rounded-2xl bg-fundo p-3">
+        <div className="mb-3 flex items-center gap-3">
+          <Initials name={value.client.name} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-medium">{value.client.name}</p>
+            <p className="text-sm text-tinta/50">
+              {formatPhone(value.client.phone)}
+              {value.client.leadSource ? ` · veio por ${value.client.leadSource}` : ''}
+            </p>
+          </div>
+          <button type="button" className={linkButton} onClick={() => onChange(null)}>
+            Trocar
+          </button>
         </div>
-        <button type="button" className={linkButton} onClick={() => onChange(null)}>
-          Trocar
-        </button>
+        {/* A cor fica no cadastro da cliente: trocar aqui já salva. */}
+        <ExistingColor client={value.client} onSaved={(client) => onChange({ kind: 'existing', client })} />
       </div>
     );
   }
@@ -84,6 +92,8 @@ export function ClientPicker({
             onChange={(e) => onChange({ ...value, birthDate: maskBrDate(e.target.value) })}
           />
         </div>
+        <LeadSourceSelect value={value.leadSource} onChange={(leadSource) => onChange({ ...value, leadSource })} />
+        <ColorPicker value={value.colorId} onChange={(colorId) => onChange({ ...value, colorId })} />
       </div>
     );
   }
@@ -118,6 +128,8 @@ export function ClientPicker({
             name: /\d/.test(q) ? '' : q,
             phone: /\d/.test(q) ? maskPhone(q) : '',
             birthDate: '',
+            leadSource: '',
+            colorId: null,
           })
         }
       >
@@ -125,5 +137,33 @@ export function ClientPicker({
         Cadastrar cliente nova
       </button>
     </div>
+  );
+}
+
+/** Cor da cliente já cadastrada: escolher salva no cadastro dela (vale para os próximos horários também). */
+function ExistingColor({
+  client,
+  onSaved,
+}: {
+  client: Pick<Client, 'id' | 'name' | 'phone' | 'color' | 'leadSource'>;
+  onSaved: (c: Pick<Client, 'id' | 'name' | 'phone' | 'color' | 'leadSource'>) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <ColorPicker
+        value={client.color?.id ?? null}
+        onChange={async (colorId) => {
+          setError(null);
+          try {
+            const updated = await api<Client>(`/clients/${client.id}`, { method: 'PATCH', body: { colorId } });
+            onSaved(updated);
+          } catch (err) {
+            setError(errorMessage(err));
+          }
+        }}
+      />
+      {error && <p className="-mt-2 mb-2 text-sm text-bordo">{error}</p>}
+    </>
   );
 }

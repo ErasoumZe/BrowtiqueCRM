@@ -6,7 +6,8 @@ import { requireAnyScreen, requireScreen } from '../auth/guards';
 import { getClient } from '../clients/clients.service';
 import { findAppointment, listAppointments, listBlocks, listClientAppointments } from './schedule.repo';
 import { AppError } from '../../http/errors';
-import type { Me } from '@browtique/shared';
+import { PAYMENT_METHODS, utcToSp, type Me } from '@browtique/shared';
+import { sellProducts } from '../inventory/inventory.service';
 import {
   bookAppointment,
   cancelSeries,
@@ -48,6 +49,37 @@ export function registerScheduleRoutes(app: FastifyInstance, { db }: Ctx): void 
     const { id } = idParams.parse(req.params);
     assertOwn(user, (await findAppointment(db, id))?.professional.id);
     return { ok: true, cancelled: await cancelSeries(db, user.id, id) };
+  });
+
+  // Produtos que a cliente levou: registra a venda (entra no caixa e sai do estoque) de uma vez.
+  app.post('/api/appointments/:id/products/sell', async (req) => {
+    const user = requireScreen(req, 'agenda');
+    const { id } = idParams.parse(req.params);
+    const { method } = z.object({ method: z.enum(PAYMENT_METHODS, 'Escolha a forma de pagamento.') }).parse(req.body);
+    const appointment = await findAppointment(db, id);
+    if (!appointment) throw new AppError(404, 'not_found', 'Agendamento não encontrado.');
+    assertOwn(user, appointment.professional.id);
+    const pending = appointment.products.filter((p) => !p.sold);
+    if (!pending.length) throw new AppError(400, 'validation', 'Não há produto para vender neste horário.');
+    const payment = await sellProducts(db, user.id, {
+      items: pending.map((p) => ({ productId: p.productId, quantity: p.quantity })),
+      method,
+      date: utcToSp(new Date()).date,
+      clientId: appointment.client.id,
+    });
+    await db.query('UPDATE appointment_products SET payment_id = $2 WHERE id = ANY($1::uuid[])', [pending.map((p) => p.id), payment.id]);
+    return findAppointment(db, id);
+  });
+
+  app.delete('/api/appointments/:id/products/:lineId', async (req) => {
+    const user = requireScreen(req, 'agenda');
+    const { id, lineId } = z.object({ id: z.uuid(), lineId: z.uuid() }).parse(req.params);
+    const appointment = await findAppointment(db, id);
+    if (!appointment) throw new AppError(404, 'not_found', 'Agendamento não encontrado.');
+    assertOwn(user, appointment.professional.id);
+    const { rows } = await db.query('DELETE FROM appointment_products WHERE id = $1 AND appointment_id = $2 AND payment_id IS NULL RETURNING id', [lineId, id]);
+    if (!rows[0]) throw new AppError(400, 'validation', 'Produto já vendido ou não encontrado.');
+    return findAppointment(db, id);
   });
 
   app.patch('/api/appointments/:id', async (req) => {

@@ -1,4 +1,5 @@
 import { addDays, toMinutes, weekdayOf, type AppointmentStatus, type WeeklyHours } from '@browtique/shared';
+import type { CSSProperties } from 'react';
 
 /** Horários de 30 em 30 minutos. */
 export const SLOT_MIN = 30;
@@ -48,3 +49,21 @@ export const STATUS_DOT: Record<AppointmentStatus, string> = {
   faltou: 'bg-tinta/20',
   cancelado: 'bg-linha',
 };
+
+/** Texto escuro em cores claras (amarelo…) e branco nas escuras. */
+function readableOn(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return 0.299 * r + 0.587 * g + 0.114 * b > 165 ? '#1f1a1c' : '#ffffff';
+}
+
+/**
+ * Cor da cliente no cartão da agenda (escolhida no cadastro dela): agendado fica clarinho na cor dela,
+ * confirmado fica cheio. Atendido, faltou e cancelado continuam neutros, para não confundir.
+ */
+export function clientCardStyle(status: AppointmentStatus, color: string | null): CSSProperties | undefined {
+  if (!color || (status !== 'agendado' && status !== 'confirmado')) return undefined;
+  return status === 'agendado'
+    ? { background: `${color}2e`, borderLeftColor: color, color: '#1f1a1c' }
+    : { background: color, borderLeftColor: color, color: readableOn(color) };
+}
