@@ -1,5 +1,5 @@
 import type { ClientColor, LeadSource } from '@browtique/shared';
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '../api';
 import { Modal } from './Modal';
@@ -135,43 +135,70 @@ function ColorRow({ color, onSave, onDelete }: { color: ClientColor; onSave: (v:
 }
 
 /**
- * Origem da cliente (de onde conheceu o studio), em botões como as cores:
- * toca para escolher (tocar de novo tira); "Editar segmentações" cria e tira opções.
+ * Segmentação da cliente (de onde conheceu o studio), no formato da agenda antiga:
+ * um campo que abre a lista com bolinha à direita ("Nenhuma", "Instagram", "TikTok"…), com Fechar e Salvar.
  */
-export function LeadSourceSelect({ value, onChange, label = 'Segmentação (de onde conheceu o studio)' }: { value: string; onChange: (v: string) => void; label?: string }) {
-  const { sources, reload } = useLeadSources();
-  const [editing, setEditing] = useState(false);
-  const names = sources.map((s) => s.name);
-  // Origem antiga que não está mais na lista continua aparecendo para quem já tem.
-  const options = [...names, ...(value && !names.includes(value) ? [value] : [])];
+export function LeadSourceSelect({ value, onChange, label = 'Segmentação' }: { value: string; onChange: (v: string) => void; label?: string }) {
+  const [open, setOpen] = useState(false);
   return (
     <div className="mb-4">
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-sm font-medium text-tinta/80">{label}</span>
+      <span className="mb-1.5 block text-sm font-medium text-tinta/80">{label}</span>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-linha bg-white px-3.5 text-left text-[15px] outline-none transition hover:border-tinta/25 focus:border-rosa focus:ring-4 focus:ring-rosa/15"
+      >
+        <span className={value ? '' : 'text-tinta/45'}>{value || 'Nenhuma'}</span>
+        <ChevronRight className="size-4 text-tinta/40" />
+      </button>
+      {open && <SourcePicker value={value} onClose={() => setOpen(false)} onSave={(v) => (onChange(v), setOpen(false))} />}
+    </div>
+  );
+}
+
+function SourcePicker({ value, onClose, onSave }: { value: string; onClose: () => void; onSave: (v: string) => void }) {
+  const { sources, reload } = useLeadSources();
+  const [choice, setChoice] = useState(value);
+  const [editing, setEditing] = useState(false);
+  const names = sources.map((s) => s.name);
+  // Segmentação antiga que saiu da lista continua aparecendo para quem já tem.
+  const options = ['', ...names, ...(value && !names.includes(value) ? [value] : [])];
+  return (
+    <Modal title="Segmentação" onClose={onClose}>
+      <div className="-mt-1 mb-3 flex items-center justify-between gap-2">
+        <p className="text-sm text-tinta/55">De onde a cliente conheceu o studio.</p>
         <button type="button" onClick={() => setEditing(true)} className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-bordo hover:text-bordo-escuro">
           <Pencil className="size-3.5" /> Editar segmentações
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
+      <ul role="radiogroup" aria-label="Segmentação" className="mb-5 list-card">
         {options.map((name) => {
-          const on = value === name;
+          const on = choice === name;
           return (
-            <button
-              key={name}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => onChange(on ? '' : name)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-medium ring-1 transition ${
-                on ? 'bg-bordo text-white shadow-sm ring-bordo' : 'bg-white/70 text-tinta/80 ring-linha hover:ring-tinta/30'
-              }`}
-            >
-              {on && <Check className="size-3.5" strokeWidth={3} />}
-              {name}
-            </button>
+            <li key={name || 'nenhuma'}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setChoice(name)}
+                className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[15px] transition ${on ? 'bg-tinta/[0.03]' : 'hover:bg-tinta/[0.02]'}`}
+              >
+                <span className={name ? '' : 'text-tinta/60'}>{name || 'Nenhuma'}</span>
+                <span className={`flex size-5 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-bordo' : 'border-tinta/35'}`} aria-hidden>
+                  {on && <span className="size-2.5 rounded-full bg-bordo" />}
+                </span>
+              </button>
+            </li>
           );
         })}
-        {options.length === 0 && <p className="text-sm text-tinta/50">Nenhuma segmentação criada. Clique em “Editar segmentações”.</p>}
+      </ul>
+      <div className="flex gap-2">
+        <Button variant="ghost" className="flex-1" onClick={onClose}>
+          Fechar
+        </Button>
+        <Button className="flex-1" disabled={choice === value} onClick={() => onSave(choice)}>
+          Salvar
+        </Button>
       </div>
       {editing && (
         <SourceEditor
@@ -180,10 +207,10 @@ export function LeadSourceSelect({ value, onChange, label = 'Segmentação (de o
           onChanged={async () => {
             await reload();
           }}
-          onCreated={(name) => onChange(name)}
+          onCreated={(name) => setChoice(name)}
         />
       )}
-    </div>
+    </Modal>
   );
 }
 

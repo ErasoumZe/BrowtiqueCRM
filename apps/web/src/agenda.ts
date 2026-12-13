@@ -1,4 +1,4 @@
-import { addDays, toMinutes, weekdayOf, type AppointmentStatus, type WeeklyHours } from '@browtique/shared';
+import { addDays, toMinutes, weekdayOf, type Appointment, type AppointmentStatus, type WeeklyHours } from '@browtique/shared';
 import type { CSSProperties } from 'react';
 
 /** Horários de 30 em 30 minutos. */
@@ -66,4 +66,36 @@ export function clientCardStyle(status: AppointmentStatus, color: string | null)
   return status === 'agendado'
     ? { background: `${color}2e`, borderLeftColor: color, color: '#1f1a1c' }
     : { background: color, borderLeftColor: color, color: readableOn(color) };
+}
+
+/**
+ * Visita com vários serviços vira um bloco só na agenda (como na agenda antiga):
+ * do início do primeiro ao fim do último, com os serviços juntos ("Design + Henna").
+ * `open` é o primeiro serviço (é ele que abre ao tocar); `parts` são todos.
+ */
+export function groupVisits(list: Appointment[]): { a: Appointment; open: Appointment; parts: Appointment[] }[] {
+  const out: { a: Appointment; open: Appointment; parts: Appointment[] }[] = [];
+  const byVisit = new Map<string, Appointment[]>();
+  for (const a of list) {
+    if (!a.visitId) out.push({ a, open: a, parts: [a] });
+    else byVisit.set(a.visitId, [...(byVisit.get(a.visitId) ?? []), a]);
+  }
+  for (const parts of byVisit.values()) {
+    const sorted = [...parts].sort((x, y) => x.start.localeCompare(y.start));
+    const first = sorted[0]!;
+    const last = sorted[sorted.length - 1]!;
+    out.push({
+      open: first,
+      parts: sorted,
+      a: {
+        ...first,
+        end: last.end,
+        service: { ...first.service, name: sorted.map((p) => p.service.name).join(' + ') },
+        notes: sorted.map((p) => p.notes).find(Boolean) ?? '',
+        priceCents: sorted.reduce((s, p) => s + p.priceCents, 0),
+        paidCents: sorted.reduce((s, p) => s + p.paidCents, 0),
+      },
+    });
+  }
+  return out.sort((x, y) => x.a.start.localeCompare(y.a.start));
 }

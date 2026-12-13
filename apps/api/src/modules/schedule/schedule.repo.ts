@@ -28,10 +28,11 @@ interface AppointmentRow {
   discount_pct: number;
   paid_cents: number;
   series_id: string | null;
+  visit_id: string | null;
 }
 
 const APPOINTMENT_SELECT = `
-  SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, a.discount_pct, a.series_id,
+  SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, a.discount_pct, a.series_id, a.visit_id,
          c.id AS client_id, c.name AS client_name, c.phone AS client_phone, c.lead_source AS client_lead_source,
          (SELECT cc.color FROM client_colors cc WHERE cc.id = c.color_id) AS client_color,
          (SELECT json_agg(json_build_object('id', ap.id, 'product_id', ap.product_id, 'name', pr.name, 'quantity', ap.quantity,
@@ -65,6 +66,7 @@ function toAppointment(r: AppointmentRow): Appointment {
     cardPriceCents: r.card_price_cents,
     paidCents: r.paid_cents,
     seriesId: r.series_id,
+    visitId: r.visit_id,
   };
 }
 
@@ -96,15 +98,17 @@ export async function findOverlappingAppointment(
   db: Db,
   professionalId: string,
   period: Period,
-  exceptId: string | null,
+  /** Horários que não contam (o próprio, ou os da mesma visita que vão mudar junto). */
+  except: string | string[] | null,
 ): Promise<{ starts_at: Date; ends_at: Date } | undefined> {
+  const ids = except === null ? [] : Array.isArray(except) ? except : [except];
   const { rows } = await db.query<{ starts_at: Date; ends_at: Date }>(
     `SELECT starts_at, ends_at FROM appointments
       WHERE professional_id = $1 AND status <> 'cancelado'
         AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz
-        AND ($4::uuid IS NULL OR id <> $4::uuid)
+        AND NOT (id = ANY($4::uuid[]))
       ORDER BY starts_at LIMIT 1`,
-    [professionalId, period.from, period.to, exceptId],
+    [professionalId, period.from, period.to, ids],
   );
   return rows[0];
 }
@@ -125,12 +129,12 @@ export async function findOverlappingBlock(
 
 export async function insertAppointment(
   db: Db,
-  data: { clientId: string; professionalId: string; serviceId: string; period: Period; createdBy: string | null; seriesId?: string | null },
+  data: { clientId: string; professionalId: string; serviceId: string; period: Period; createdBy: string | null; seriesId?: string | null; visitId?: string | null },
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at, created_by, series_id)
-     VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7) RETURNING id`,
-    [data.clientId, data.professionalId, data.serviceId, data.period.from, data.period.to, data.createdBy, data.seriesId ?? null],
+    `INSERT INTO appointments (client_id, professional_id, service_id, starts_at, ends_at, created_by, series_id, visit_id)
+     VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7, $8) RETURNING id`,
+    [data.clientId, data.professionalId, data.serviceId, data.period.from, data.period.to, data.createdBy, data.seriesId ?? null, data.visitId ?? null],
   );
   return rows[0]!.id;
 }

@@ -1,7 +1,7 @@
 import { formatCents, fromMinutes, STATUS_LABELS, toMinutes, utcToSp, type Appointment, type Block } from '@browtique/shared';
 import { ProfessionalAvatar } from './ProfessionalPhoto';
 import { useEffect, useState } from 'react';
-import { clientCardStyle, PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
+import { clientCardStyle, groupVisits, PX_PER_MIN, SLOT_MIN, slotsBetween, STATUS_STYLES } from '../../agenda';
 
 const isPaid = (a: Appointment) => a.priceCents > 0 && a.paidCents >= a.priceCents;
 
@@ -156,22 +156,24 @@ export function AgendaGrid({
                   </button>
                 ))}
 
-                {colAppointments.map((a) => {
+                {groupVisits(colAppointments).map(({ a, open, parts }) => {
                   const endMin = resizing?.id === a.id ? resizing.end : toMinutes(a.end);
                   const h = (endMin - toMinutes(a.start)) * PX_PER_MIN;
-                  const canResize = onResize && (a.status === 'agendado' || a.status === 'confirmado');
+                  // Visita com vários serviços: um bloco só (a duração muda pelo "Editar atendimento").
+                  const canResize = onResize && parts.length === 1 && (a.status === 'agendado' || a.status === 'confirmado');
                   return (
                     <div key={a.id} className="group/appt absolute inset-x-1" style={{ top: top(toMinutes(a.start)) + 1, height: h - 2 }}>
                       <button
                         type="button"
                         aria-label={`${a.start} às ${a.end}: ${a.client.name}, ${a.service.name}, ${STATUS_LABELS[a.status]}${isPaid(a) ? ', pago' : ''}`}
-                        onClick={() => !resizing && onAppointment(a)}
+                        onClick={() => !resizing && onAppointment(open)}
                         className={`flex size-full flex-col items-start justify-start overflow-hidden rounded-lg px-2.5 py-1 text-left text-xs transition duration-200 ease-apple hover:brightness-[0.97] hover:shadow-card ${STATUS_STYLES[a.status]}`}
                         style={clientCardStyle(a.status, a.client.color)}
                       >
                         <span className="block truncate font-medium">{isPaid(a) && <span aria-hidden>✓ </span>}{a.client.name}</span>
                         {h > 30 && (
-                          <span className="block truncate opacity-80">
+                          // Bloco alto (visita com vários serviços): o texto quebra linha em vez de cortar.
+                          <span className={`block opacity-80 ${h > 60 ? "break-words whitespace-normal" : "truncate"}`}>
                             {a.start}–{fromMinutes(endMin)} · {a.service.name}
                             {a.notes && <span className="font-medium"> · 📝 {a.notes}</span>}
                             <span className="font-semibold"> · {STATUS_LABELS[a.status]}</span>

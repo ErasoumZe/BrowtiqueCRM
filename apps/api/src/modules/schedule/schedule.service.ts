@@ -56,7 +56,7 @@ const periodOf = (date: string, start: number, end: number): Period => ({
 
 const slotTaken = (message: string) => new AppError(409, 'slot_taken', message);
 
-async function assertFree(db: Db, professionalName: string, professionalId: string, period: Period, exceptId: string | null) {
+async function assertFree(db: Db, professionalName: string, professionalId: string, period: Period, exceptId: string | string[] | null) {
   const conflict = await findOverlappingAppointment(db, professionalId, period, exceptId);
   if (conflict) {
     throw slotTaken(
@@ -86,7 +86,7 @@ interface SlotRequest {
 }
 
 /** Aplica as regras da agenda e devolve o período em UTC. */
-async function validateSlot(db: Db, slot: SlotRequest, exceptId: string | null): Promise<Period> {
+async function validateSlot(db: Db, slot: SlotRequest, exceptId: string | string[] | null): Promise<Period> {
   const professional = await findProfessional(db, slot.professionalId);
   if (!professional || !professional.active) throw notFound('Profissional');
   const service = await findService(db, slot.serviceId);
@@ -199,6 +199,8 @@ function bookInTransaction(
         { professionalId: input.professionalId, serviceId: input.serviceId, date: input.date, start, end },
         null,
       );
+      // Mais de um serviço: todos ficam na mesma visita (um bloco só na agenda).
+      const visitId = input.extraServices?.length ? randomUUID() : null;
       const id = await insertAppointment(tx, {
         clientId,
         professionalId: input.professionalId,
@@ -206,6 +208,7 @@ function bookInTransaction(
         period,
         createdBy: actorId,
         seriesId,
+        visitId,
       });
       await writeAudit(tx, { actorUserId: actorId, action: 'appointment.created', target: id });
       if (input.notes) await tx.query('UPDATE appointments SET notes = $2 WHERE id = $1', [id, input.notes]);
@@ -219,7 +222,7 @@ function bookInTransaction(
           { professionalId: input.professionalId, serviceId: extra.serviceId, date: input.date, start: from, end: from + (extra.durationMin ?? s?.durationMin ?? 0) },
           null,
         );
-        const extraId = await insertAppointment(tx, { clientId, professionalId: input.professionalId, serviceId: extra.serviceId, period: extraPeriod, createdBy: actorId, seriesId });
+        const extraId = await insertAppointment(tx, { clientId, professionalId: input.professionalId, serviceId: extra.serviceId, period: extraPeriod, createdBy: actorId, seriesId, visitId });
         await writeAudit(tx, { actorUserId: actorId, action: 'appointment.created', target: extraId });
         cursor = extraPeriod.to;
       }
@@ -260,7 +263,16 @@ export async function changeAppointment(
       const moving = ['professionalId', 'serviceId', 'date', 'time', 'endTime'].some(
         (k) => patch[k as keyof AppointmentPatch] !== undefined,
       );
+      // Visita com vários serviços: os outros serviços acompanham (mesmo dia, mesma profissional, mesma distância).
+      const { rows: siblingRows } = current.visitId
+        ? await tx.query<{ id: string; starts_at: Date; ends_at: Date; service_id: string }>(
+            `SELECT id, starts_at, ends_at, service_id FROM appointments WHERE visit_id = $1 AND id <> $2 AND status <> 'cancelado' ORDER BY starts_at`,
+            [current.visitId, id],
+          )
+        : { rows: [] };
+      const visitIds = [id, ...siblingRows.map((r) => r.id)];
       let period: Period | undefined;
+      let siblingPeriods: { id: string; period: Period }[] = [];
       if (moving) {
         const serviceId = patch.serviceId ?? current.service.id;
         const start = toMinutes(patch.time ?? current.start);
@@ -269,17 +281,28 @@ export async function changeAppointment(
         else if (patch.serviceId && patch.serviceId !== current.service.id) {
           end = start + ((await findService(tx, serviceId))?.durationMin ?? 0);
         } else end = start + (toMinutes(current.end) - toMinutes(current.start));
-        period = await validateSlot(
-          tx,
-          {
-            professionalId: patch.professionalId ?? current.professional.id,
-            serviceId,
-            date: patch.date ?? current.date,
-            start,
-            end,
-          },
-          id,
-        );
+        const professionalId = patch.professionalId ?? current.professional.id;
+        const date = patch.date ?? current.date;
+        period = await validateSlot(tx, { professionalId, serviceId, date, start, end }, visitIds);
+        if (siblingRows.length) {
+          const startDelta = start - toMinutes(current.start);
+          const durDelta = end - start - (toMinutes(current.end) - toMinutes(current.start));
+          const oldEnd = toMinutes(current.end);
+          for (const r of siblingRows) {
+            const sStart = toMinutes(utcToSp(new Date(r.starts_at)).time);
+            const sEnd = toMinutes(utcToSp(new Date(r.ends_at)).time);
+            const shift = startDelta + (sStart >= oldEnd ? durDelta : 0);
+            siblingPeriods.push({
+              id: r.id,
+              period: await validateSlot(tx, { professionalId, serviceId: r.service_id, date, start: sStart + shift, end: sEnd + shift }, visitIds),
+            });
+          }
+          // Tira a visita do caminho antes de gravar (a trava do banco não deixa dois horários se encostarem nem por um instante).
+          await tx.query(`UPDATE appointments SET starts_at = starts_at + interval '100 years', ends_at = ends_at + interval '100 years' WHERE id = ANY($1::uuid[])`, [visitIds]);
+          for (const s of siblingPeriods) {
+            await updateAppointment(tx, s.id, { professionalId, period: s.period });
+          }
+        }
       } else if (current.status === 'cancelado' && patch.status && patch.status !== 'cancelado') {
         // Reativar um horário cancelado: o lugar pode ter sido ocupado nesse meio tempo.
         const own = periodOf(current.date, toMinutes(current.start), toMinutes(current.end));
@@ -296,6 +319,13 @@ export async function changeAppointment(
         notes: patch.notes,
         discountPct: patch.discountPct,
       });
+      // Situação e cliente valem para a visita inteira (confirmar/cancelar o bloco todo).
+      if (siblingRows.length && (patch.status || patch.clientId)) {
+        await tx.query(
+          `UPDATE appointments SET status = COALESCE($2::text, status), client_id = COALESCE($3::uuid, client_id), updated_at = now() WHERE id = ANY($1::uuid[])`,
+          [siblingRows.map((r) => r.id), patch.status ?? null, patch.clientId ?? null],
+        );
+      }
       await writeAudit(tx, {
         actorUserId: actorId,
         action: 'appointment.updated',

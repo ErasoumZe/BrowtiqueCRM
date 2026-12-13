@@ -1,5 +1,5 @@
 import { STATUS_LABELS, type Appointment, type Block } from '@browtique/shared';
-import { clientCardStyle, STATUS_STYLES } from '../../agenda';
+import { clientCardStyle, groupVisits, STATUS_STYLES } from '../../agenda';
 import { formatLongDate } from '../../catalog';
 
 /** Visão de celular: horários em lista, agrupados por dia. */
@@ -23,7 +23,7 @@ export function AgendaList({
       {dates.map((date) => {
         const items = [
           // Cancelado sai da agenda (continua no histórico da cliente).
-          ...appointments.filter((a) => a.date === date && a.status !== 'cancelado').map((a) => ({ kind: 'a' as const, start: a.start, a })),
+          ...groupVisits(appointments.filter((a) => a.date === date && a.status !== 'cancelado')).map(({ a, open }) => ({ kind: 'a' as const, start: a.start, a, open })),
           ...blocks.filter((b) => b.date === date).map((b) => ({ kind: 'b' as const, start: b.start, b })),
         ].sort((x, y) => x.start.localeCompare(y.start));
         return (
@@ -38,7 +38,7 @@ export function AgendaList({
                     <li key={item.a.id}>
                       <button
                         type="button"
-                        onClick={() => onAppointment(item.a)}
+                        onClick={() => onAppointment(item.open)}
                         className={`w-full rounded-xl p-4 text-left shadow-sm ${STATUS_STYLES[item.a.status]}`}
                         style={clientCardStyle(item.a.status, item.a.client.color)}
                       >

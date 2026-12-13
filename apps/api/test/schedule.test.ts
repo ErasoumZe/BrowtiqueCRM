@@ -441,3 +441,38 @@ describe('editar horário confirmado', () => {
     expect(moved.json()).toMatchObject({ start: '15:00', status: 'confirmado' });
   });
 });
+
+describe('visita com vários serviços (um bloco só)', () => {
+  it('fica ligada; remarcar leva tudo junto; confirmar e cancelar valem para o bloco', async () => {
+    const admin = await loginAs(app, 'loren@browtique.test');
+    await call(app, 'PATCH', `/api/professionals/${yaraId}`, admin, { serviceIds: [designId, microId] });
+    const first = (await book('10:00', { extraServices: [{ serviceId: microId, durationMin: 60 }] })).json();
+    expect(first.visitId).toBeTruthy();
+    const day = async () =>
+      (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya))
+        .json()
+        .map((a: { start: string; end: string; status: string; visitId: string }) => `${a.start}-${a.end} ${a.status}${a.visitId === first.visitId ? ' visita' : ''}`);
+    expect(await day()).toEqual(['10:00-10:40 agendado visita', '10:40-11:40 agendado visita']);
+
+    // Remarcar o primeiro para 10:30 (sobrepondo o lugar antigo do segundo): o bloco anda inteiro.
+    expect((await patch(first.id, { time: '10:30', endTime: '11:10' })).statusCode).toBe(200);
+    expect(await day()).toEqual(['10:30-11:10 agendado visita', '11:10-12:10 agendado visita']);
+
+    // Para trás também.
+    expect((await patch(first.id, { time: '09:00', endTime: '09:40' })).statusCode).toBe(200);
+    expect(await day()).toEqual(['09:00-09:40 agendado visita', '09:40-10:40 agendado visita']);
+
+    // Confirmar o bloco.
+    await patch(first.id, { status: 'confirmado' });
+    expect(await day()).toEqual(['09:00-09:40 confirmado visita', '09:40-10:40 confirmado visita']);
+
+    // Não cabe: o segundo cairia num horário ocupado → nada muda.
+    await book('11:00');
+    expect((await patch(first.id, { time: '10:30', endTime: '11:10' })).statusCode).toBe(409);
+    expect((await day()).slice(0, 2)).toEqual(['09:00-09:40 confirmado visita', '09:40-10:40 confirmado visita']);
+
+    // Cancelar o bloco.
+    await patch(first.id, { status: 'cancelado' });
+    expect((await day()).filter((s: string) => s.includes('visita'))).toEqual(['09:00-09:40 cancelado visita', '09:40-10:40 cancelado visita']);
+  });
+});

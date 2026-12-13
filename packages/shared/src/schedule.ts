@@ -305,6 +305,8 @@ export interface Appointment {
   cardPriceCents: number | null;
   /** Série do horário que se repete; null = horário avulso. */
   seriesId: string | null;
+  /** Visita com mais de um serviço (aparece como um bloco só na agenda); null = serviço único. */
+  visitId: string | null;
 }
 
 /** Resposta ao marcar com repetição: o primeiro horário e o resumo da série. */

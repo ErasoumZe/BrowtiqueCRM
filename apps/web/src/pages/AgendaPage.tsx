@@ -319,6 +319,7 @@ export function AgendaPage() {
         <EditAppointmentDialog
           catalog={catalog}
           appointment={dialog.appointment}
+          visit={dialog.appointment.visitId ? appointments.filter((x) => x.visitId === dialog.appointment.visitId && x.status !== 'cancelado') : []}
           onClose={() => setDialog(null)}
           onSaved={saved}
         />

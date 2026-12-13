@@ -396,11 +396,14 @@ export function NewAppointmentDialog({
 export function EditAppointmentDialog({
   catalog,
   appointment,
+  visit = [],
   onClose,
   onSaved,
 }: {
   catalog: Catalog;
   appointment: Appointment;
+  /** Todos os serviços da visita (bloco único na agenda), quando há mais de um. */
+  visit?: Appointment[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -486,10 +489,24 @@ export function EditAppointmentDialog({
     }
   }
   const canReceive = me?.screens.includes('financeiro') ?? false;
+  const parts = [...visit].sort((x, y) => x.start.localeCompare(y.start));
 
   return (
-    <Modal title={`${appointment.start}–${appointment.end} · ${appointment.service.name}`} onClose={onClose}>
+    <Modal
+      title={
+        parts.length > 1
+          ? `${parts[0]!.start}–${parts[parts.length - 1]!.end} · ${parts.map((p) => p.service.name).join(' + ')}`
+          : `${appointment.start}–${appointment.end} · ${appointment.service.name}`
+      }
+      onClose={onClose}
+    >
       {error && <Alert>{error}</Alert>}
+      {parts.length > 1 && (
+        <p className="mb-4 rounded-2xl bg-fundo px-4 py-3 text-sm text-tinta/70">
+          Visita com {parts.length} serviços:{' '}
+          {parts.map((p) => `${p.service.name} (${p.start}–${p.end})`).join(', ')}. Remarcar, confirmar ou cancelar vale para todos.
+        </p>
+      )}
       <Link
         to={`/clientes/${appointment.client.id}`}
         className="group mb-6 flex items-center gap-3 rounded-2xl bg-fundo p-3 transition hover:bg-offwhite"
