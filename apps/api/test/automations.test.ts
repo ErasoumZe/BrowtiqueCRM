@@ -340,3 +340,27 @@ describe('mensagens prontas da agenda', () => {
     expect((await call(app, 'GET', `/api/appointments/${apptId}/messages`, julya)).statusCode).toBe(403);
   });
 });
+
+describe('lembrete de visita com vários serviços', () => {
+  it('um lembrete só, com todos os serviços; "Sim" confirma o bloco inteiro', async () => {
+    const buco = (await call(app, 'POST', '/api/services', admin, { name: 'Buço', durationMin: 15, priceCents: 2000 })).json().id;
+    await call(app, 'PATCH', `/api/professionals/${yaraId}`, admin, { serviceIds: [designId, buco] });
+    await settings({ confirmation: { enabled: true, sendAt: '10:00' } });
+    const res = await call(app, 'POST', '/api/appointments', admin, {
+      clientId: anaId, professionalId: yaraId, serviceId: designId, date: TUESDAY, time: '10:00', extraServices: [{ serviceId: buco }],
+    });
+    expect(res.statusCode).toBe(201);
+    const now = at('2026-12-07', '10:00');
+    expect(await plan(ctx, now)).toBe(1);
+    expect(await sendNext(ctx, now)).toBe('enviada');
+    expect(await sendNext(ctx, now)).not.toBe('enviada');
+    const lembrete = sim.sent.at(-2)!.text;
+    expect(lembrete).toContain('Design + Buço');
+    expect(lembrete).toContain('R$ 80,00');
+    expect(sim.sent.filter((m) => m.text.startsWith('[escolha]'))).toHaveLength(1);
+
+    await clientSays('Sim, confirmo ✅');
+    const dia = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, admin)).json();
+    expect(dia.map((a: { status: string }) => a.status)).toEqual(['confirmado', 'confirmado']);
+  });
+});

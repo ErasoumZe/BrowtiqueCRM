@@ -327,7 +327,9 @@ export async function plan(ctx: Pick<Ctx, 'db'>, now = new Date()): Promise<numb
     const { rows } = await db.query<{ id: string; phone: string; name: string }>(
       `SELECT a.id, c.phone, c.name FROM appointments a JOIN clients c ON c.id = a.client_id
         WHERE a.status IN ('agendado', 'confirmado') AND c.anonymized_at IS NULL
-          AND a.created_at > $1::timestamptz - interval '2 hours' AND a.starts_at > $1::timestamptz`,
+          AND a.created_at > $1::timestamptz - interval '2 hours' AND a.starts_at > $1::timestamptz
+          -- Visita com vários serviços: uma mensagem só (pelo primeiro serviço).
+          AND (a.visit_id IS NULL OR a.starts_at = (SELECT min(v.starts_at) FROM appointments v WHERE v.visit_id = a.visit_id AND v.status <> 'cancelado'))`,
       [now.toISOString()],
     );
     for (const r of rows) {
@@ -342,7 +344,9 @@ export async function plan(ctx: Pick<Ctx, 'db'>, now = new Date()): Promise<numb
     const { rows } = await db.query<{ id: string; phone: string; name: string; starts_at: Date }>(
       `SELECT a.id, c.phone, c.name, a.starts_at FROM appointments a JOIN clients c ON c.id = a.client_id
         WHERE a.status = 'agendado' AND c.anonymized_at IS NULL
-          AND (a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $1::date`,
+          AND (a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $1::date
+          -- Visita com vários serviços: uma mensagem só (pelo primeiro serviço).
+          AND (a.visit_id IS NULL OR a.starts_at = (SELECT min(v.starts_at) FROM appointments v WHERE v.visit_id = a.visit_id AND v.status <> 'cancelado'))`,
       [tomorrow],
     );
     const sendAt = at(today, settings.confirmation.sendAt);
@@ -482,7 +486,13 @@ async function appointmentText(
     professional: string;
     first_visit: boolean;
   }>(
-    `SELECT a.status, a.starts_at, c.name, s.name AS service, s.price_cents, p.name AS professional, (${FIRST_VISIT_SQL}) AS first_visit
+    // Visita com vários serviços: a mensagem fala de todos ("Design com Henna + Epilação do Buço") e soma os valores.
+    `SELECT a.status, a.starts_at, c.name,
+            COALESCE((SELECT string_agg(vs.name, ' + ' ORDER BY v.starts_at) FROM appointments v JOIN services vs ON vs.id = v.service_id
+                       WHERE v.visit_id = a.visit_id AND v.status <> 'cancelado'), s.name) AS service,
+            COALESCE((SELECT sum(vs.price_cents)::int FROM appointments v JOIN services vs ON vs.id = v.service_id
+                       WHERE v.visit_id = a.visit_id AND v.status <> 'cancelado'), s.price_cents) AS price_cents,
+            p.name AS professional, (${FIRST_VISIT_SQL}) AS first_visit
        FROM appointments a JOIN clients c ON c.id = a.client_id JOIN services s ON s.id = a.service_id
        JOIN professionals p ON p.id = a.professional_id WHERE a.id = $1`,
     [appointmentId],
@@ -636,7 +646,12 @@ export async function handleInbound(ctx: Ctx, message: InboundText) {
     answer === 'confirmar' ? 'A cliente confirmou' : 'A cliente pediu para remarcar',
   ]);
   if (answer === 'confirmar') {
-    await db.query(`UPDATE appointments SET status = 'confirmado', updated_at = now() WHERE id = $1 AND status = 'agendado'`, [pending.appointment_id]);
+    // Confirma a visita inteira (todos os serviços do bloco).
+    await db.query(
+      `UPDATE appointments SET status = 'confirmado', updated_at = now()
+        WHERE (id = $1 OR visit_id = (SELECT visit_id FROM appointments WHERE id = $1 AND visit_id IS NOT NULL)) AND status = 'agendado'`,
+      [pending.appointment_id],
+    );
     await writeAudit(db, { actorUserId: null, action: 'appointment.confirmed_by_client', target: pending.appointment_id });
     if (settings.confirmation.thanksText) await sendMessage(ctx, null, message.conversationId, fillTemplate(settings.confirmation.thanksText, { primeiroNome: first }));
   } else {
