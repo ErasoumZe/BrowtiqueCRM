@@ -28,7 +28,7 @@ type ILogger = NonNullable<Parameters<typeof makeWASocket>[0]['logger']>;
 /** O pedaço do socket do Baileys que o sistema usa (permite testar com um socket falso). */
 export interface SocketLike {
   ev: { on(event: string, handler: (data: never) => void): void };
-  user?: { id: string } | null;
+  user?: { id: string; lid?: string } | null;
   sendMessage(
     jid: string,
     content: Record<string, unknown>,
@@ -293,15 +293,24 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
         const pollId = obj(u.key).id;
         if (!Array.isArray(pollUpdates) || typeof pollId !== 'string') continue;
         const poll = polls.get(pollId);
-        if (!poll) continue;
+        if (!poll) {
+          log('warn', `[whatsapp] voto numa enquete que o sistema não guardou (${pollId})`);
+          continue;
+        }
         const voteKey = obj(obj(pollUpdates[pollUpdates.length - 1]).pollUpdateMessageKey);
-        if (voteKey.fromMe === true) continue;
         const choice = pollChoice(poll.message, pollUpdates);
+        log('info', `[whatsapp] voto na enquete ${pollId}: ${choice ?? 'tirou o voto'}`);
         if (!choice) continue;
+        // Número do celular conectado (o próprio studio).
+        const me = phoneFromJid(`${(s.user?.id ?? '').split(':')[0]?.split('@')[0]}@s.whatsapp.net`);
         let jid = String(voteKey.remoteJid ?? obj(u.key).remoteJid ?? '');
+        if (s.user?.lid && jid.split('@')[0] === s.user.lid.split(':')[0]?.split('@')[0]) jid = `${me?.replace('+', '')}@s.whatsapp.net`;
         if (jid.endsWith('@lid')) jid = String(voteKey.remoteJidAlt ?? (await s.signalRepository?.lidMapping?.getPNForLID(jid)) ?? '');
         const phone = phoneFromJid(jid);
         if (!phone) continue;
+        // Voto feito pela equipe no celular do studio, na conversa de uma cliente: não vale.
+        // (Na conversa com o próprio número, "Minhas notas", vale: é como a equipe testa o lembrete.)
+        if (voteKey.fromMe === true && phone !== me) continue;
         votes.push({
           kind: 'message',
           phone,

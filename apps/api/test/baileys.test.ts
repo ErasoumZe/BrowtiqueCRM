@@ -313,3 +313,31 @@ describe('histórico e enquete (conexão direta)', () => {
     expect(pollChoice(poll, vote(null))).toBeNull(); // tirou o voto
   });
 });
+
+describe('voto na enquete do lembrete (conexão direta)', () => {
+  it('voto da cliente vira mensagem; voto da equipe na conversa da cliente não; na conversa com o próprio número, vale', async () => {
+    const { createHash } = await import('node:crypto');
+    const { provider, s } = await connected();
+    const options = ['Sim, confirmo ✅', 'Não, quero remarcar'];
+    let n = 0;
+    s.sendMessage = (async () => ({ key: { id: `POLL${++n}` }, message: { pollCreationMessage: { name: 'Podemos confirmar?', options: options.map((optionName) => ({ optionName })) } } })) as never;
+    await provider.sendChoice!('+5532991181088', 'Podemos confirmar?', options);
+    const hash = (t: string) => createHash('sha256').update(Buffer.from(t)).digest();
+    const vote = (pollId: string, remoteJid: string, fromMe: boolean, choice: string, id: string) =>
+      s.emit('messages.update', [{ key: { id: pollId, remoteJid }, update: { pollUpdates: [{ pollUpdateMessageKey: { id, remoteJid, fromMe }, vote: { selectedOptions: [hash(choice)] } }] } }]);
+    const texts = () => received.filter((e) => e.kind === 'message').map((e) => `${(e as { phone: string }).phone} ${(e as { text: string }).text}`);
+
+    vote('POLL1', '5532991181088@s.whatsapp.net', false, 'Sim, confirmo ✅', 'V1');
+    await vi.waitFor(() => expect(texts()).toEqual(['+5532991181088 Sim, confirmo ✅']));
+
+    // A equipe tocou na enquete pelo celular do studio, na conversa da cliente: ignora.
+    vote('POLL1', '5532991181088@s.whatsapp.net', true, 'Não, quero remarcar', 'V2');
+    await flush();
+    expect(texts()).toHaveLength(1);
+
+    // Lembrete enviado para o próprio número conectado (teste da equipe): o voto vale.
+    await provider.sendChoice!('+5532999990000', 'Podemos confirmar?', options);
+    vote('POLL2', '5532999990000@s.whatsapp.net', true, 'Sim, confirmo ✅', 'V3');
+    await vi.waitFor(() => expect(texts()).toEqual(['+5532991181088 Sim, confirmo ✅', '+5532999990000 Sim, confirmo ✅']));
+  });
+});
