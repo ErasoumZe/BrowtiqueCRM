@@ -101,7 +101,7 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
   }, []);
   useEffect(load, [load]);
   useWhatsAppEvents((e) => {
-    if (e.type === 'connection') load();
+    if (e.type === 'connection' || e.type === 'resync') load();
   });
 
   async function run(path: 'start' | 'logout') {

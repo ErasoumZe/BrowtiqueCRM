@@ -163,7 +163,9 @@ export interface WhatsAppStatus {
 export type WhatsAppEvent =
   | { type: 'message' | 'conversation'; conversationId: string; /** Mensagem nova da cliente (para o aviso de mensagem). */ incoming?: { name: string; preview: string } }
   | { type: 'presence'; conversationId: string; typing: boolean }
-  | { type: 'connection' };
+  | { type: 'connection' }
+  /** Só na tela: a conexão ao vivo voltou (ou a pessoa voltou para a aba) — buscar de novo o que pode ter chegado. */
+  | { type: 'resync' };
 
 /** Prévia como no WhatsApp: "[foto] legenda" vira "📷 legenda", "[áudio]" vira "🎤 Áudio". */
 const PREVIEW_ICONS: [string, string, string][] = [

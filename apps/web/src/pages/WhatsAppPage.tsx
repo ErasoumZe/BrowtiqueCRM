@@ -249,6 +249,7 @@ function Thread({
   }, [id, conversation.unreadCount, onChanged]);
 
   useWhatsAppEvents((e) => {
+    if (e.type === 'resync') return void load();
     if (e.type === 'conversation' && e.conversationId === id) setChargesKey((k) => k + 1);
     if (e.type === 'message' && e.conversationId === id) {
       setChargesKey((k) => k + 1);
