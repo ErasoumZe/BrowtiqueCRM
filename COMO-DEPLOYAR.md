@@ -60,8 +60,8 @@ O compose não publica portas no computador (é feito para o Coolify). Para o di
 
 - **Servidor:** AWS, conta do José (plano gratuito de 6 meses, créditos), região São Paulo, `t4g.small` (Arm, 2 GB)
   com 2 GB de swap, disco de 30 GB criptografado, IP fixo `54.21.42.215`. Alerta de gasto zero ligado.
-- **Acesso ao servidor:** só por chave (`C:\Users\José\.ssh\browtique.pem`, nunca compartilhar) e só do IP do José
-  (firewall da AWS). Se o IP de casa mudar, liberar o novo IP no grupo de segurança `browtique`.
+- **Acesso ao servidor:** só por chave (`C:\Users\José\.ssh\browtique.pem`, nunca compartilhar). Desde 14/12/2026 a porta 22
+  aceita qualquer endereço (o IP de casa muda toda hora); senha desligada e fail2ban bloqueia quem erra.
 - **Coolify:** v4, painel **fechado para a internet**. Para abrir: `ssh -i C:\Users\José\.ssh\browtique.pem -N -L 8000:localhost:8000 ubuntu@54.21.42.215`
   e depois http://localhost:8000.
 - **Endereço do sistema:** https://browtique.54.21.42.215.sslip.io (grátis, HTTPS da Let's Encrypt pelo Coolify).
@@ -74,4 +74,4 @@ O compose não publica portas no computador (é feito para o Coolify). Para o di
   computador) roda [`scripts/puxar-backup.ps1`](scripts/puxar-backup.ps1), instalado em
   `C:\Users\José\Backups\Browtique`. Guarda 30 dias no computador (`copias`) e os 7 mais recentes no OneDrive
   (`OneDrive\Backups Browtique`, que vai para a nuvem). Registro em `Backups\Browtique\backup.log`.
-  Se aparecer "nao conectou no servidor", o IP de casa mudou: liberar o novo IP no grupo de segurança `browtique`.
+  Se aparecer "nao conectou no servidor", conferir a internet e se o servidor está no ar.
