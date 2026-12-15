@@ -40,6 +40,10 @@ services:
       META_APP_SECRET: ${META_APP_SECRET}
       # IA (opcional): sem a chave, a IA fica desligada.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
       # Fotos em bucket S3 (opcional). Sem isto, ficam no volume /data, junto com a sessão do WhatsApp.
       S3_ENDPOINT: ${S3_ENDPOINT}
       S3_REGION: ${S3_REGION}
