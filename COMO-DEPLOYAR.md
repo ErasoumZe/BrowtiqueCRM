@@ -28,6 +28,8 @@ e e-mail pelo **Resend**. Os arquivos já estão prontos:
    | `APP_URL` | endereço público, ex.: `https://sistema.browtique.com.br` (vai nos links de convite e senha) |
    | `WHATSAPP_PROVIDER` | `simulador` até decidir o número; `baileys` (QR Code) ou `meta` (API oficial) |
    | `ANTHROPIC_API_KEY` | opcional: liga a IA |
+   | `RESEND_API_KEY` | opcional: liga os e-mails (convite e nova senha) pela Resend |
+   | `EMAIL_FROM` | remetente, com domínio verificado na Resend. Ex.: `Browtique <nao-responda@emails.seudominio.com.br>` |
    | `META_*` e `WHATSAPP_WEBHOOK_SECRET` | só se usar a API oficial da Meta |
    | `S3_*` | opcional: fotos num bucket (Cloudflare R2). Sem isso, ficam no volume `browtique_data` |
 

@@ -19,7 +19,7 @@ beforeEach(async () => {
   const made = await makeTestApp();
   ({ app, db } = made);
   sim = made.whatsapp;
-  ctx = { db, config: testConfig, storage: made.storage, whatsapp: made.whatsapp, events: made.events, ai: null };
+  ctx = { db, config: testConfig, storage: made.storage, whatsapp: made.whatsapp, events: made.events, ai: null, mailer: null };
   await seedUser(db, { name: 'Loren Freitas', email: 'loren@browtique.test', role: 'admin' });
   await seedUser(db, { name: 'Julya Souza', email: 'julya@browtique.test', screens: ['whatsapp'] });
   await seedUser(db, { name: 'Yara Lima', email: 'yara@browtique.test', screens: ['whatsapp'] });

@@ -5,12 +5,26 @@ import { useAuth } from '../auth';
 import { Select } from '../components/Modal';
 import { Alert, Button, Field, Initials, PageTitle } from '../components/ui';
 
-function InviteBox({ url, onClose }: { url: string; onClose: () => void }) {
+interface Invite {
+  inviteUrl: string;
+  emailSent: boolean;
+  email: string;
+}
+
+function InviteBox({ invite, onClose }: { invite: Invite; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const url = invite.inviteUrl;
   return (
     <div className="mb-6 rounded-xl bg-white p-4 ring-1 ring-rosa">
       <p className="text-sm font-medium">
-        Envie este link para a pessoa criar a senha. Ele vale por 72 horas.
+        {invite.emailSent ? (
+          <>
+            Enviamos o link por e-mail para <b>{invite.email}</b>. Se não chegar (olhe também o spam), copie e mande
+            pelo WhatsApp. Ele vale por 72 horas.
+          </>
+        ) : (
+          'Envie este link para a pessoa criar a senha. Ele vale por 72 horas.'
+        )}
       </p>
       <p data-testid="invite-url" className="mt-2 break-all rounded bg-offwhite p-2 font-mono text-xs">
         {url}
@@ -31,7 +45,7 @@ export function UsersPage() {
   const { me } = useAuth();
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [invite, setInvite] = useState<Invite | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('user');
@@ -65,11 +79,11 @@ export function UsersPage() {
   function onCreate(e: FormEvent) {
     e.preventDefault();
     void run(async () => {
-      const res = await api<{ inviteUrl: string }>('/users', {
+      const res = await api<{ inviteUrl: string; emailSent: boolean }>('/users', {
         method: 'POST',
         body: { name, email, role },
       });
-      setInviteUrl(res.inviteUrl);
+      setInvite({ ...res, email: email.trim().toLowerCase() });
       setName('');
       setEmail('');
       setRole('user');
@@ -81,17 +95,17 @@ export function UsersPage() {
       await api(`/users/${id}`, { method: 'PATCH', body });
     });
 
-  const resetLink = (id: string) =>
+  const resetLink = (id: string, userEmail: string) =>
     run(async () => {
-      const res = await api<{ inviteUrl: string }>(`/users/${id}/reset-link`, { method: 'POST' });
-      setInviteUrl(res.inviteUrl);
+      const res = await api<{ inviteUrl: string; emailSent: boolean }>(`/users/${id}/reset-link`, { method: 'POST' });
+      setInvite({ ...res, email: userEmail });
     });
 
   return (
     <section className="max-w-4xl">
       <PageTitle subtitle="Quem acessa o sistema e com qual perfil">Usuárias</PageTitle>
       {error && <Alert>{error}</Alert>}
-      {inviteUrl && <InviteBox url={inviteUrl} onClose={() => setInviteUrl(null)} />}
+      {invite && <InviteBox invite={invite} onClose={() => setInvite(null)} />}
 
       <form onSubmit={onCreate} className="mb-8 card p-4">
         <h2 className="mb-3 font-medium">Nova usuária</h2>
@@ -131,8 +145,8 @@ export function UsersPage() {
             {u.id !== me?.id && (
               <div className="flex flex-wrap gap-2">
                 {u.active && (
-                  <Button variant="ghost" disabled={busy} onClick={() => void resetLink(u.id)}>
-                    Gerar link de senha
+                  <Button variant="ghost" disabled={busy} onClick={() => void resetLink(u.id, u.email)}>
+                    {u.hasPassword ? 'Enviar link de nova senha' : 'Reenviar convite'}
                   </Button>
                 )}
                 <Button

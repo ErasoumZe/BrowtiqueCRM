@@ -8,6 +8,7 @@ import { migrate } from '../src/db/migrate';
 import { hashPassword } from '../src/modules/auth/password';
 import { createLocalStorage } from '../src/storage/storage';
 import { EventHub } from '../src/modules/whatsapp/events';
+import type { Mailer } from '../src/modules/email/mailer';
 import { createSimulatorProvider, type WhatsAppProvider } from '../src/modules/whatsapp/provider';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,6 +22,7 @@ export const testConfig: Config = {
   webDistDir: null,
   loginMaxPerMinute: 10,
   automationsAutoStart: false,
+  email: null,
   whatsapp: {
     provider: 'simulador',
     webhookSecret: 'segredo-de-teste',
@@ -50,14 +52,19 @@ async function cleanDb(): Promise<Db> {
   return { ...sharedDb, close: async () => {} };
 }
 
-export async function makeTestApp(config: Config = testConfig, provider?: WhatsAppProvider, ai: AiClient | null = null) {
+export async function makeTestApp(
+  config: Config = testConfig,
+  provider?: WhatsAppProvider,
+  ai: AiClient | null = null,
+  mailer: Mailer | null = null,
+) {
   const db = await cleanDb();
   const uploadsDir = await mkdtemp(path.join(tmpdir(), 'browtique-uploads-'));
   const storage = createLocalStorage(uploadsDir);
   const whatsapp = createSimulatorProvider();
   const events = new EventHub();
   // A IA de verdade nunca é chamada nos testes (custaria dinheiro): sem IA ou uma falsa.
-  const app = await buildApp({ db, config, storage, whatsapp: provider ?? whatsapp, events, ai });
+  const app = await buildApp({ db, config, storage, whatsapp: provider ?? whatsapp, events, ai, mailer });
   app.addHook('onClose', async () => {
     await rm(uploadsDir, { recursive: true, force: true });
   });

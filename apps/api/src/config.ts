@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { WA_PROVIDERS, type WaProvider } from '@browtique/shared';
+import type { EmailConfig } from './modules/email/mailer';
 
 export interface Config {
   appUrl: string;
@@ -11,6 +12,8 @@ export interface Config {
   loginMaxPerMinute: number;
   /** Liga o relógio das automações junto com o servidor (os testes chamam o motor à mão). */
   automationsAutoStart: boolean;
+  /** Envio de e-mails (convite, nova senha) pela Resend; null = desligado. */
+  email: EmailConfig | null;
   whatsapp: {
     provider: WaProvider;
     /** Segredo na URL do webhook; sem ele, o webhook fica desligado. */
@@ -83,6 +86,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : null,
     loginMaxPerMinute: 10,
     automationsAutoStart: true,
+    email: env.RESEND_API_KEY
+      ? { resendApiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM || 'Browtique <onboarding@resend.dev>' }
+      : null,
     whatsapp: whatsappConfig(env),
   };
 }

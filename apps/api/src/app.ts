@@ -1,4 +1,5 @@
 import cookie from '@fastify/cookie';
+import { createResendMailer, type Mailer } from './modules/email/mailer';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -48,6 +49,7 @@ export async function buildApp({
   whatsapp = createProviderFromConfig(config),
   events = new EventHub(),
   ai = createAnthropicAi(),
+  mailer,
   logger = false,
 }: {
   db: Db;
@@ -56,6 +58,7 @@ export async function buildApp({
   whatsapp?: WhatsAppProvider;
   events?: EventHub;
   ai?: AiClient | null;
+  mailer?: Mailer | null;
   logger?: boolean;
 }) {
   const app = Fastify({ logger, trustProxy: true });
@@ -70,7 +73,10 @@ export async function buildApp({
   installErrorHandler(app, Boolean(config.webDistDir));
 
   installAuth(app, db);
-  const ctx: Ctx = { db, config, storage, whatsapp, events, ai };
+  const ctx: Ctx = {
+    db, config, storage, whatsapp, events, ai,
+    mailer: mailer === undefined ? (config.email ? createResendMailer(config.email) : null) : mailer,
+  };
   registerAuthRoutes(app, ctx);
   registerUserRoutes(app, ctx);
   registerPermissionRoutes(app, ctx);

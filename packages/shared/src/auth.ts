@@ -16,6 +16,8 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Informe a senha.'),
 });
 
+export const forgotPasswordSchema = z.object({ email });
+
 export const acceptInviteSchema = z.object({
   token: z.string().min(20, 'Link inválido.'),
   password: passwordSchema,
