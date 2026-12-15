@@ -164,7 +164,7 @@ function History({ clientId }: { clientId: string }) {
             <p className="text-xs text-tinta/55">Último atendimento</p>
             <p className="font-semibold">
               {lastVisit ? formatNumericDate(lastVisit) : "—"}
-              {daysSince !== null && (
+              {daysSince !== null && daysSince >= 0 && (
                 <span className="font-normal text-tinta/55">
                   {" "}
                   · {daysSince === 0 ? "hoje" : daysSince === 1 ? "há 1 dia" : `há ${daysSince} dias`}

@@ -7,7 +7,7 @@ import {
   type Appointment,
   type Block,
 } from '@browtique/shared';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const WEEKDAY_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 import { api, errorMessage } from '../api';
@@ -56,12 +56,17 @@ export function AgendaPage() {
   const from = dates[0]!;
   const to = dates[dates.length - 1]!;
 
+  // Só a resposta da última busca vale: se a data muda enquanto um dia ainda carrega,
+  // a resposta antiga (que pode chegar depois) não apaga os horários do dia novo.
+  const lastLoad = useRef(0);
   const load = useCallback(async () => {
+    const ticket = ++lastLoad.current;
     try {
       const [a, b] = await Promise.all([
         api<Appointment[]>(`/appointments?from=${from}&to=${to}`),
         api<Block[]>(`/blocks?from=${from}&to=${to}`),
       ]);
+      if (ticket !== lastLoad.current) return;
       setAppointments(a);
       setBlocks(b);
       setError(null);
