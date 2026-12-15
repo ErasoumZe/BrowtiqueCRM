@@ -30,6 +30,8 @@ e e-mail pelo **Resend**. Os arquivos já estão prontos:
    | `ANTHROPIC_API_KEY` | opcional: liga a IA |
    | `RESEND_API_KEY` | opcional: liga os e-mails (convite e nova senha) pela Resend |
    | `EMAIL_FROM` | remetente, com domínio verificado na Resend. Ex.: `Browtique <nao-responda@emails.seudominio.com.br>` |
+   | `GMAIL_USER` | **provisório**, só sem a Resend: Gmail que envia os e-mails |
+   | `GMAIL_APP_PASSWORD` | **provisório**: senha de app de 16 letras desse Gmail (não é a senha do Gmail) |
    | `META_*` e `WHATSAPP_WEBHOOK_SECRET` | só se usar a API oficial da Meta |
    | `S3_*` | opcional: fotos num bucket (Cloudflare R2). Sem isso, ficam no volume `browtique_data` |
 
@@ -77,3 +79,18 @@ O compose não publica portas no computador (é feito para o Coolify). Para o di
   `C:\Users\José\Backups\Browtique`. Guarda 30 dias no computador (`copias`) e os 7 mais recentes no OneDrive
   (`OneDrive\Backups Browtique`, que vai para a nuvem). Registro em `Backups\Browtique\backup.log`.
   Se aparecer "nao conectou no servidor", conferir a internet e se o servidor está no ar.
+
+## E-mail (convite e nova senha)
+
+**Hoje (provisório):** os e-mails saem por um Gmail pessoal (`GMAIL_USER` + `GMAIL_APP_PASSWORD`), com o nome
+"Browtique" e o endereço desse Gmail como remetente. Para criar a senha de app: ligar a verificação em duas etapas
+na conta Google e gerar em myaccount.google.com/apppasswords.
+
+**Quando a Browtique tiver domínio próprio (ex.: browtique.com.br):**
+1. Na Resend, adicionar o domínio, colocar os registros DNS na Cloudflare e esperar ficar *Verified*.
+2. Criar a chave (*Sending access*) e, no Coolify, pôr `RESEND_API_KEY` e
+   `EMAIL_FROM=Browtique <nao-responda@browtique.com.br>`. Com a chave, a Resend passa na frente do Gmail.
+3. Tirar `GMAIL_USER` e `GMAIL_APP_PASSWORD` do Coolify e apagar a senha de app na conta Google.
+4. Limpar o código provisório: apagar `apps/api/src/modules/email/gmail.provisorio.ts`, o campo `gmail`
+   em `config.ts` (e em `test/helpers.ts`), o ramo do Gmail em `defaultMailer` (`app.ts`), o teste
+   "Gmail provisório" em `test/email.test.ts` e a dependência: `npm rm nodemailer @types/nodemailer -w @browtique/api`.

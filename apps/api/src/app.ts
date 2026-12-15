@@ -1,5 +1,6 @@
 import cookie from '@fastify/cookie';
 import { createResendMailer, type Mailer } from './modules/email/mailer';
+import { createGmailMailer } from './modules/email/gmail.provisorio';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -42,6 +43,13 @@ import { registerQuickReplyRoutes } from './modules/whatsapp/quick-replies.route
 import { registerWhatsAppRoutes } from './modules/whatsapp/whatsapp.routes';
 import type { Storage } from './storage/storage';
 
+/** A Resend (domínio próprio) vem primeiro; o Gmail é provisório. */
+function defaultMailer(config: Config): Mailer | null {
+  if (config.email) return createResendMailer(config.email);
+  if (config.gmail) return createGmailMailer(config.gmail);
+  return null;
+}
+
 export async function buildApp({
   db,
   config,
@@ -75,7 +83,7 @@ export async function buildApp({
   installAuth(app, db);
   const ctx: Ctx = {
     db, config, storage, whatsapp, events, ai,
-    mailer: mailer === undefined ? (config.email ? createResendMailer(config.email) : null) : mailer,
+    mailer: mailer === undefined ? defaultMailer(config) : mailer,
   };
   registerAuthRoutes(app, ctx);
   registerUserRoutes(app, ctx);

@@ -23,6 +23,7 @@ export const testConfig: Config = {
   loginMaxPerMinute: 10,
   automationsAutoStart: false,
   email: null,
+  gmail: null,
   whatsapp: {
     provider: 'simulador',
     webhookSecret: 'segredo-de-teste',

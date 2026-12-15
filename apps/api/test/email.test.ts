@@ -126,3 +126,15 @@ describe('Resend', () => {
     await expect(mailer({ to: 'a@b.com', subject: 's', html: 'h', text: 't' })).rejects.toThrow(/403/);
   });
 });
+
+describe('Gmail provisório', () => {
+  it('liga com GMAIL_USER e a senha de app (sem espaços); a Resend tem prioridade', async () => {
+    const { loadConfig } = await import('../src/config');
+    const gmailOnly = loadConfig({ GMAIL_USER: 'eu@gmail.com', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop' });
+    expect(gmailOnly.gmail).toEqual({ user: 'eu@gmail.com', appPassword: 'abcdefghijklmnop', fromName: 'Browtique' });
+    expect(gmailOnly.email).toBeNull();
+    expect(loadConfig({}).gmail).toBeNull();
+    const both = loadConfig({ GMAIL_USER: 'eu@gmail.com', GMAIL_APP_PASSWORD: 'x', RESEND_API_KEY: 're_1', EMAIL_FROM: 'B <a@b.com>' });
+    expect(both.email).toEqual({ resendApiKey: 're_1', from: 'B <a@b.com>' });
+  });
+});

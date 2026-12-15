@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { WA_PROVIDERS, type WaProvider } from '@browtique/shared';
 import type { EmailConfig } from './modules/email/mailer';
+import type { GmailConfig } from './modules/email/gmail.provisorio';
 
 export interface Config {
   appUrl: string;
@@ -14,6 +15,8 @@ export interface Config {
   automationsAutoStart: boolean;
   /** Envio de e-mails (convite, nova senha) pela Resend; null = desligado. */
   email: EmailConfig | null;
+  /** PROVISÓRIO: envio pelo Gmail até haver domínio próprio (usado só sem a Resend). */
+  gmail: GmailConfig | null;
   whatsapp: {
     provider: WaProvider;
     /** Segredo na URL do webhook; sem ele, o webhook fica desligado. */
@@ -89,6 +92,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     email: env.RESEND_API_KEY
       ? { resendApiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM || 'Browtique <onboarding@resend.dev>' }
       : null,
+    gmail:
+      env.GMAIL_USER && env.GMAIL_APP_PASSWORD
+        ? { user: env.GMAIL_USER, appPassword: env.GMAIL_APP_PASSWORD.replace(/\s+/g, ''), fromName: 'Browtique' }
+        : null,
     whatsapp: whatsappConfig(env),
   };
 }
