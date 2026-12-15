@@ -136,6 +136,8 @@ describe('confirmação de horário', () => {
     const appt = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, admin)).json();
     expect(appt.find((a: { id: string }) => a.id === apptId).status).toBe('confirmado');
     expect(sim.sent.at(-1)!.text).toBe('Perfeito, Ana! Horário confirmado ✅ Até lá!');
+    const hist = (await call(app, 'GET', `/api/appointments/${apptId}/status-history`, admin)).json();
+    expect(hist.at(-1)).toMatchObject({ status: 'confirmado', source: 'cliente', by: null });
     expect((await queue('historico'))[0]).toMatchObject({ kind: 'confirmacao', status: 'enviada', note: 'A cliente confirmou' });
   });
 

@@ -22,6 +22,7 @@ import {
   type Repeat,
 } from '@browtique/shared';
 import type { Ctx } from '../../context';
+import { recordStatus } from '../schedule/schedule.repo';
 import type { Db } from '../../db/db';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
@@ -647,11 +648,13 @@ export async function handleInbound(ctx: Ctx, message: InboundText) {
   ]);
   if (answer === 'confirmar') {
     // Confirma a visita inteira (todos os serviços do bloco).
-    await db.query(
+    const { rows: confirmed } = await db.query<{ id: string }>(
       `UPDATE appointments SET status = 'confirmado', updated_at = now()
-        WHERE (id = $1 OR visit_id = (SELECT visit_id FROM appointments WHERE id = $1 AND visit_id IS NOT NULL)) AND status = 'agendado'`,
+        WHERE (id = $1 OR visit_id = (SELECT visit_id FROM appointments WHERE id = $1 AND visit_id IS NOT NULL)) AND status = 'agendado'
+        RETURNING id`,
       [pending.appointment_id],
     );
+    await recordStatus(db, confirmed.map((r) => r.id), 'confirmado', 'cliente', null);
     await writeAudit(db, { actorUserId: null, action: 'appointment.confirmed_by_client', target: pending.appointment_id });
     if (settings.confirmation.thanksText) await sendMessage(ctx, null, message.conversationId, fillTemplate(settings.confirmation.thanksText, { primeiroNome: first }));
   } else {

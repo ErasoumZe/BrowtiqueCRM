@@ -33,6 +33,7 @@ describe('migrate', () => {
       'anamnesis_templates',
       'api_keys',
       'appointment_products',
+      'appointment_status_history',
       'appointments',
       'audit_log',
       'automation_queue',

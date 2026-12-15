@@ -197,6 +197,18 @@ export const STATUS_LABELS: Record<AppointmentStatus, string> = {
   cancelado: 'Cancelado',
 };
 
+/** Quem mudou a situação: alguém da equipe, a própria cliente (pelo WhatsApp) ou o sistema (robô, integração). */
+export type StatusSource = 'equipe' | 'cliente' | 'sistema';
+
+export interface StatusChange {
+  status: AppointmentStatus;
+  source: StatusSource;
+  /** Nome de quem mudou, quando foi alguém da equipe. */
+  by: string | null;
+  /** Data e hora (ISO). */
+  at: string;
+}
+
 export const appointmentCreateSchema = z
   .object({
     clientId: z.uuid('Cliente inválida.').optional(),

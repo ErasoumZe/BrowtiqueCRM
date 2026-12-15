@@ -1,4 +1,4 @@
-import { utcToSp, type Appointment, type AppointmentStatus, type Block } from '@browtique/shared';
+import { utcToSp, type Appointment, type AppointmentStatus, type Block, type StatusChange, type StatusSource } from '@browtique/shared';
 import type { Db } from '../../db/db';
 
 /** Período em UTC (ISO), fim exclusivo. */
@@ -136,7 +136,35 @@ export async function insertAppointment(
      VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7, $8) RETURNING id`,
     [data.clientId, data.professionalId, data.serviceId, data.period.from, data.period.to, data.createdBy, data.seriesId ?? null, data.visitId ?? null],
   );
-  return rows[0]!.id;
+  const id = rows[0]!.id;
+  await recordStatus(db, [id], 'agendado', data.createdBy ? 'equipe' : 'sistema', data.createdBy);
+  return id;
+}
+
+/** Anota a nova situação na linha do tempo de cada horário. */
+export async function recordStatus(
+  db: Db,
+  ids: string[],
+  status: AppointmentStatus,
+  source: StatusSource,
+  actorId: string | null,
+): Promise<void> {
+  if (!ids.length) return;
+  await db.query(
+    `INSERT INTO appointment_status_history (appointment_id, status, source, actor_user_id)
+     SELECT unnest($1::uuid[]), $2, $3, $4`,
+    [ids, status, source, actorId],
+  );
+}
+
+export async function listStatusHistory(db: Db, appointmentId: string): Promise<StatusChange[]> {
+  const { rows } = await db.query<{ status: AppointmentStatus; source: StatusSource; by: string | null; at: Date }>(
+    `SELECT h.status, h.source, u.name AS by, h.changed_at AS at
+       FROM appointment_status_history h LEFT JOIN users u ON u.id = h.actor_user_id
+      WHERE h.appointment_id = $1 ORDER BY h.changed_at, h.id`,
+    [appointmentId],
+  );
+  return rows.map((r) => ({ status: r.status, source: r.source, by: r.by, at: new Date(r.at).toISOString() }));
 }
 
 export async function updateAppointment(

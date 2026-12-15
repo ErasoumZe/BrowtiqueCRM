@@ -162,6 +162,33 @@ describe('marcar horário', () => {
   });
 });
 
+describe('linha do tempo da situação', () => {
+  it('guarda cada troca, com quem mudou; remarcar sem mudar situação não anota', async () => {
+    const appt = (await book('14:00')).json();
+    await patch(appt.id, { time: '15:00' });
+    await patch(appt.id, { status: 'confirmado' });
+    await patch(appt.id, { status: 'confirmado', notes: 'oi' });
+    await patch(appt.id, { status: 'atendido' });
+    const res = await call(app, 'GET', `/api/appointments/${appt.id}/status-history`, julya);
+    expect(res.statusCode).toBe(200);
+    const h = res.json();
+    expect(h.map((x: { status: string }) => x.status)).toEqual(['agendado', 'confirmado', 'atendido']);
+    expect(h.every((x: { source: string; by: string }) => x.source === 'equipe' && x.by)).toBe(true);
+  });
+
+  it('cancelar a série anota o cancelamento de cada horário', async () => {
+    const first = (await book('14:00', { repeat: { freq: 'semanal', end: { type: 'vezes', count: 2 } } })).json().id;
+    await call(app, 'POST', `/api/appointments/${first}/cancel-series`, julya);
+    const h = (await call(app, 'GET', `/api/appointments/${first}/status-history`, julya)).json();
+    expect(h.at(-1)).toMatchObject({ status: 'cancelado', source: 'equipe' });
+  });
+
+  it('horário que não existe responde 404', async () => {
+    const res = await call(app, 'GET', '/api/appointments/00000000-0000-4000-8000-000000000000/status-history', julya);
+    expect(res.statusCode).toBe(404);
+  });
+});
+
 describe('remarcar e mudar situação', () => {
   it('cancelar libera o horário', async () => {
     const first = (await book('14:00')).json();

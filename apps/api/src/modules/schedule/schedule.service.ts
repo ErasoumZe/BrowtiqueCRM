@@ -31,6 +31,7 @@ import {
   insertAppointment,
   insertBlock,
   updateAppointment,
+  recordStatus,
   type Period,
 } from './schedule.repo';
 
@@ -326,6 +327,9 @@ export async function changeAppointment(
           [siblingRows.map((r) => r.id), patch.status ?? null, patch.clientId ?? null],
         );
       }
+      if (patch.status && patch.status !== current.status) {
+        await recordStatus(tx, [id, ...siblingRows.map((r) => r.id)], patch.status, 'equipe', actorId);
+      }
       await writeAudit(tx, {
         actorUserId: actorId,
         action: 'appointment.updated',
@@ -467,6 +471,7 @@ export async function cancelSeries(db: Db, actorId: string, id: string): Promise
       WHERE series_id = $1 AND starts_at >= $2 AND status IN ('agendado', 'confirmado') RETURNING id`,
     [rows[0].series_id, rows[0].starts_at],
   );
+  await recordStatus(db, done.map((r) => (r as { id: string }).id), 'cancelado', 'equipe', actorId);
   await writeAudit(db, { actorUserId: actorId, action: 'appointment.series_cancelled', target: id, details: { count: done.length } });
   return done.length;
 }

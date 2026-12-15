@@ -4,8 +4,8 @@ import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { requireAnyScreen, requireScreen } from '../auth/guards';
 import { getClient } from '../clients/clients.service';
-import { findAppointment, listAppointments, listBlocks, listClientAppointments } from './schedule.repo';
-import { AppError } from '../../http/errors';
+import { findAppointment, listAppointments, listBlocks, listClientAppointments, listStatusHistory } from './schedule.repo';
+import { AppError, notFound } from '../../http/errors';
 import { PAYMENT_METHODS, utcToSp, type Me } from '@browtique/shared';
 import { sellProducts } from '../inventory/inventory.service';
 import {
@@ -116,6 +116,13 @@ export function registerScheduleRoutes(app: FastifyInstance, { db }: Ctx): void 
     }
     const removed = await removeBlock(db, user.id, id, serie);
     return { ok: true, removed };
+  });
+
+  app.get('/api/appointments/:id/status-history', async (req) => {
+    requireAnyScreen(req, ['clientes', 'agenda']);
+    const { id } = idParams.parse(req.params);
+    if (!(await findAppointment(db, id))) throw notFound('Agendamento');
+    return listStatusHistory(db, id);
   });
 
   app.get('/api/clients/:id/appointments', async (req) => {
