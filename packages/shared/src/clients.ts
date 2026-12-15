@@ -115,6 +115,9 @@ export const clientInputSchema = z.object({
     .transform((v) => v || null)
     .refine((v) => v === null || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'E-mail inválido.'),
   city: optionalText(80),
+  address: optionalText(200),
+  /** Observação sobre a cliente (preferências, alergias que não são da ficha, etc.). */
+  notes: optionalText(1000),
   leadSource: optionalText(40),
   /** Cor da cliente na agenda (uma das opções criadas pela equipe); null = sem cor. */
   colorId: z.uuid('Cor inválida.').nullish().transform((v) => v ?? null),
@@ -152,6 +155,8 @@ export interface Client {
   cpf: string | null;
   email: string | null;
   city: string | null;
+  address: string | null;
+  notes: string | null;
   /** De onde conheceu o studio (Instagram, indicação…). */
   leadSource: string | null;
   /** Cor na agenda (ex.: azul "Cliente nova"). */
@@ -187,6 +192,19 @@ export const leadSourceSchema = z.object({ name: z.string().trim().min(1, 'Escre
 export interface ClientList {
   items: Client[];
   total: number;
+}
+
+/** Listas prontas, como no MinhaAgenda: quem está na hora de voltar, quem sumiu e quem faz aniversário. */
+export const CLIENT_SEGMENTS = ['retornos', 'sumidas', 'aniversariantes'] as const;
+export type ClientSegment = (typeof CLIENT_SEGMENTS)[number];
+
+export interface SegmentItem {
+  client: Client;
+  /** Última visita (atendimento concluído), YYYY-MM-DD. */
+  lastVisit: string | null;
+  /** Retornos: serviço e data sugerida para voltar (YYYY-MM-DD). */
+  service?: string;
+  dueDate?: string;
 }
 
 export interface ImportPreview {

@@ -1,9 +1,9 @@
-import { clientInputSchema, clientPatchSchema, importRowsSchema } from '@browtique/shared';
+import { CLIENT_SEGMENTS, clientInputSchema, clientPatchSchema, importRowsSchema } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { requireAdmin, requireAnyScreen, requireScreen } from '../auth/guards';
-import { findSimilar, searchClients } from './clients.repo';
+import { findSimilar, listAniversariantes, listRetornos, listSumidas, searchClients } from './clients.repo';
 import {
   createClient,
   editClient,
@@ -26,6 +26,22 @@ export function registerClientRoutes(app: FastifyInstance, { db, storage }: Ctx)
     requireAnyScreen(req, ['clientes', 'agenda', 'ficha_clinica']);
     const { q, offset } = listQuery.parse(req.query);
     return searchClients(db, q, offset);
+  });
+
+  // Listas prontas: quem está na hora de voltar, quem sumiu e as aniversariantes do mês.
+  app.get('/api/clients/segment/:kind', async (req) => {
+    requireAnyScreen(req, ['clientes', 'agenda']);
+    const { kind } = z.object({ kind: z.enum(CLIENT_SEGMENTS) }).parse(req.params);
+    const query = z
+      .object({
+        days: z.coerce.number().int().min(15).max(1095).default(90),
+        month: z.coerce.number().int().min(1).max(12).optional(),
+      })
+      .parse(req.query);
+    if (kind === 'sumidas') return listSumidas(db, query.days);
+    if (kind === 'retornos') return listRetornos(db);
+    const month = query.month ?? Number(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo', month: 'numeric' }));
+    return listAniversariantes(db, month);
   });
 
   app.get('/api/clients/similar', async (req) => {

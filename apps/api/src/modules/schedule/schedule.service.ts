@@ -191,7 +191,7 @@ function bookInTransaction(
     db.transaction(async (tx) => {
       const clientId = input.clientId
         ? (await getClient(tx, input.clientId)).id
-        : (await createClient(tx, actorId, { cpf: null, email: null, city: null, ...input.newClient!, leadSource: input.newClient!.leadSource ?? null, colorId: input.newClient!.colorId ?? null })).id;
+        : (await createClient(tx, actorId, { cpf: null, email: null, city: null, address: null, notes: null, ...input.newClient!, leadSource: input.newClient!.leadSource ?? null, colorId: input.newClient!.colorId ?? null })).id;
       const service = await findService(tx, input.serviceId);
       const start = toMinutes(input.time);
       const end = input.endTime ? toMinutes(input.endTime) : start + (service?.durationMin ?? 0);

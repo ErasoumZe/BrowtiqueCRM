@@ -103,6 +103,9 @@ export const DEFAULT_COMMISSION_PCT = 50;
 const commissionPct = z.number().int().min(0, 'Comissão entre 0 e 100%.').max(100, 'Comissão entre 0 e 100%.');
 const serviceName = z.string().trim().min(2, 'Informe o nome do serviço.').max(80);
 
+/** Retorno sugerido do serviço, em dias (ex.: design a cada 20 dias); null = sem retorno. */
+const returnDays = z.number().int().min(1, 'Retorno de pelo menos 1 dia.').max(730, 'Retorno de no máximo 730 dias.').nullable();
+
 export const serviceSchema = z.object({
   name: serviceName,
   durationMin,
@@ -110,6 +113,7 @@ export const serviceSchema = z.object({
   cardPriceCents: cardPriceCents.optional(),
   commissionPct: commissionPct.optional(),
   active: z.boolean().optional(),
+  returnDays: returnDays.optional(),
 });
 export type ServiceInput = z.infer<typeof serviceSchema>;
 
@@ -121,6 +125,7 @@ export const servicePatchSchema = z
     cardPriceCents: cardPriceCents.optional(),
     commissionPct: commissionPct.optional(),
     active: z.boolean().optional(),
+    returnDays: returnDays.optional(),
   })
   .refine(notEmpty, 'Nada para alterar.');
 export type ServicePatch = z.infer<typeof servicePatchSchema>;
@@ -263,6 +268,8 @@ export interface Service {
   cardPriceCents: number | null;
   commissionPct: number;
   active: boolean;
+  /** Retorno sugerido em dias; null = o serviço não entra na lista de retornos. */
+  returnDays: number | null;
 }
 
 export interface Professional {

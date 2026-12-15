@@ -74,6 +74,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
   const [cardPrice, setCardPrice] = useState(service?.cardPriceCents ? centsToMoney(service.cardPriceCents) : '');
   const [share, setShare] = useState(String(service?.commissionPct ?? DEFAULT_COMMISSION_PCT));
   const [active, setActive] = useState(service?.active ?? true);
+  const [returnDays, setReturnDays] = useState(service?.returnDays ? String(service.returnDays) : '');
   const { busy, error, submit } = useSubmit(async () => {
     const body = {
       name,
@@ -82,6 +83,7 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
       cardPriceCents: moneyToCents(cardPrice) && moneyToCents(cardPrice) !== moneyToCents(price) ? moneyToCents(cardPrice) : null,
       commissionPct: Number(share),
       active,
+      returnDays: returnDays ? Number(returnDays) : null,
     };
     if (service) await api(`/services/${service.id}`, { method: 'PATCH', body });
     else await api('/services', { method: 'POST', body });
@@ -120,6 +122,16 @@ function ServiceForm({ service, onDone }: { service?: Service; onDone: () => Pro
           value={cardPrice}
           onChange={(e) => setCardPrice(maskMoney(e.target.value))}
           hint="Só se for diferente. As taxas das maquininhas ficam em Pagamentos."
+        />
+        <Field
+          label="Retorno sugerido (dias)"
+          type="number"
+          min={1}
+          max={730}
+          placeholder="Sem retorno"
+          value={returnDays}
+          onChange={(e) => setReturnDays(e.target.value)}
+          hint="Ex.: design a cada 20 dias. A cliente entra em Clientes › Retornos quando chega a hora de voltar."
         />
         <Field
           label="Parte da profissional (%)"
@@ -175,6 +187,7 @@ function ServicesTab({ catalog, reload }: TabProps) {
                 <p className="text-sm text-tinta/60">
                   {s.durationMin} min · {s.priceCents > 0 ? formatPrice(s.priceCents) : 'sob consulta'}
                   {s.cardPriceCents ? ` (${formatPrice(s.cardPriceCents)} no cartão)` : ''} · {s.commissionPct}% para a profissional
+                  {s.returnDays ? ` · retorno em ${s.returnDays} dias` : ''}
                   {!s.active && ' · inativo'}
                 </p>
               </div>

@@ -1,4 +1,5 @@
 import {
+  formatPrice,
   formatPhone,
   STATUS_LABELS,
   type Appointment,
@@ -96,9 +97,16 @@ function Timeline({ appointmentId }: { appointmentId: string }) {
   );
 }
 
+const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+
 function History({ clientId }: { clientId: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [items, setItems] = useState<Appointment[] | null>(null);
+  const thisYear = new Date().getFullYear();
+  const [period, setPeriod] = useState<"tudo" | "ano" | "mes">("tudo");
+  const [year, setYear] = useState(thisYear);
+  const [month, setMonth] = useState(new Date().getMonth() + 1);
 
   useEffect(() => {
     api<Appointment[]>(`/clients/${clientId}/appointments`)
@@ -111,6 +119,23 @@ function History({ clientId }: { clientId: string }) {
     if (a.status === "atendido" && !lastByService.has(a.service.name))
       lastByService.set(a.service.name, a.date);
   }
+
+  // Resumo como no MinhaAgenda: última visita (há quantos dias) e quanto ela gastou no ano.
+  const lastVisit = (items ?? []).find((a) => a.status === "atendido")?.date ?? null;
+  const daysSince = lastVisit
+    ? Math.round((Date.parse(`${todayIso()}T12:00:00`) - Date.parse(`${lastVisit}T12:00:00`)) / 86_400_000)
+    : null;
+  const spentYear = (items ?? [])
+    .filter((a) => a.status === "atendido" && a.date.startsWith(String(thisYear)))
+    .reduce((sum, a) => sum + a.priceCents, 0);
+  const years = [...new Set((items ?? []).map((a) => Number(a.date.slice(0, 4))))].sort((a, b) => b - a);
+  const shown = (items ?? []).filter((a) =>
+    period === "tudo"
+      ? true
+      : period === "ano"
+        ? a.date.startsWith(String(year))
+        : a.date.startsWith(`${year}-${String(month).padStart(2, "0")}`),
+  );
 
   const count = (st: Appointment["status"]) =>
     (items ?? []).filter((a) => a.status === st).length;
@@ -133,6 +158,26 @@ function History({ clientId }: { clientId: string }) {
   return (
     <>
       <SectionTitle>Histórico</SectionTitle>
+      {summary.length > 0 && (
+        <div className="mb-2 grid grid-cols-2 gap-2" aria-label="Última visita e gasto no ano">
+          <div className="rounded-2xl bg-white px-4 py-2.5 ring-1 ring-linha">
+            <p className="text-xs text-tinta/55">Último atendimento</p>
+            <p className="font-semibold">
+              {lastVisit ? formatNumericDate(lastVisit) : "—"}
+              {daysSince !== null && (
+                <span className="font-normal text-tinta/55">
+                  {" "}
+                  · {daysSince === 0 ? "hoje" : daysSince === 1 ? "há 1 dia" : `há ${daysSince} dias`}
+                </span>
+              )}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white px-4 py-2.5 ring-1 ring-linha">
+            <p className="text-xs text-tinta/55">Gasto em {thisYear}</p>
+            <p className="font-semibold tabular-nums">{formatPrice(spentYear)}</p>
+          </div>
+        </div>
+      )}
       {summary.length > 0 && (
         <div
           className="mb-3 grid grid-cols-3 gap-2"
@@ -161,15 +206,67 @@ function History({ clientId }: { clientId: string }) {
             .join(" · ")}
         </p>
       )}
+      {(items?.length ?? 0) > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Período do histórico">
+          {(["tudo", "ano", "mes"] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setPeriod(p)}
+              aria-pressed={period === p}
+              className={`h-9 rounded-full px-3.5 text-sm font-medium transition ${
+                period === p ? "bg-bordo text-white" : "bg-tinta/[0.06] text-tinta hover:bg-tinta/[0.1]"
+              }`}
+            >
+              {p === "tudo" ? "Tudo" : p === "ano" ? "Anual" : "Mensal"}
+            </button>
+          ))}
+          {period !== "tudo" && (
+            <select
+              aria-label="Ano"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="h-9 rounded-full border border-linha bg-white px-3 text-sm"
+            >
+              {(years.includes(thisYear) ? years : [thisYear, ...years]).map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          )}
+          {period === "mes" && (
+            <select
+              aria-label="Mês"
+              value={month}
+              onChange={(e) => setMonth(Number(e.target.value))}
+              className="h-9 rounded-full border border-linha bg-white px-3 text-sm"
+            >
+              {MONTHS.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
+          {period !== "tudo" && (
+            <span className="text-sm text-tinta/55">
+              {shown.length === 1 ? "1 horário" : `${shown.length} horários`}
+            </span>
+          )}
+        </div>
+      )}
       {items === null ? (
         <p className="text-sm text-tinta/50">Carregando…</p>
       ) : items.length === 0 ? (
         <Empty icon={<CalendarDays className="size-7" strokeWidth={1.5} />}>
           Nenhum atendimento ainda.
         </Empty>
+      ) : shown.length === 0 ? (
+        <p className="text-sm text-tinta/50">Nenhum horário neste período.</p>
       ) : (
         <ul className="list-card">
-          {items.map((a) => (
+          {shown.map((a) => (
             <li key={a.id}>
               <button
                 type="button"
@@ -179,7 +276,7 @@ function History({ clientId }: { clientId: string }) {
               >
                 <div className="w-20 shrink-0 text-sm">
                   <p className="font-medium tabular-nums">
-                    {formatNumericDate(a.date).slice(0, 5)}
+                    {formatNumericDate(a.date).slice(0, a.date.startsWith(String(thisYear)) ? 5 : 10)}
                   </p>
                   <p className="text-tinta/45 tabular-nums">{a.start}</p>
                 </div>
@@ -190,6 +287,9 @@ function History({ clientId }: { clientId: string }) {
                     {a.notes ? ` · 📝 ${a.notes}` : ""}
                   </p>
                 </div>
+                <span className="hidden text-sm text-tinta/60 tabular-nums sm:inline">
+                  {a.priceCents > 0 ? formatPrice(a.priceCents) : ""}
+                </span>
                 <span className="flex items-center gap-1.5 text-sm text-tinta/60">
                   <span
                     className={`size-2 rounded-full ${STATUS_DOT[a.status]}`}
@@ -334,6 +434,12 @@ export function ClientPage() {
           </InfoRow>
           <InfoRow label="Cidade">
             {client.city || <span className="text-tinta/35">—</span>}
+          </InfoRow>
+          <InfoRow label="Endereço">
+            {client.address || <span className="text-tinta/35">—</span>}
+          </InfoRow>
+          <InfoRow label="Observação">
+            {client.notes ? <span className="whitespace-pre-line">{client.notes}</span> : <span className="text-tinta/35">—</span>}
           </InfoRow>
           <InfoRow label="Segmentação">
             {client.leadSource || <span className="text-tinta/35">—</span>}

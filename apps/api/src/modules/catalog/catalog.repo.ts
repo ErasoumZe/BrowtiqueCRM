@@ -18,6 +18,7 @@ interface ServiceRow {
   card_price_cents: number | null;
   commission_pct: number;
   active: boolean;
+  return_days: number | null;
 }
 
 const toService = (r: ServiceRow): Service => ({
@@ -28,9 +29,10 @@ const toService = (r: ServiceRow): Service => ({
   cardPriceCents: r.card_price_cents,
   commissionPct: r.commission_pct,
   active: r.active,
+  returnDays: r.return_days,
 });
 
-const SERVICE_COLUMNS = 'id, name, duration_min, price_cents, card_price_cents, commission_pct, active';
+const SERVICE_COLUMNS = 'id, name, duration_min, price_cents, card_price_cents, commission_pct, active, return_days';
 
 export async function listServices(db: Db): Promise<Service[]> {
   const { rows } = await db.query<ServiceRow>(
@@ -49,9 +51,9 @@ export async function findService(db: Db, id: string): Promise<Service | null> {
 
 export async function insertService(db: Db, input: ServiceInput): Promise<Service> {
   const { rows } = await db.query<ServiceRow>(
-    `INSERT INTO services (name, duration_min, price_cents, commission_pct, active, card_price_cents)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${SERVICE_COLUMNS}`,
-    [input.name, input.durationMin, input.priceCents, input.commissionPct ?? DEFAULT_COMMISSION_PCT, input.active ?? true, input.cardPriceCents ?? null],
+    `INSERT INTO services (name, duration_min, price_cents, commission_pct, active, card_price_cents, return_days)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${SERVICE_COLUMNS}`,
+    [input.name, input.durationMin, input.priceCents, input.commissionPct ?? DEFAULT_COMMISSION_PCT, input.active ?? true, input.cardPriceCents ?? null, input.returnDays ?? null],
   );
   return toService(rows[0]!);
 }
@@ -64,9 +66,10 @@ export async function updateService(db: Db, id: string, p: ServicePatch): Promis
         price_cents = COALESCE($4::int, price_cents),
         active = COALESCE($5::boolean, active),
         commission_pct = COALESCE($6::int, commission_pct),
-        card_price_cents = CASE WHEN $7::boolean THEN $8::int ELSE card_price_cents END
+        card_price_cents = CASE WHEN $7::boolean THEN $8::int ELSE card_price_cents END,
+        return_days = CASE WHEN $9::boolean THEN $10::int ELSE return_days END
       WHERE id = $1 RETURNING ${SERVICE_COLUMNS}`,
-    [id, p.name ?? null, p.durationMin ?? null, p.priceCents ?? null, p.active ?? null, p.commissionPct ?? null, p.cardPriceCents !== undefined, p.cardPriceCents ?? null],
+    [id, p.name ?? null, p.durationMin ?? null, p.priceCents ?? null, p.active ?? null, p.commissionPct ?? null, p.cardPriceCents !== undefined, p.cardPriceCents ?? null, p.returnDays !== undefined, p.returnDays ?? null],
   );
   return rows[0] ? toService(rows[0]) : null;
 }

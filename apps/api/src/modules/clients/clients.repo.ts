@@ -1,4 +1,4 @@
-import { searchKey, type Client, type ClientInput, type ClientColor, type ClientList } from '@browtique/shared';
+import { searchKey, type Client, type ClientInput, type ClientColor, type ClientList, type SegmentItem } from '@browtique/shared';
 import type { Db } from '../../db/db';
 
 interface ClientRow {
@@ -9,6 +9,8 @@ interface ClientRow {
   cpf: string | null;
   email: string | null;
   city: string | null;
+  address: string | null;
+  notes: string | null;
   lead_source: string | null;
   color: ClientColor | null;
   anonymized_at: Date | null;
@@ -16,7 +18,7 @@ interface ClientRow {
   updated_at: Date;
 }
 
-const COLUMNS = `id, name, phone, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, cpf, email, city, lead_source,
+const COLUMNS = `id, name, phone, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, cpf, email, city, address, notes, lead_source,
   (SELECT json_build_object('id', cc.id, 'name', cc.name, 'color', cc.color, 'role', cc.role) FROM client_colors cc WHERE cc.id = clients.color_id) AS color,
   anonymized_at, created_at, updated_at`;
 export const PAGE_SIZE = 50;
@@ -29,6 +31,8 @@ const toClient = (r: ClientRow): Client => ({
   cpf: r.cpf,
   email: r.email,
   city: r.city,
+  address: r.address,
+  notes: r.notes,
   leadSource: r.lead_source,
   color: r.color,
   anonymized: r.anonymized_at !== null,
@@ -92,10 +96,10 @@ export async function findConflict(
 
 export async function insertClient(db: Db, input: ClientInput): Promise<Client> {
   const { rows } = await db.query<ClientRow>(
-    `INSERT INTO clients (name, search_name, phone, birth_date, cpf, email, city, lead_source, color_id)
-     VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, COALESCE($9::uuid, (SELECT id FROM client_colors WHERE role = 'nova')))
+    `INSERT INTO clients (name, search_name, phone, birth_date, cpf, email, city, lead_source, color_id, address, notes)
+     VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, COALESCE($9::uuid, (SELECT id FROM client_colors WHERE role = 'nova')), $10, $11)
      RETURNING ${COLUMNS}`,
-    [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf, input.email ?? null, input.city ?? null, input.leadSource ?? null, input.colorId ?? null],
+    [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf, input.email ?? null, input.city ?? null, input.leadSource ?? null, input.colorId ?? null, input.address ?? null, input.notes ?? null],
   );
   return toClient(rows[0]!);
 }
@@ -116,6 +120,8 @@ export async function updateClient(
         city = CASE WHEN $10::boolean THEN $11::text ELSE city END,
         lead_source = CASE WHEN $12::boolean THEN $13::text ELSE lead_source END,
         color_id = CASE WHEN $14::boolean THEN $15::uuid ELSE color_id END,
+        address = CASE WHEN $16::boolean THEN $17::text ELSE address END,
+        notes = CASE WHEN $18::boolean THEN $19::text ELSE notes END,
         updated_at = now()
       WHERE id = $1 RETURNING ${COLUMNS}`,
     [
@@ -134,6 +140,10 @@ export async function updateClient(
       patch.leadSource ?? null,
       patch.colorId !== undefined,
       patch.colorId ?? null,
+      patch.address !== undefined,
+      patch.address ?? null,
+      patch.notes !== undefined,
+      patch.notes ?? null,
     ],
   );
   return toClient(rows[0]!);
@@ -197,4 +207,71 @@ export async function bulkFillCpf(db: Db, rows: { phone: string; cpf: string }[]
       WHERE c.phone = x.phone AND c.cpf IS NULL`,
     [JSON.stringify(rows)],
   );
+}
+
+// ---------- Listas prontas (como no MinhaAgenda) ----------
+
+const SEGMENT_LIMIT = 300;
+const TODAY_SP = `(now() AT TIME ZONE 'America/Sao_Paulo')::date`;
+const LAST_VISIT = `(SELECT max((a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date) FROM appointments a
+                      WHERE a.client_id = c.id AND a.status = 'atendido')`;
+const NO_FUTURE = `NOT EXISTS (SELECT 1 FROM appointments f WHERE f.client_id = c.id
+                       AND f.status IN ('agendado', 'confirmado') AND f.starts_at > now())`;
+const PREFIXED = COLUMNS.replace(/\bclients\.color_id\b/, 'c.color_id')
+  .split(',')
+  .map((col) => col.trim())
+  .join(', ');
+
+type SegRow = ClientRow & { last_visit: string | null; service?: string; due_date?: string };
+const toItem = (r: SegRow): SegmentItem => ({
+  client: toClient(r),
+  lastVisit: r.last_visit,
+  ...(r.service ? { service: r.service, dueDate: r.due_date } : {}),
+});
+
+/** Sumidas: a última visita foi há `days` dias ou mais e não há horário marcado. */
+export async function listSumidas(db: Db, days: number): Promise<SegmentItem[]> {
+  const { rows } = await db.query<SegRow>(
+    `SELECT * FROM (
+        SELECT ${PREFIXED.replace(/(^|, )(id|name|phone|cpf|email|city|address|notes|lead_source|anonymized_at|created_at|updated_at)\b/g, '$1c.$2')},
+               to_char(${LAST_VISIT}, 'YYYY-MM-DD') AS last_visit
+          FROM clients c
+         WHERE c.anonymized_at IS NULL AND ${NO_FUTURE}) x
+      WHERE last_visit IS NOT NULL AND last_visit::date <= ${TODAY_SP} - $1::int
+      ORDER BY last_visit DESC LIMIT ${SEGMENT_LIMIT}`,
+    [days],
+  );
+  return rows.map(toItem);
+}
+
+/** Retornos: pelo retorno sugerido de cada serviço, quem já devia (ou vai, em até 7 dias) voltar e não marcou. */
+export async function listRetornos(db: Db): Promise<SegmentItem[]> {
+  const { rows } = await db.query<SegRow>(
+    `SELECT DISTINCT ON (c.id) ${PREFIXED.replace(/(^|, )(id|name|phone|cpf|email|city|address|notes|lead_source|anonymized_at|created_at|updated_at)\b/g, '$1c.$2')},
+            to_char(${LAST_VISIT}, 'YYYY-MM-DD') AS last_visit,
+            v.service, to_char(v.due, 'YYYY-MM-DD') AS due_date
+       FROM clients c
+       JOIN LATERAL (
+         SELECT s.name AS service, max((a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date) + s.return_days AS due
+           FROM appointments a JOIN services s ON s.id = a.service_id
+          WHERE a.client_id = c.id AND a.status = 'atendido' AND s.return_days IS NOT NULL
+          GROUP BY s.id, s.name, s.return_days
+       ) v ON v.due <= ${TODAY_SP} + 7
+      WHERE c.anonymized_at IS NULL AND ${NO_FUTURE}
+      ORDER BY c.id, v.due`,
+  );
+  return rows.map(toItem).sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? '')).slice(0, SEGMENT_LIMIT);
+}
+
+/** Aniversariantes do mês (1–12), em ordem de dia. */
+export async function listAniversariantes(db: Db, month: number): Promise<SegmentItem[]> {
+  const { rows } = await db.query<SegRow>(
+    `SELECT ${PREFIXED.replace(/(^|, )(id|name|phone|cpf|email|city|address|notes|lead_source|anonymized_at|created_at|updated_at)\b/g, '$1c.$2')},
+            to_char(${LAST_VISIT}, 'YYYY-MM-DD') AS last_visit
+       FROM clients c
+      WHERE c.anonymized_at IS NULL AND c.birth_date IS NOT NULL AND EXTRACT(MONTH FROM c.birth_date) = $1
+      ORDER BY EXTRACT(DAY FROM c.birth_date), c.search_name LIMIT ${SEGMENT_LIMIT}`,
+    [month],
+  );
+  return rows.map(toItem);
 }

@@ -12,6 +12,8 @@ export interface ClientFormValues {
   cpf: string;
   email: string;
   city: string;
+  address: string;
+  notes: string;
   leadSource: string;
   colorId: string | null;
 }
@@ -48,6 +50,8 @@ export function ClientForm({
   const [cpf, setCpf] = useState(formatCpf(initial?.cpf ?? null));
   const [email, setEmail] = useState(initial?.email ?? '');
   const [city, setCity] = useState(initial?.city ?? '');
+  const [address, setAddress] = useState(initial?.address ?? '');
+  const [notes, setNotes] = useState(initial?.notes ?? '');
   const [leadSource, setLeadSource] = useState(initial?.leadSource ?? '');
   const [colorId, setColorId] = useState<string | null>(initial?.color?.id ?? null);
   const [similar, setSimilar] = useState<Client[]>([]);
@@ -69,7 +73,7 @@ export function ClientForm({
     setBusy(true);
     setError(null);
     try {
-      await onSubmit({ name, phone, birthDate: brDateToIso(birthDate), cpf, email, city, leadSource, colorId });
+      await onSubmit({ name, phone, birthDate: brDateToIso(birthDate), cpf, email, city, address, notes, leadSource, colorId });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -117,8 +121,20 @@ export function ClientForm({
         />
         <Field label="E-mail (opcional)" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
         <Field label="Cidade (opcional)" autoComplete="off" value={city} onChange={(e) => setCity(e.target.value)} />
+        <Field label="Endereço (opcional)" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
         <LeadSourceSelect label="Segmentação (opcional)" value={leadSource} onChange={setLeadSource} />
       </div>
+      <label className="mb-4 block">
+        <span className="mb-1.5 block text-sm font-medium text-tinta/80">Observação (opcional)</span>
+        <textarea
+          value={notes}
+          maxLength={1000}
+          rows={2}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Preferências, como gosta de ser atendida, horários que prefere…"
+          className="w-full rounded-xl border border-linha bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-rosa"
+        />
+      </label>
       <ColorPicker defaultNew={!initial} value={colorId} onChange={setColorId} />
       {similar.length > 0 && (
         <div role="status" className="mb-4 rounded-lg bg-rosa/15 px-3 py-2 text-sm text-tinta">
