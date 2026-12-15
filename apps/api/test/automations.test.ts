@@ -364,3 +364,25 @@ describe('lembrete de visita com vários serviços', () => {
     expect(dia.map((a: { status: string }) => a.status)).toEqual(['confirmado', 'confirmado']);
   });
 });
+
+describe('pedir confirmação agora', () => {
+  it('manda o lembrete com Sim/Não na hora; o voto confirma; não repete o da véspera', async () => {
+    const apptId = await book();
+    // O pedido vale só para horário que ainda vai acontecer (os testes usam datas fixas de dezembro).
+    await db.query(`UPDATE appointments SET starts_at = now() + interval '1 day', ends_at = now() + interval '1 day 40 minutes' WHERE id = $1`, [apptId]);
+    const res = await call(app, 'POST', `/api/appointments/${apptId}/request-confirmation`, admin);
+    expect(res.json()).toEqual({ ok: true, queued: true });
+    const now = at('2026-12-07', '11:00');
+    // O pedido entra na fila para "agora" (hora real); no teste, o relógio é o de 07/12.
+    await db.query('UPDATE automation_queue SET due_at = $1', [now.toISOString()]);
+    expect(await sendNext(ctx, now)).toBe('enviada');
+    expect(sim.sent.at(-1)!.text).toContain('[escolha]');
+    // O lembrete da véspera não sai de novo (mesma chave).
+    await settings({ confirmation: { enabled: true, sendAt: '10:00' } });
+    expect(await plan(ctx, now)).toBe(0);
+    await clientSays('Sim, confirmo ✅');
+    expect((await db.query<{ status: string }>('SELECT status FROM appointments WHERE id = $1', [apptId])).rows[0]!.status).toBe('confirmado');
+    // Já confirmado: não pede de novo.
+    expect((await call(app, 'POST', `/api/appointments/${apptId}/request-confirmation`, admin)).statusCode).toBe(400);
+  });
+});

@@ -311,6 +311,15 @@ describe('histórico e enquete (conexão direta)', () => {
     expect(pollChoice(poll, vote('Sim, confirmo ✅'))).toBe('Sim, confirmo ✅');
     expect(pollChoice(poll, vote('Não, quero remarcar'))).toBe('Não, quero remarcar');
     expect(pollChoice(poll, vote(null))).toBeNull(); // tirou o voto
+    // Como chega do celular de verdade: o voto aberto vem em Uint8Array (não Buffer).
+    const real = [{ pollUpdateMessageKey: { id: 'v2' }, vote: { selectedOptions: [new Uint8Array(hash('Sim, confirmo ✅'))] } }];
+    expect(pollChoice(poll, real)).toBe('Sim, confirmo ✅');
+    // Trocou o voto: vale o mais recente.
+    const trocou = [
+      { pollUpdateMessageKey: { id: 'v3' }, senderTimestampMs: 1, vote: { selectedOptions: [new Uint8Array(hash('Sim, confirmo ✅'))] } },
+      { pollUpdateMessageKey: { id: 'v4' }, senderTimestampMs: 2, vote: { selectedOptions: [new Uint8Array(hash('Não, quero remarcar'))] } },
+    ];
+    expect(pollChoice(poll, trocou)).toBe('Não, quero remarcar');
   });
 });
 

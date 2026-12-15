@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +7,6 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   downloadMediaMessage,
-  getAggregateVotesInPollMessage,
   useMultiFileAuthState,
   type AuthenticationState,
   type WAMessage,
@@ -154,8 +154,26 @@ export function historyMessages(messages: unknown[], now = Date.now()): unknown[
 
 /** Voto numa enquete do studio → a opção escolhida (null se tirou o voto ou não deu para ler). */
 export function pollChoice(poll: unknown, pollUpdates: unknown[]): string | null {
-  const votes = getAggregateVotesInPollMessage({ message: poll as never, pollUpdates: pollUpdates as never });
-  return votes.find((v) => v.voters.length > 0 && v.name !== 'Unknown')?.name ?? null;
+  // O voto traz o "código" (sha256) da opção escolhida. Comparamos em hexadecimal: o voto aberto chega como
+  // Uint8Array, e a comparação do próprio Baileys (toString) não reconhece esse formato — todo voto virava "Unknown".
+  const m = obj(poll);
+  const creation = obj(m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3);
+  const options = Array.isArray(creation.options) ? creation.options : [];
+  const byHash = new Map<string, string>();
+  for (const o of options) {
+    const name = String(obj(o).optionName ?? '');
+    if (name) byHash.set(createHash('sha256').update(Buffer.from(name)).digest('hex'), name);
+  }
+  // Vale o voto mais recente (a cliente pode trocar ou tirar o voto).
+  const last = [...pollUpdates].sort((a, b) => Number(obj(a).senderTimestampMs ?? 0) - Number(obj(b).senderTimestampMs ?? 0)).at(-1);
+  const selected = obj(obj(last).vote).selectedOptions;
+  if (!Array.isArray(selected)) return null;
+  for (const h of selected) {
+    const hex = Buffer.from(h as Uint8Array).toString('hex');
+    const name = byHash.get(hex);
+    if (name) return name;
+  }
+  return null;
 }
 
 /** Converte "messages.update" (confirmações de entrega e leitura). */

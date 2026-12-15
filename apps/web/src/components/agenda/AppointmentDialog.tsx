@@ -589,7 +589,7 @@ export function EditAppointmentDialog({
         }}
       />
 
-      {me?.screens.includes('whatsapp') && <WhatsAppActions appointmentId={appointment.id} />}
+      {me?.screens.includes('whatsapp') && <WhatsAppActions appointmentId={appointment.id} canAskConfirmation={appointment.status === 'agendado'} />}
 
       {canReceive && appointment.status !== 'cancelado' && (
         <PaymentSection key={appointment.priceCents} appointment={appointment} onSaved={onSaved} />
@@ -604,8 +604,21 @@ export function EditAppointmentDialog({
  * abrir a conversa, mandar uma mensagem pronta já preenchida ou o lembrete com todos os horários do dia.
  * A mensagem entra no campo da conversa para revisar antes de enviar.
  */
-function WhatsAppActions({ appointmentId }: { appointmentId: string }) {
+function WhatsAppActions({ appointmentId, canAskConfirmation }: { appointmentId: string; canAskConfirmation: boolean }) {
   const navigate = useNavigate();
+  const [asked, setAsked] = useState(false);
+  async function askConfirmation() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/appointments/${appointmentId}/request-confirmation`, { method: 'POST' });
+      setAsked(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   const [data, setData] = useState<AppointmentMessages | null>(null);
   const [picking, setPicking] = useState(false);
   const [q, setQ] = useState('');
@@ -660,7 +673,17 @@ function WhatsAppActions({ appointmentId }: { appointmentId: string }) {
         >
           <CalendarClock className="size-4" /> Lembrete do dia
         </Button>
+        {canAskConfirmation && (
+          <Button variant="ghost" disabled={busy || asked} onClick={() => void askConfirmation()}>
+            <Check className="size-4" /> {asked ? 'Confirmação pedida' : 'Pedir confirmação (Sim/Não)'}
+          </Button>
+        )}
       </div>
+      {asked && (
+        <p className="mt-2 text-xs text-tinta/55">
+          O lembrete com os botões Sim/Não sai em até 1 minuto. Quando ela tocar em “Sim”, o horário fica confirmado sozinho.
+        </p>
+      )}
       {picking && data && (
         <Modal title={`Mensagem pronta para ${data.clientName.split(' ')[0]}`} onClose={() => setPicking(false)}>
           <input

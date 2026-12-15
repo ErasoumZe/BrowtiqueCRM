@@ -9,6 +9,7 @@ import { setAttention } from '../whatsapp/whatsapp.repo';
 import {
   cancelQueued,
   deleteRule,
+  enqueue,
   getSettings,
   appointmentMessages,
   handleInbound,
@@ -117,6 +118,24 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: Ctx): void {
     await cancelQueued(db, id);
     return { ok: true };
   });
+  // "Pedir confirmação agora" no horário: manda o lembrete com Sim/Não na hora (horário de hoje, ou para testar).
+  app.post('/api/appointments/:id/request-confirmation', async (req) => {
+    const user = requireScreen(req, 'agenda');
+    const { id } = idParams.parse(req.params);
+    const { rows } = await db.query<{ phone: string; name: string; status: string; future: boolean }>(
+      `SELECT c.phone, c.name, a.status, a.starts_at > now() AS future FROM appointments a JOIN clients c ON c.id = a.client_id WHERE a.id = $1`,
+      [id],
+    );
+    const a = rows[0];
+    if (!a) throw new AppError(404, 'not_found', 'Agendamento não encontrado.');
+    if (a.status !== 'agendado') throw new AppError(400, 'validation', 'Só dá para pedir confirmação de horário ainda "Agendado".');
+    if (!a.future) throw new AppError(400, 'validation', 'Este horário já passou.');
+    const item = { kind: 'confirmacao' as const, phone: a.phone, name: a.name, dueAt: new Date(), appointmentId: id, awaitingReply: true, createdBy: user.id };
+    // Usa a mesma chave do lembrete da véspera (assim ele não sai de novo); se já saiu, manda outra vez.
+    const queued = (await enqueue(db, { ...item, dedupeKey: `confirmacao:${id}` })) ?? (await enqueue(db, { ...item, dedupeKey: `confirmacao:${id}:${Date.now()}` }));
+    return { ok: true, queued: Boolean(queued) };
+  });
+
   app.post('/api/automations/run', async (req) => {
     requireAdmin(req);
     return { planned: await plan(ctx) };
