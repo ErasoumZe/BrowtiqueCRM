@@ -503,3 +503,49 @@ describe('visita com vários serviços (um bloco só)', () => {
     expect((await day()).filter((s: string) => s.includes('visita'))).toEqual(['09:00-09:40 cancelado visita', '09:40-10:40 cancelado visita']);
   });
 });
+
+describe('cores automáticas', () => {
+  const roles = async () => {
+    const ins = async (name: string, color: string, role: string) =>
+      (await db.query<{ id: string }>('INSERT INTO client_colors (name, color, role) VALUES ($1, $2, $3) RETURNING id', [name, color, role])).rows[0]!.id;
+    return { nova: await ins('Cliente nova', '#3b82f6', 'nova'), studio: await ins('Cliente do studio', '#bb6572', 'studio'), aniv: await ins('Aniversariante', '#eab308', 'aniversario') };
+  };
+  const colorOf = async (id: string) => (await db.query<{ color_id: string | null }>('SELECT color_id FROM clients WHERE id = $1', [id])).rows[0]!.color_id;
+
+  it('cliente cadastrada começa azul e vira "do studio" quando é atendida', async () => {
+    const r = await roles();
+    const nova = (await call(app, 'POST', '/api/clients', julya, { name: 'Bia', phone: '32991110000', birthDate: '1995-03-02' })).json();
+    expect(nova.color).toMatchObject({ id: r.nova, role: 'nova' });
+    const appt = (await call(app, 'POST', '/api/appointments', julya, { clientId: nova.id, professionalId: yaraId, serviceId: designId, date: TUESDAY, time: '10:00' })).json();
+    await patch(appt.id, { status: 'confirmado' });
+    expect(await colorOf(nova.id)).toBe(r.nova);
+    await patch(appt.id, { status: 'atendido' });
+    expect(await colorOf(nova.id)).toBe(r.studio);
+  });
+
+  it('cor escolhida à mão não muda ao ser atendida', async () => {
+    const r = await roles();
+    const vip = (await db.query<{ id: string }>("INSERT INTO client_colors (name, color) VALUES ('VIP', '#000000') RETURNING id")).rows[0]!.id;
+    await db.query('UPDATE clients SET color_id = $2 WHERE id = $1', [anaId, vip]);
+    const appt = (await book('10:00')).json();
+    await patch(appt.id, { status: 'atendido' });
+    expect(await colorOf(anaId)).toBe(vip);
+    expect(r.studio).toBeTruthy();
+  });
+
+  it('no dia do aniversário o horário aparece amarelo e com o aviso', async () => {
+    await roles();
+    await db.query("UPDATE clients SET birth_date = '1990-12-08' WHERE id = $1", [anaId]);
+    const appt = (await book('10:00')).json();
+    expect(appt.client).toMatchObject({ birthday: true, color: '#eab308' });
+    await db.query("UPDATE clients SET birth_date = '1990-05-10' WHERE id = $1", [anaId]);
+    const outro = (await call(app, 'GET', `/api/appointments?from=${TUESDAY}&to=${TUESDAY}`, julya)).json()[0];
+    expect(outro.client.birthday).toBe(false);
+  });
+
+  it('cor automática não pode ser apagada', async () => {
+    const r = await roles();
+    const res = await call(app, 'DELETE', `/api/client-colors/${r.nova}`, julya);
+    expect(res.statusCode).toBe(409);
+  });
+});

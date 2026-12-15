@@ -162,10 +162,15 @@ export interface Client {
 }
 
 /** Opção de cor que a equipe cria (nome + cor) e escolhe para cada cliente. */
+/** Papel das cores automáticas: nova (ao cadastrar), studio (depois do 1º atendimento), aniversario (no dia, na agenda). */
+export type ClientColorRole = 'nova' | 'studio' | 'aniversario';
+
 export interface ClientColor {
   id: string;
   name: string;
   color: string;
+  /** Cor automática (não pode ser apagada); null = cor criada pela equipe. */
+  role: ClientColorRole | null;
 }
 export const clientColorSchema = z.object({
   name: z.string().trim().min(1, 'Dê um nome para a cor.').max(40, 'Nome muito longo.'),

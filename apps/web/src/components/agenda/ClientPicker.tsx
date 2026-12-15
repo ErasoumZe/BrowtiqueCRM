@@ -93,7 +93,7 @@ export function ClientPicker({
           />
         </div>
         <LeadSourceSelect value={value.leadSource} onChange={(leadSource) => onChange({ ...value, leadSource })} />
-        <ColorPicker value={value.colorId} onChange={(colorId) => onChange({ ...value, colorId })} />
+        <ColorPicker defaultNew value={value.colorId} onChange={(colorId) => onChange({ ...value, colorId })} />
       </div>
     );
   }

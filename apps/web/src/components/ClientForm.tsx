@@ -119,7 +119,7 @@ export function ClientForm({
         <Field label="Cidade (opcional)" autoComplete="off" value={city} onChange={(e) => setCity(e.target.value)} />
         <LeadSourceSelect label="Segmentação (opcional)" value={leadSource} onChange={setLeadSource} />
       </div>
-      <ColorPicker value={colorId} onChange={setColorId} />
+      <ColorPicker defaultNew={!initial} value={colorId} onChange={setColorId} />
       {similar.length > 0 && (
         <div role="status" className="mb-4 rounded-lg bg-rosa/15 px-3 py-2 text-sm text-tinta">
           <p className="font-medium">Já existe cliente com nome parecido:</p>

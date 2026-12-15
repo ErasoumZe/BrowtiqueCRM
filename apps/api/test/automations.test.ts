@@ -206,7 +206,7 @@ describe('limites de envio', () => {
 
     await settings({ paused: false, dailyLimit: 1, birthday: { enabled: true, sendAt: '09:00' } });
     expect(await sendNext(ctx, at('2026-12-07', '10:00'))).toBe('enviada');
-    expect(sim.sent.at(-1)!.text).toContain('Oii Ana!! Tudo bem? Vimos que esse mês é o seu aniversário');
+    expect(sim.sent.at(-1)!.text).toContain('Oii Ana!! Tudo bem? Hoje é o seu aniversário');
   });
 
   it('respeita o intervalo entre mensagens', async () => {

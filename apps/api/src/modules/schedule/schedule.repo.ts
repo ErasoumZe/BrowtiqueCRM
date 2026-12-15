@@ -17,6 +17,7 @@ interface AppointmentRow {
   client_name: string;
   client_phone: string;
   client_color: string | null;
+  client_birthday: boolean;
   client_lead_source: string | null;
   products: { id: string; product_id: string; name: string; quantity: number; price_cents: number; sold: boolean }[] | null;
   professional_id: string;
@@ -34,7 +35,13 @@ interface AppointmentRow {
 const APPOINTMENT_SELECT = `
   SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, a.discount_pct, a.series_id, a.visit_id,
          c.id AS client_id, c.name AS client_name, c.phone AS client_phone, c.lead_source AS client_lead_source,
-         (SELECT cc.color FROM client_colors cc WHERE cc.id = c.color_id) AS client_color,
+         (c.birth_date IS NOT NULL
+           AND to_char(c.birth_date, 'MM-DD') = to_char(a.starts_at AT TIME ZONE 'America/Sao_Paulo', 'MM-DD')) AS client_birthday,
+         COALESCE(
+           CASE WHEN c.birth_date IS NOT NULL
+                 AND to_char(c.birth_date, 'MM-DD') = to_char(a.starts_at AT TIME ZONE 'America/Sao_Paulo', 'MM-DD')
+                THEN (SELECT cc.color FROM client_colors cc WHERE cc.role = 'aniversario') END,
+           (SELECT cc.color FROM client_colors cc WHERE cc.id = c.color_id)) AS client_color,
          (SELECT json_agg(json_build_object('id', ap.id, 'product_id', ap.product_id, 'name', pr.name, 'quantity', ap.quantity,
                  'price_cents', ap.price_cents, 'sold', ap.payment_id IS NOT NULL) ORDER BY ap.created_at)
             FROM appointment_products ap JOIN products pr ON pr.id = ap.product_id WHERE ap.appointment_id = a.id) AS products,
@@ -51,7 +58,7 @@ function toAppointment(r: AppointmentRow): Appointment {
   const start = utcToSp(r.starts_at);
   return {
     id: r.id,
-    client: { id: r.client_id, name: r.client_name, phone: r.client_phone, color: r.client_color, leadSource: r.client_lead_source },
+    client: { id: r.client_id, name: r.client_name, phone: r.client_phone, color: r.client_color, leadSource: r.client_lead_source, birthday: Boolean(r.client_birthday) },
     products: (r.products ?? []).map((p) => ({ id: p.id, productId: p.product_id, name: p.name, quantity: p.quantity, priceCents: p.price_cents, sold: p.sold })),
     professional: { id: r.professional_id, name: r.professional_name },
     service: { id: r.service_id, name: r.service_name },
@@ -150,6 +157,16 @@ export async function recordStatus(
   actorId: string | null,
 ): Promise<void> {
   if (!ids.length) return;
+  if (status === 'atendido') {
+    // Depois do primeiro atendimento, "Cliente nova" (ou sem cor) vira "Cliente do studio". Cor escolhida à mão fica.
+    await db.query(
+      `UPDATE clients c SET color_id = (SELECT id FROM client_colors WHERE role = 'studio'), updated_at = now()
+        WHERE c.id IN (SELECT client_id FROM appointments WHERE id = ANY($1::uuid[]))
+          AND EXISTS (SELECT 1 FROM client_colors WHERE role = 'studio')
+          AND (c.color_id IS NULL OR c.color_id = (SELECT id FROM client_colors WHERE role = 'nova'))`,
+      [ids],
+    );
+  }
   await db.query(
     `INSERT INTO appointment_status_history (appointment_id, status, source, actor_user_id)
      SELECT unnest($1::uuid[]), $2, $3, $4`,

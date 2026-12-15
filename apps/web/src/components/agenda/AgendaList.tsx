@@ -50,7 +50,7 @@ export function AgendaList({
                             {STATUS_LABELS[item.a.status]}
                           </span>
                         </span>
-                        <span className="mt-1 block font-medium">{item.a.client.name}</span>
+                        <span className="mt-1 block font-medium">{item.a.client.name}{item.a.client.birthday && <span title="Aniversário dela hoje"> 🎂</span>}</span>
                         <span className="block text-sm opacity-80">
                           {item.a.service.name} · {item.a.professional.name}
                           {item.a.notes && <span className="font-medium"> · 📝 {item.a.notes}</span>}

@@ -79,7 +79,7 @@ Valor: #valor
 Podemos confirmar?`;
 
 /** Aniversário (texto do studio, lido do vídeo da Julya de 08/12 — conferir). */
-export const BIRTHDAY_TEXT = `Oii #primeiroNome!! Tudo bem? Vimos que esse mês é o seu aniversário e estamos passando pra te desejar um feliz aniversário! 🎉✨ Que seu novo ciclo seja repleto de momentos felizes e muitas realizações.
+export const BIRTHDAY_TEXT = `Oii #primeiroNome!! Tudo bem? Hoje é o seu aniversário e estamos passando pra te desejar um feliz aniversário! 🎉✨ Que seu novo ciclo seja repleto de momentos felizes e muitas realizações.
 
 E para tornar essa data ainda mais especial, *preparamos um PRESENTE para você:* agendando o design de sobrancelhas, você ganha um *(Design de Sobrancelhas 100% gratuito)* para ser utilizado durante todo o mês do seu aniversário 💝
 

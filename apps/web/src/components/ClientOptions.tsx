@@ -22,9 +22,25 @@ export function useLeadSources() {
 }
 
 /** Cardzinho de cores: escolhe a cor da cliente na agenda; "Editar cores" cria, renomeia e tira opções. */
-export function ColorPicker({ value, onChange }: { value: string | null; onChange: (colorId: string | null) => void }) {
+export function ColorPicker({
+  value,
+  onChange,
+  defaultNew = false,
+}: {
+  value: string | null;
+  onChange: (colorId: string | null) => void;
+  /** Cliente nova: já vem com a cor "Cliente nova" marcada. */
+  defaultNew?: boolean;
+}) {
   const { colors, reload } = useClientColors();
   const [editing, setEditing] = useState(false);
+  const [defaulted, setDefaulted] = useState(false);
+  useEffect(() => {
+    if (!defaultNew || defaulted || value !== null || !colors.length) return;
+    const nova = colors.find((c) => c.role === 'nova');
+    setDefaulted(true);
+    if (nova) onChange(nova.id);
+  }, [defaultNew, defaulted, value, colors, onChange]);
   return (
     <div className="mb-4">
       <div className="mb-1.5 flex items-center justify-between">
@@ -114,6 +130,12 @@ function ColorEditor({ colors, onClose, onChanged }: { colors: ClientColor[]; on
   );
 }
 
+const ROLE_HINT: Record<NonNullable<ClientColor['role']>, string> = {
+  nova: 'Toda cliente cadastrada começa com esta cor.',
+  studio: 'Depois do primeiro atendimento, a cliente nova passa para esta cor.',
+  aniversario: 'No dia do aniversário, o horário dela aparece com esta cor na agenda.',
+};
+
 function ColorRow({ color, onSave, onDelete }: { color: ClientColor; onSave: (v: { name: string; color: string }) => void; onDelete: () => void }) {
   const [name, setName] = useState(color.name);
   const [hex, setHex] = useState(color.color);
@@ -127,9 +149,15 @@ function ColorRow({ color, onSave, onDelete }: { color: ClientColor; onSave: (v:
           Salvar
         </button>
       )}
-      <button type="button" onClick={onDelete} aria-label={`Tirar ${color.name}`} className="rounded-full p-1.5 text-tinta/40 hover:bg-bordo/[0.06] hover:text-bordo">
-        <Trash2 className="size-4" />
-      </button>
+      {color.role ? (
+        <span className="shrink-0 rounded-full bg-offwhite px-2 py-0.5 text-[11px] font-medium text-tinta/55" title={ROLE_HINT[color.role]}>
+          automática
+        </span>
+      ) : (
+        <button type="button" onClick={onDelete} aria-label={`Tirar ${color.name}`} className="rounded-full p-1.5 text-tinta/40 hover:bg-bordo/[0.06] hover:text-bordo">
+          <Trash2 className="size-4" />
+        </button>
+      )}
     </li>
   );
 }

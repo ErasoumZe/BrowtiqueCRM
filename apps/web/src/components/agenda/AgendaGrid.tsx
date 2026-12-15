@@ -165,12 +165,12 @@ export function AgendaGrid({
                     <div key={a.id} className="group/appt absolute inset-x-1" style={{ top: top(toMinutes(a.start)) + 1, height: h - 2 }}>
                       <button
                         type="button"
-                        aria-label={`${a.start} às ${a.end}: ${a.client.name}, ${a.service.name}, ${STATUS_LABELS[a.status]}${isPaid(a) ? ', pago' : ''}`}
+                        aria-label={`${a.start} às ${a.end}: ${a.client.name}${a.client.birthday ? " (aniversário)" : ""}, ${a.service.name}, ${STATUS_LABELS[a.status]}${isPaid(a) ? ', pago' : ''}`}
                         onClick={() => !resizing && onAppointment(open)}
                         className={`flex size-full flex-col items-start justify-start overflow-hidden rounded-lg px-2.5 py-1 text-left text-xs transition duration-200 ease-apple hover:brightness-[0.97] hover:shadow-card ${STATUS_STYLES[a.status]}`}
                         style={clientCardStyle(a.status, a.client.color)}
                       >
-                        <span className="block truncate font-medium">{isPaid(a) && <span aria-hidden>✓ </span>}{a.client.name}</span>
+                        <span className="block truncate font-medium">{isPaid(a) && <span aria-hidden>✓ </span>}{a.client.name}{a.client.birthday && <span title="Aniversário dela hoje"> 🎂</span>}</span>
                         {h > 30 && (
                           // Bloco alto (visita com vários serviços): o texto quebra linha em vez de cortar.
                           <span className={`block opacity-80 ${h > 60 ? "break-words whitespace-normal" : "truncate"}`}>

@@ -1,4 +1,4 @@
-import { searchKey, type Client, type ClientInput, type ClientList } from '@browtique/shared';
+import { searchKey, type Client, type ClientInput, type ClientColor, type ClientList } from '@browtique/shared';
 import type { Db } from '../../db/db';
 
 interface ClientRow {
@@ -10,14 +10,14 @@ interface ClientRow {
   email: string | null;
   city: string | null;
   lead_source: string | null;
-  color: { id: string; name: string; color: string } | null;
+  color: ClientColor | null;
   anonymized_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const COLUMNS = `id, name, phone, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, cpf, email, city, lead_source,
-  (SELECT json_build_object('id', cc.id, 'name', cc.name, 'color', cc.color) FROM client_colors cc WHERE cc.id = clients.color_id) AS color,
+  (SELECT json_build_object('id', cc.id, 'name', cc.name, 'color', cc.color, 'role', cc.role) FROM client_colors cc WHERE cc.id = clients.color_id) AS color,
   anonymized_at, created_at, updated_at`;
 export const PAGE_SIZE = 50;
 
@@ -93,7 +93,7 @@ export async function findConflict(
 export async function insertClient(db: Db, input: ClientInput): Promise<Client> {
   const { rows } = await db.query<ClientRow>(
     `INSERT INTO clients (name, search_name, phone, birth_date, cpf, email, city, lead_source, color_id)
-     VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9)
+     VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, COALESCE($9::uuid, (SELECT id FROM client_colors WHERE role = 'nova')))
      RETURNING ${COLUMNS}`,
     [input.name, searchKey(input.name), input.phone, input.birthDate, input.cpf, input.email ?? null, input.city ?? null, input.leadSource ?? null, input.colorId ?? null],
   );
