@@ -7,6 +7,7 @@ import {
   type AutomationSettings,
   type FollowUpRule,
   type Funnel,
+  type Professional,
   type QueuedMessage,
   type QuickReply,
   type Service,
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { api, errorMessage } from '../api';
 import { Modal, Select } from '../components/Modal';
 import { Alert, Button, Empty, Field, PageTitle, Segmented, Switch } from '../components/ui';
+import { ProfessionalScope, scopeSummary } from '../components/ProfessionalScope';
 
 const when = (iso: string) =>
   new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(
@@ -127,12 +129,14 @@ function RuleMessage({
 function AftercareDialog({
   rule,
   services,
+  professionals,
   replies,
   onClose,
   onSaved,
 }: {
   rule?: AftercareRule;
   services: Service[];
+  professionals: Professional[];
   replies: QuickReply[];
   onClose: () => void;
   onSaved: () => void;
@@ -143,11 +147,12 @@ function AftercareDialog({
   const [sendAt, setSendAt] = useState(rule?.sendAt ?? '10:00');
   const [text, setText] = useState(rule?.text ?? '');
   const [quickReplyId, setQuickReplyId] = useState<string | null>(rule?.quickReplyId ?? null);
+  const [professionalIds, setProfessionalIds] = useState<string[] | null>(rule?.professionalIds ?? null);
   const [error, setError] = useState<string | null>(null);
   async function save(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    const body = { name, daysAfter: Number(daysAfter), serviceId: serviceId || null, sendAt, text, quickReplyId, enabled: rule?.enabled ?? true };
+    const body = { name, daysAfter: Number(daysAfter), serviceId: serviceId || null, sendAt, text, quickReplyId, enabled: rule?.enabled ?? true, professionalIds };
     try {
       if (rule) await api(`/automations/aftercare/${rule.id}`, { method: 'PUT', body });
       else await api('/automations/aftercare', { method: 'POST', body });
@@ -173,6 +178,7 @@ function AftercareDialog({
             </option>
           ))}
         </Select>
+        <ProfessionalScope value={professionalIds} professionals={professionals} onSave={setProfessionalIds} />
         <RuleMessage
           text={text}
           quickReplyId={quickReplyId}
@@ -339,6 +345,7 @@ export function AutomationsPage() {
   const [aftercare, setAftercare] = useState<AftercareRule[]>([]);
   const [followups, setFollowups] = useState<FollowUpRule[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const [professionals, setProfessionals] = useState<Professional[]>([]);
   const [funnels, setFunnels] = useState<Funnel[]>([]);
   const [replies, setReplies] = useState<QuickReply[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -362,6 +369,7 @@ export function AutomationsPage() {
   useEffect(() => {
     void load();
     api<Service[]>('/services').then((s) => setServices(s.filter((x) => x.active)), () => {});
+    api<Professional[]>('/professionals').then((p) => setProfessionals(p.filter((x) => x.active)), () => {});
     api<Funnel[]>('/funnels').then(setFunnels, () => {});
     api<QuickReply[]>('/whatsapp/quick-replies').then(setReplies, () => {});
   }, [load]);
@@ -439,6 +447,11 @@ export function AutomationsPage() {
           />
         }
       >
+        <ProfessionalScope
+          value={s.booking.professionalIds}
+          professionals={professionals}
+          onSave={(professionalIds) => void save({ ...s, booking: { ...s.booking, professionalIds } }, 'mensagem ao agendar')}
+        />
         <TemplateField
           label="Cliente nova (primeira vez)"
           value={s.booking.firstText}
@@ -471,6 +484,11 @@ export function AutomationsPage() {
           />
         }
       >
+        <ProfessionalScope
+          value={s.confirmation.professionalIds}
+          professionals={professionals}
+          onSave={(professionalIds) => void save({ ...s, confirmation: { ...s.confirmation, professionalIds } }, 'confirmação')}
+        />
         <Field
           label="Horário de envio (no dia anterior)"
           type="time"
@@ -587,7 +605,8 @@ export function AutomationsPage() {
                   <span className="block font-medium">{r.name}</span>
                   <span className="block truncate text-sm text-tinta/55">
                     {r.daysAfter === 0 ? 'No mesmo dia' : `${r.daysAfter} ${r.daysAfter === 1 ? 'dia' : 'dias'} depois`} às {r.sendAt} ·{' '}
-                    {r.serviceName ?? 'todos os serviços'} · {r.quickReplyTitle ? `⚡ ${r.quickReplyTitle}` : r.text}
+                    {r.serviceName ?? 'todos os serviços'} · {scopeSummary(r.professionalIds, professionals)} ·{' '}
+                    {r.quickReplyTitle ? `⚡ ${r.quickReplyTitle}` : r.text}
                   </span>
                 </span>
                 <Switch checked={r.enabled} label={`Regra ${r.name} ligada`} onChange={() => void toggleRule('aftercare', r)} />
@@ -644,7 +663,7 @@ export function AutomationsPage() {
       <QueueList />
 
       {dialog?.kind === 'pos' && (
-        <AftercareDialog
+        <AftercareDialog professionals={professionals}
           rule={dialog.rule}
           services={services}
           replies={replies}

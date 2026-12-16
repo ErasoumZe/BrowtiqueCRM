@@ -70,6 +70,7 @@ export async function listAftercare(db: Db): Promise<AftercareRule[]> {
     quick_reply_id: string | null;
     qr_title: string | null;
     enabled: boolean;
+    professional_ids: string[] | null;
   }>(
     `SELECT r.*, s.name AS service_name, q.title AS qr_title FROM aftercare_rules r
        LEFT JOIN services s ON s.id = r.service_id LEFT JOIN quick_replies q ON q.id = r.quick_reply_id
@@ -86,21 +87,23 @@ export async function listAftercare(db: Db): Promise<AftercareRule[]> {
     quickReplyId: r.quick_reply_id,
     quickReplyTitle: r.qr_title,
     enabled: r.enabled,
+    professionalIds: r.professional_ids,
   }));
 }
 
 export async function saveAftercare(db: Db, id: string | null, r: AftercareRuleInput): Promise<AftercareRule[]> {
-  const params = [r.name, r.daysAfter, r.serviceId, r.sendAt, r.text, r.quickReplyId, r.enabled];
+  const params = [r.name, r.daysAfter, r.serviceId, r.sendAt, r.text, r.quickReplyId, r.enabled, r.professionalIds];
   if (id) {
     const { rows } = await db.query(
-      `UPDATE aftercare_rules SET name = $2, days_after = $3, service_id = $4, send_at = $5, text = $6, quick_reply_id = $7, enabled = $8
+      `UPDATE aftercare_rules SET name = $2, days_after = $3, service_id = $4, send_at = $5, text = $6, quick_reply_id = $7, enabled = $8,
+             professional_ids = $9::uuid[]
         WHERE id = $1 RETURNING id`,
       [id, ...params],
     );
     if (!rows.length) throw new AppError(404, 'not_found', 'Regra não encontrada.');
   } else {
     await db.query(
-      'INSERT INTO aftercare_rules (name, days_after, service_id, send_at, text, quick_reply_id, enabled) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      'INSERT INTO aftercare_rules (name, days_after, service_id, send_at, text, quick_reply_id, enabled, professional_ids) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid[])',
       params,
     );
   }
@@ -330,9 +333,10 @@ export async function plan(ctx: Pick<Ctx, 'db'>, now = new Date()): Promise<numb
       `SELECT a.id, c.phone, c.name FROM appointments a JOIN clients c ON c.id = a.client_id
         WHERE a.status IN ('agendado', 'confirmado') AND c.anonymized_at IS NULL
           AND a.created_at > $1::timestamptz - interval '2 hours' AND a.starts_at > $1::timestamptz
+          AND ($2::uuid[] IS NULL OR a.professional_id = ANY($2::uuid[]))
           -- Visita com vários serviços: uma mensagem só (pelo primeiro serviço).
           AND (a.visit_id IS NULL OR a.starts_at = (SELECT min(v.starts_at) FROM appointments v WHERE v.visit_id = a.visit_id AND v.status <> 'cancelado'))`,
-      [now.toISOString()],
+      [now.toISOString(), settings.booking.professionalIds],
     );
     for (const r of rows) {
       if (await enqueue(db, { kind: 'agendamento', dedupeKey: `agendamento:${r.id}`, phone: r.phone, name: r.name, dueAt: now, appointmentId: r.id }))
@@ -347,9 +351,10 @@ export async function plan(ctx: Pick<Ctx, 'db'>, now = new Date()): Promise<numb
       `SELECT a.id, c.phone, c.name, a.starts_at FROM appointments a JOIN clients c ON c.id = a.client_id
         WHERE a.status = 'agendado' AND c.anonymized_at IS NULL
           AND (a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $1::date
+          AND ($2::uuid[] IS NULL OR a.professional_id = ANY($2::uuid[]))
           -- Visita com vários serviços: uma mensagem só (pelo primeiro serviço).
           AND (a.visit_id IS NULL OR a.starts_at = (SELECT min(v.starts_at) FROM appointments v WHERE v.visit_id = a.visit_id AND v.status <> 'cancelado'))`,
-      [tomorrow],
+      [tomorrow, settings.confirmation.professionalIds],
     );
     const sendAt = at(today, settings.confirmation.sendAt);
     for (const r of rows) {
@@ -385,8 +390,9 @@ export async function plan(ctx: Pick<Ctx, 'db'>, now = new Date()): Promise<numb
          JOIN clients c ON c.id = a.client_id JOIN services s ON s.id = a.service_id
         WHERE a.status NOT IN ('cancelado', 'faltou') AND c.anonymized_at IS NULL
           AND (a.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $1::date
-          AND ($2::uuid IS NULL OR a.service_id = $2::uuid)`,
-      [day, rule.serviceId],
+          AND ($2::uuid IS NULL OR a.service_id = $2::uuid)
+          AND ($3::uuid[] IS NULL OR a.professional_id = ANY($3::uuid[]))`,
+      [day, rule.serviceId, rule.professionalIds],
     );
     for (const r of rows) {
       let due = at(today, rule.sendAt);

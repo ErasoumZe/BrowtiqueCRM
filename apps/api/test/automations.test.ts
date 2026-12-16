@@ -401,3 +401,28 @@ describe('mensagem de aniversário à mão', () => {
     expect(missing.statusCode).toBe(404);
   });
 });
+
+describe('mensagens por profissional', () => {
+  it('profissional fora da lista não recebe lembrete nem mensagem ao agendar; na lista, recebe', async () => {
+    const other = (await call(app, 'POST', '/api/professionals', admin, { name: 'Elisangela', serviceIds: [designId] })).json().id as string;
+    // Lembrete e mensagem ao agendar só para a Elisangela: a Yara manda os dela à mão.
+    await settings({ confirmation: { enabled: true, sendAt: '10:00', professionalIds: [other] }, booking: { enabled: true, professionalIds: [other] } });
+    await book();
+    expect(await plan(ctx, at('2026-12-07', '10:00'))).toBe(0);
+    // Agora "todas as profissionais" (null): a Yara volta a receber o lembrete.
+    await settings({ confirmation: { enabled: true, sendAt: '10:00', professionalIds: null }, booking: { enabled: false, professionalIds: null } });
+    expect(await plan(ctx, at('2026-12-07', '10:00'))).toBe(1);
+    expect((await queue())[0]!.kind).toBe('confirmacao');
+  });
+
+  it('pós-atendimento guarda e respeita as profissionais escolhidas', async () => {
+    const res = await call(app, 'POST', '/api/automations/aftercare', admin, {
+      name: 'Cuidados', daysAfter: 0, sendAt: '10:00', text: 'Oi #primeiroNome!', professionalIds: [],
+    });
+    expect(res.statusCode).toBe(201);
+    const rules = (await call(app, 'GET', '/api/automations/aftercare', admin)).json();
+    expect(rules[0].professionalIds).toEqual([]);
+    await book();
+    expect(await plan(ctx, at(TUESDAY, '12:00'))).toBe(0);
+  });
+});

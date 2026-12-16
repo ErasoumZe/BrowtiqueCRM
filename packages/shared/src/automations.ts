@@ -94,6 +94,9 @@ Da última vez que você veio, fez #ultimoServico, e queremos garantir que suas 
 
 const longText = (fallback: string) => z.string().trim().min(5).max(2000).default(fallback);
 
+/** De quais profissionais a mensagem sai: null = todas; [] = nenhuma (cada uma manda à mão). */
+export const professionalScope = z.array(z.uuid('Profissional inválida.')).max(50).nullable().default(null);
+
 export const automationSettingsSchema = z
   .object({
     /** Pausa tudo na hora (emergência). */
@@ -113,12 +116,14 @@ export const automationSettingsSchema = z
         firstText: longText(BOOKING_FIRST_TEXT),
         /** Cliente que já veio: lembrete do próximo horário. */
         returnText: longText(NEXT_APPOINTMENT_TEXT),
+        professionalIds: professionalScope,
       })
       .prefault({}),
 
     confirmation: z
       .object({
         enabled: z.boolean().default(false),
+        professionalIds: professionalScope,
         /** Horário de envio no dia anterior ao atendimento. */
         sendAt: hhmm.default('10:00'),
         /** Cliente que já veio. */
@@ -172,6 +177,7 @@ export const aftercareRuleSchema = z
     daysAfter: z.number().int().min(0, 'Use 0 ou mais dias.').max(365),
     /** Só para este serviço (null = todos). */
     serviceId: z.uuid().nullable().default(null),
+    professionalIds: professionalScope,
     sendAt: hhmm.default('10:00'),
     enabled: z.boolean().default(true),
     ...ruleMessage,
