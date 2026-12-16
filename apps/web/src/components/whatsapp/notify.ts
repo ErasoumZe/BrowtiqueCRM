@@ -26,7 +26,7 @@ export function useNotifyPref(): [boolean, (on: boolean) => Promise<void>] {
 }
 
 /** "Plim" curtinho, gerado no navegador (sem arquivo de áudio). */
-function chime() {
+export function chime() {
   try {
     const ctx = new AudioContext();
     const now = ctx.currentTime;

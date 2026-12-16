@@ -17,6 +17,9 @@ test('cadastra produto, vende pelo carrinho e o estoque baixa', async ({ page })
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nome do produto').fill('Sérum E2E');
   await dialog.getByLabel('Preço de venda').pressSequentially('8900');
+  // Produto novo vem sem controle de estoque: liga para contar.
+  await expect(dialog.getByLabel('Quantidade em estoque')).toHaveCount(0);
+  await dialog.getByRole('switch', { name: 'Controlar estoque' }).click();
   await dialog.getByLabel('Quantidade em estoque').fill('5');
   await dialog.getByRole('button', { name: 'Salvar produto' }).click();
   await expect(page.getByText('5 un.')).toBeVisible();

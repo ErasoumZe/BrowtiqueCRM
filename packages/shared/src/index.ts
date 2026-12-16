@@ -19,3 +19,4 @@ export * from './integrations';
 export * from './card-machines';
 export * from './recurrence';
 export * from './gallery';
+export * from './notifications';

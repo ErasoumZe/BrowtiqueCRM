@@ -1,4 +1,5 @@
 import type { Me } from '@browtique/shared';
+import { notify } from '../notifications/notifications.service';
 import type { Config } from '../../config';
 import type { Db } from '../../db/db';
 import { AppError } from '../../http/errors';
@@ -47,6 +48,7 @@ export async function logout(db: Db, token: string): Promise<void> {
 
 export async function acceptInvite(db: Db, config: Config, token: string, password: string) {
   const passwordHash = await hashPassword(password);
+  let firstAccess: string | null = null;
   const userId = await db.transaction(async (tx) => {
     const id = await consumeUserToken(tx, token);
     if (!id) {
@@ -56,10 +58,22 @@ export async function acceptInvite(db: Db, config: Config, token: string, passwo
         'Este link expirou ou já foi usado. Peça um novo para a administradora.',
       );
     }
+    const { rows: before } = await tx.query<{ had: boolean; name: string }>('SELECT password_hash IS NOT NULL AS had, name FROM users WHERE id = $1', [id]);
+    firstAccess = before[0] && !before[0].had ? before[0].name : null;
     await setPassword(tx, id, passwordHash);
     await deleteSessionsOf(tx, id);
     await invalidateUserTokens(tx, id);
     return id;
   });
+  // Primeiro acesso (convite, não "esqueci a senha"): avisa as administradoras.
+  if (firstAccess) {
+    await notify(db, {
+      kind: 'usuaria_entrou',
+      title: 'Usuária criou a senha',
+      body: `${firstAccess} aceitou o convite e entrou no sistema.`,
+      link: '/usuarias',
+      dedupeKey: `entrou:${userId}`,
+    }, { admins: true }, { exceptUserId: userId });
+  }
   return insertSession(db, userId, config.sessionDays);
 }

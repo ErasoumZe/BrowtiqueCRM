@@ -9,6 +9,7 @@ import type {
 import type { Db } from '../../db/db';
 import { AppError, notFound } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
+import { notify } from '../notifications/notifications.service';
 import { insertPayment } from '../finance/finance.repo';
 import {
   findProduct,
@@ -64,7 +65,7 @@ export async function editProduct(db: Db, actorId: string, id: string, patch: Pr
 }
 
 export async function moveStock(db: Db, actorId: string, id: string, input: StockMoveInput): Promise<Product> {
-  return db.transaction(async (tx) => {
+  const moved = await db.transaction(async (tx) => {
     await lockProduct(tx, id);
     const product = await findProduct(tx, id);
     if (!product) throw productNotFound();
@@ -83,6 +84,8 @@ export async function moveStock(db: Db, actorId: string, id: string, input: Stoc
     });
     return (await findProduct(tx, id))!;
   });
+  await checkLowStock(db, [id]);
+  return moved;
 }
 
 /**
@@ -90,7 +93,7 @@ export async function moveStock(db: Db, actorId: string, id: string, input: Stoc
  * Só confere o estoque dos produtos que controlam estoque; os outros vendem à vontade.
  */
 export async function sellProducts(db: Db, actorId: string, input: SaleInput): Promise<Payment> {
-  return db.transaction(async (tx) => {
+  const sold = await db.transaction(async (tx) => {
     const lines: { product: Product; quantity: number }[] = [];
     for (const item of input.items) {
       await lockProduct(tx, item.productId);
@@ -134,4 +137,23 @@ export async function sellProducts(db: Db, actorId: string, input: SaleInput): P
     });
     return payment;
   });
+  await checkLowStock(db, input.items.map((i) => i.productId));
+  return sold;
+}
+
+/** Produto que controla estoque e chegou no mínimo (ou zerou): avisa a administradora, uma vez por dia e por nível. */
+export async function checkLowStock(db: Db, productIds: string[]): Promise<void> {
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  for (const id of productIds) {
+    const p = await findProduct(db, id);
+    if (!p || !p.trackStock || !p.active || p.stock > p.minStock) continue;
+    const zero = p.stock <= 0;
+    await notify(db, {
+      kind: 'estoque',
+      title: zero ? 'Produto zerado' : 'Estoque baixo',
+      body: zero ? `${p.name} acabou: não dá para vender até repor.` : `${p.name}: restam ${p.stock} (mínimo ${p.minStock}). Hora de pedir mais.`,
+      link: '/estoque',
+      dedupeKey: `estoque:${id}:${zero ? 'zero' : 'baixo'}:${day}`,
+    }, { admins: true });
+  }
 }

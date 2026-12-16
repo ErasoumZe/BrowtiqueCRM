@@ -21,6 +21,7 @@ import {
   type QueueStatus,
   type Repeat,
 } from '@browtique/shared';
+import { notify, professionalOfAppointment } from '../notifications/notifications.service';
 import type { Ctx } from '../../context';
 import { recordStatus } from '../schedule/schedule.repo';
 import type { Db } from '../../db/db';
@@ -523,6 +524,15 @@ async function appointmentText(
   return fillTemplate(template, vars);
 }
 
+const KIND_LABEL: Record<string, string> = {
+  agendamento: 'horário marcado',
+  confirmacao: 'lembrete',
+  aniversario: 'aniversário',
+  pos_atendimento: 'pós-atendimento',
+  follow_up: 'follow-up',
+  agendada: 'mensagem agendada',
+};
+
 let sending = false;
 
 /** Manda no máximo uma mensagem por chamada (o relógio chama a cada poucos segundos). */
@@ -595,7 +605,17 @@ export async function sendNext(ctx: Ctx, now = new Date()): Promise<'enviada' | 
         );
       }
     }
-    if (!ok) return finish(db, item.id, 'falhou', 'O WhatsApp não aceitou a mensagem', conversationId, now).then(() => 'falhou');
+    if (!ok) {
+      await finish(db, item.id, 'falhou', 'O WhatsApp não aceitou a mensagem', conversationId, now);
+      await notify(db, {
+        kind: 'automacao_falhou',
+        title: 'Mensagem automática falhou',
+        body: `Não saiu para ${item.name || item.phone} (${KIND_LABEL[item.kind] ?? item.kind}). Confira a conexão do WhatsApp.`,
+        link: conversationId ? `/whatsapp/${conversationId}` : '/automacoes',
+        dedupeKey: `falhou:${item.id}`,
+      }, { admins: true });
+      return 'falhou';
+    }
     await finish(db, item.id, 'enviada', null, conversationId, now);
     // Mensagem que se repete: já deixa a próxima na fila.
     const next = item.kind === 'agendada' ? nextRepeat(new Date(item.due_at), item.repeat ?? 'nunca') : null;
@@ -656,6 +676,16 @@ export async function handleInbound(ctx: Ctx, message: InboundText) {
     );
     await recordStatus(db, confirmed.map((r) => r.id), 'confirmado', 'cliente', null);
     await writeAudit(db, { actorUserId: null, action: 'appointment.confirmed_by_client', target: pending.appointment_id });
+    if (confirmed.length) {
+      const sp = appt[0] ? utcToSp(appt[0].starts_at) : null;
+      await notify(db, {
+        kind: 'confirmou',
+        title: 'Cliente confirmou',
+        body: `${appt[0]?.name ?? 'A cliente'} confirmou pelo WhatsApp${sp ? ` o ${appt[0]!.service} de ${brDate(sp.date)} às ${sp.time}` : ''}.`,
+        link: '/agenda',
+        dedupeKey: `confirmou:${pending.appointment_id}`,
+      }, { professionalId: await professionalOfAppointment(db, pending.appointment_id) });
+    }
     if (settings.confirmation.thanksText) await sendMessage(ctx, null, message.conversationId, fillTemplate(settings.confirmation.thanksText, { primeiroNome: first }));
   } else {
     const sp = appt[0] ? utcToSp(appt[0].starts_at) : null;
@@ -668,6 +698,13 @@ export async function handleInbound(ctx: Ctx, message: InboundText) {
       await sendMessage(ctx, null, message.conversationId, fillTemplate(settings.confirmation.rescheduleText, { primeiroNome: first }));
     }
     ctx.events.emit({ type: 'conversation', conversationId: message.conversationId });
+    await notify(db, {
+      kind: 'remarcar',
+      title: 'Cliente quer remarcar',
+      body: `${appt[0]?.name ?? 'A cliente'} respondeu "Não, quero remarcar"${appt[0] ? ` o ${appt[0].service} de ${brDate(sp!.date)} às ${sp!.time}` : ''}. O horário continua na agenda.`,
+      link: `/whatsapp/${message.conversationId}`,
+      dedupeKey: `remarcar:${pending.id}`,
+    }, [{ screen: 'agenda' }, { professionalId: await professionalOfAppointment(db, pending.appointment_id) }]);
   }
 }
 

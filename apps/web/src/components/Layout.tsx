@@ -31,6 +31,7 @@ import { useAuth } from '../auth';
 import { Logo, Monogram } from '../brand/Logo';
 import { buildMenu, groupMenu, type MenuItem } from '../menu';
 import { Modal } from './Modal';
+import { NotificationBell } from './NotificationBell';
 import { initialsOf } from './ui';
 import { clearIntro, hasIntro, IntroSplash } from '../brand/IntroSplash';
 
@@ -189,6 +190,7 @@ export function Layout() {
           ))}
         </nav>
         <div className={`mx-3 -mb-1 flex flex-col items-center gap-1 ${wide ? 'lg:flex-row lg:justify-end' : ''}`}>
+          <NotificationBell />
           <PrefButtons />
         </div>
         <div
@@ -216,7 +218,10 @@ export function Layout() {
       {/* Celular: barra superior */}
       <header className="glass sticky top-0 z-30 flex h-14 items-center justify-between border-b border-linha/70 px-4 md:hidden">
         <Logo className="h-[18px] text-bordo" />
-        <Avatar name={me.name} />
+        <div className="flex items-center gap-1">
+          <NotificationBell />
+          <Avatar name={me.name} />
+        </div>
       </header>
 
       <main className="min-w-0 flex-1 px-4 pt-6 pb-28 md:px-8 md:pt-10 md:pb-12 lg:px-10">

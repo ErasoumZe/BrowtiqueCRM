@@ -6,6 +6,7 @@ import { writeAudit } from '../audit/audit.repo';
 import { setAttention, updateConversation } from '../whatsapp/whatsapp.repo';
 import { getConversation, sendMessage } from '../whatsapp/whatsapp.service';
 import { getDeskSettings } from './desk.settings';
+import { notify } from '../notifications/notifications.service';
 
 /** Passa a conversa para outra atendente, com recado (vira o aviso amarelo da conversa). */
 export async function transfer(ctx: Ctx, actor: { id: string; name: string }, conversationId: string, input: TransferInput) {
@@ -19,7 +20,14 @@ export async function transfer(ctx: Ctx, actor: { id: string; name: string }, co
   await setAttention(db, conversationId, text);
   await writeAudit(db, { actorUserId: actor.id, action: 'whatsapp.transferred', target: conversationId, details: { to: input.userId, urgent: input.urgent } });
   events.emit({ type: 'conversation', conversationId });
-  return getConversation(db, conversationId);
+  const conv = await getConversation(db, conversationId);
+  await notify(db, {
+    kind: 'transferencia',
+    title: input.urgent ? '🔴 Conversa urgente para você' : 'Conversa transferida para você',
+    body: `${from} passou ${conv.contactName || conv.phone} para você${input.note ? `: ${input.note}` : '.'}`,
+    link: `/whatsapp/${conversationId}`,
+  }, { users: [input.userId] }, { exceptUserId: actor.id });
+  return conv;
 }
 
 /** Encerra a conversa; se estiver ligado, manda a mensagem de encerramento antes. */

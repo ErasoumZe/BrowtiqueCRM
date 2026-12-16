@@ -58,6 +58,8 @@ describe('migrate', () => {
       'lead_sources',
       'media_files',
       'messages',
+      'notification_prefs',
+      'notifications',
       'opt_outs',
       'payments',
       'payouts',

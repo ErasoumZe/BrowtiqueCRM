@@ -20,6 +20,7 @@ import {
   type BotState,
   type ChatbotSettings,
 } from '@browtique/shared';
+import { notify } from '../notifications/notifications.service';
 import type { Ctx } from '../../context';
 import type { Db } from '../../db/db';
 import { answerFromKnowledge } from '../ai/ai.service';
@@ -179,6 +180,7 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
     await setAttention(db, message.conversationId, reason);
     await saveSession(db, message.conversationId, 'atendente');
     ctx.events.emit({ type: 'conversation', conversationId: message.conversationId });
+    await notifyHandoff(db, message.conversationId, conversation?.contact_name ?? message.phone, reason);
   };
   const notUnderstood = async () => {
     // IA ligada para responder sozinha: tenta com a base de conhecimento antes de desistir.
@@ -339,6 +341,8 @@ async function book(
       await sendMessage(ctx, null, message.conversationId, settings.handoffText);
       await setAttention(db, message.conversationId, 'O robô tentou agendar, mas o horário não estava mais livre.');
       await saveSession(db, message.conversationId, 'atendente');
+      ctx.events.emit({ type: 'conversation', conversationId: message.conversationId });
+      await notifyHandoff(db, message.conversationId, message.phone, 'O robô tentou agendar, mas o horário não estava mais livre.');
       return;
     }
     const options = [...slots.map(slotLabel), 'Outro dia ou horário (falar com uma atendente)'];
@@ -357,4 +361,15 @@ async function book(
       ]);
     }
   }
+}
+
+/** Robô passou a conversa para a equipe: avisa quem tem o WhatsApp. */
+async function notifyHandoff(db: Ctx['db'], conversationId: string, who: string, reason: string): Promise<void> {
+  await notify(db, {
+    kind: 'robo_atendente',
+    title: 'Robô chamou atendente',
+    body: `${who}: ${reason}`,
+    link: `/whatsapp/${conversationId}`,
+    dedupeKey: `robo:${conversationId}:${new Date().toISOString().slice(0, 16)}`,
+  }, { screen: 'whatsapp' });
 }

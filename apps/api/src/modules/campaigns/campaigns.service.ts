@@ -12,6 +12,7 @@ import {
 } from '@browtique/shared';
 import type { Ctx } from '../../context';
 import type { Db } from '../../db/db';
+import { notify } from '../notifications/notifications.service';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import { getSettings as getAutomationSettings } from '../automations/automations.service';
@@ -309,6 +310,7 @@ export async function sendCampaignNext(ctx: Ctx, now = new Date()): Promise<'env
     const r = next[0];
     if (!r) {
       await db.query(`UPDATE campaigns SET status = 'concluida', finished_at = $2 WHERE id = $1`, [row.id, now.toISOString()]);
+      await notifyCampaignDone(db, row.id, row.name, row.created_by);
       return 'concluida';
     }
     if (await isOptedOut(db, r.phone)) {
@@ -336,4 +338,21 @@ export async function sendCampaignNext(ctx: Ctx, now = new Date()): Promise<'env
   } finally {
     sending = false;
   }
+}
+
+/** Campanha terminou: avisa quem criou, com quantas mensagens saíram e quantas falharam. */
+async function notifyCampaignDone(db: Db, id: string, name: string, createdBy: string | null): Promise<void> {
+  const { rows } = await db.query<{ status: string; n: number }>(
+    'SELECT status, count(*)::int AS n FROM campaign_recipients WHERE campaign_id = $1 GROUP BY status',
+    [id],
+  );
+  const get = (st: string) => rows.find((r) => r.status === st)?.n ?? 0;
+  const failed = get('falhou');
+  await notify(db, {
+    kind: 'campanha',
+    title: 'Campanha terminou',
+    body: `"${name}": ${get('enviada')} enviadas${failed ? `, ${failed} falharam` : ''}.`,
+    link: '/campanhas',
+    dedupeKey: `campanha:${id}`,
+  }, createdBy ? { users: [createdBy] } : { admins: true });
 }

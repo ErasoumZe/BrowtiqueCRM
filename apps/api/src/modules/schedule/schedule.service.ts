@@ -21,6 +21,7 @@ import type { Db } from '../../db/db';
 import { emitEvent } from '../integrations/integrations.service';
 import { AppError, notFound } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
+import { notify } from '../notifications/notifications.service';
 import { findProfessional, findService, getHours, listProfessionals } from '../catalog/catalog.repo';
 import { createClient, getClient } from '../clients/clients.service';
 import {
@@ -177,7 +178,19 @@ export async function bookAppointment(
     professional: appointment.professional.name,
     valueCents: appointment.priceCents,
   });
+  await notifyAgenda(db, actorId, appointment.professional.id, {
+    title: actorId ? 'Horário novo na sua agenda' : 'O robô marcou um horário na sua agenda',
+    body: `${appointment.client.name} · ${appointment.service.name} · ${brDay(appointment.date)} às ${appointment.start}${appointment.series ? ` (repete: ${appointment.series.created} horários)` : ''}.`,
+    key: `novo:${appointment.id}`,
+  });
   return appointment;
+}
+
+const brDay = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/');
+
+/** Avisa a profissional dona do horário (quem fez a mudança não recebe o próprio aviso). */
+async function notifyAgenda(db: Db, actorId: string | null, professionalId: string, n: { title: string; body: string; key: string }) {
+  await notify(db, { kind: 'agenda_mudanca', title: n.title, body: n.body, link: '/agenda', dedupeKey: n.key }, { professionalId }, { exceptUserId: actorId });
 }
 
 function bookInTransaction(
@@ -256,10 +269,12 @@ export async function changeAppointment(
   id: string,
   patch: AppointmentPatch,
 ): Promise<Appointment> {
-  return guardRace(() =>
+  let before: Appointment | null = null;
+  const updated = await guardRace(() =>
     db.transaction(async (tx) => {
       const current = await findAppointment(tx, id);
       if (!current) throw notFound('Agendamento');
+      before = current;
 
       const moving = ['professionalId', 'serviceId', 'date', 'time', 'endTime'].some(
         (k) => patch[k as keyof AppointmentPatch] !== undefined,
@@ -339,6 +354,20 @@ export async function changeAppointment(
       return (await findAppointment(tx, id))!;
     }),
   );
+  const old = before as Appointment | null;
+  if (old) {
+    const when = (a: Appointment) => `${brDay(a.date)} às ${a.start}`;
+    const stamp = new Date().toISOString().slice(0, 16);
+    if (updated.status === 'cancelado' && old.status !== 'cancelado') {
+      await notifyAgenda(db, actorId, old.professional.id, { title: 'Horário cancelado', body: `${old.client.name} · ${old.service.name} · ${when(old)}.`, key: `cancelado:${id}` });
+    } else if (old.professional.id !== updated.professional.id) {
+      await notifyAgenda(db, actorId, old.professional.id, { title: 'Horário saiu da sua agenda', body: `${old.client.name} · ${old.service.name} · ${when(old)} passou para ${updated.professional.name}.`, key: `saiu:${id}:${stamp}` });
+      await notifyAgenda(db, actorId, updated.professional.id, { title: 'Horário novo na sua agenda', body: `${updated.client.name} · ${updated.service.name} · ${when(updated)}.`, key: `entrou:${id}:${stamp}` });
+    } else if (old.date !== updated.date || old.start !== updated.start) {
+      await notifyAgenda(db, actorId, updated.professional.id, { title: 'Horário remarcado', body: `${updated.client.name} · ${updated.service.name}: de ${when(old)} para ${when(updated)}.`, key: `remarcado:${id}:${stamp}` });
+    }
+  }
+  return updated;
 }
 
 /**
@@ -472,6 +501,19 @@ export async function cancelSeries(db: Db, actorId: string, id: string): Promise
     [rows[0].series_id, rows[0].starts_at],
   );
   await recordStatus(db, done.map((r) => (r as { id: string }).id), 'cancelado', 'equipe', actorId);
+  if (done.length) {
+    const { rows: who } = await db.query<{ professional_id: string; name: string }>(
+      'SELECT a.professional_id, c.name FROM appointments a JOIN clients c ON c.id = a.client_id WHERE a.id = $1',
+      [id],
+    );
+    if (who[0]) {
+      await notifyAgenda(db, actorId, who[0].professional_id, {
+        title: 'Horários cancelados',
+        body: `${who[0].name}: ${done.length === 1 ? '1 horário da série foi cancelado' : `${done.length} horários da série foram cancelados`}.`,
+        key: `serie:${id}`,
+      });
+    }
+  }
   await writeAudit(db, { actorUserId: actorId, action: 'appointment.series_cancelled', target: id, details: { count: done.length } });
   return done.length;
 }

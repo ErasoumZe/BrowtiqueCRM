@@ -1,5 +1,6 @@
 import { utcToSp, type Appointment, type AppointmentStatus, type Block, type StatusChange, type StatusSource } from '@browtique/shared';
 import type { Db } from '../../db/db';
+import { notify } from '../notifications/notifications.service';
 
 /** Período em UTC (ISO), fim exclusivo. */
 export interface Period {
@@ -158,6 +159,23 @@ export async function recordStatus(
 ): Promise<void> {
   if (!ids.length) return;
   if (status === 'atendido') {
+    // Indicada vindo pela primeira vez: avisa quem cuida das clientes.
+    const { rows: firsts } = await db.query<{ id: string; name: string; referrer_id: string; referrer: string }>(
+      `SELECT DISTINCT c.id, c.name, r.id AS referrer_id, r.name AS referrer
+         FROM appointments a JOIN clients c ON c.id = a.client_id JOIN clients r ON r.id = c.referred_by_id
+        WHERE a.id = ANY($1::uuid[])
+          AND NOT EXISTS (SELECT 1 FROM appointments o WHERE o.client_id = c.id AND o.status = 'atendido' AND NOT (o.id = ANY($1::uuid[])))`,
+      [ids],
+    );
+    for (const f of firsts) {
+      await notify(db, {
+        kind: 'indicacao',
+        title: 'Indicação concretizada 🎁',
+        body: `${f.name}, indicada por ${f.referrer}, veio ao studio pela primeira vez.`,
+        link: `/clientes/${f.referrer_id}`,
+        dedupeKey: `indicacao:${f.id}`,
+      }, { screen: 'clientes' }, { exceptUserId: actorId });
+    }
     // Depois do primeiro atendimento, "Cliente nova" (ou sem cor) vira "Cliente do studio". Cor escolhida à mão fica.
     await db.query(
       `UPDATE clients c SET color_id = (SELECT id FROM client_colors WHERE role = 'studio'), updated_at = now()

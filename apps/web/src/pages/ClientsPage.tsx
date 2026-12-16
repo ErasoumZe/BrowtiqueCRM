@@ -7,7 +7,7 @@ import {
 } from "@browtique/shared";
 import { ReferralReportView } from "../components/ReferralReportView";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { ClientForm } from "../components/ClientForm";
@@ -158,7 +158,11 @@ function SegmentList({ kind }: { kind: ClientSegment }) {
 }
 
 export function ClientsPage() {
-  const [tab, setTab] = useState<Tab>("todas");
+  const [search] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => {
+    const aba = search.get('aba');
+    return TABS.some((t) => t.key === aba) ? (aba as Tab) : 'todas';
+  });
   const { me } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
