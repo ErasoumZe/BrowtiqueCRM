@@ -131,4 +131,45 @@ describe('conversa guiada do robô', () => {
     expect(calls).toHaveLength(0);
     expect(last()).toContain('Ela te responde em até');
   });
+
+  it('conversa parada há mais de 30 dias conta como nova; parada há poucos dias, não', async () => {
+    await setup();
+    await says('oi');
+    expect(all()).toContain('Aqui é da Browtique');
+    // A conversa "envelhece" 5 dias: a cliente volta e o robô fica quieto (já é conversa em andamento).
+    await db.query(`UPDATE messages SET created_at = created_at - interval '5 days'`);
+    await db.query('DELETE FROM bot_sessions');
+    let count = sim.sent.length;
+    await says('oi, voltei');
+    expect(sim.sent.length).toBe(count);
+    // Agora 40 dias parada: conta como nova e o robô atende de novo.
+    await db.query(`UPDATE messages SET created_at = created_at - interval '40 days'`);
+    count = sim.sent.length;
+    await says('Olá! Quero saber mais sobre Design com Henna');
+    expect(sim.sent.length).toBeGreaterThan(count);
+    expect(last()).toContain('como posso te chamar');
+  });
+
+  it('número de teste: sempre atende, mesmo com a equipe tendo respondido, e "recomeçar" volta do zero', async () => {
+    await setup();
+    await call(app, 'PUT', '/api/chatbot/settings', admin, {
+      ...DEFAULT_CHATBOT_SETTINGS,
+      enabled: true,
+      onOutsideHours: false,
+      onFirstMessage: false,
+      mode: 'guiada',
+      testPhones: ['(32) 99118-1088'],
+    });
+    await says('oi');
+    expect(last()).toContain('como posso te chamar');
+    await says('Ana');
+    expect(last()).toContain('Qual procedimento');
+    await says('recomeçar');
+    expect(all().split('---').at(-2)).toContain('Aqui é da Browtique');
+    expect(last()).toContain('como posso te chamar');
+    // Outro número, nas mesmas condições (conversa nova desligada), não é atendido.
+    const before = sim.sent.length;
+    await says('oi', '5532988887777', 'Outra');
+    expect(sim.sent.length).toBe(before);
+  });
 });

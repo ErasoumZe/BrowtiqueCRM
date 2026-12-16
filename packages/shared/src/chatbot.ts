@@ -114,6 +114,18 @@ export const chatbotSettingsSchema = z.object({
   onOutsideHours: z.boolean().default(true),
   /** Fica quieto se alguém da equipe respondeu nas últimas X horas. */
   quietHours: z.number().int().min(0).max(72).default(4),
+  /** Conversa parada há mais que isso (dias) conta como nova: a cliente antiga que volta pelo anúncio é atendida. 0 = não conta. */
+  idleDays: z.number().int().min(0).max(365).default(30),
+  /** Números de teste: o robô sempre atende (qualquer horário) e "recomeçar" volta a conversa do zero. */
+  testPhones: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^[\d\s()+-]{10,20}$/, 'Número de teste inválido (use DDD + número).'),
+    )
+    .max(10)
+    .default([]),
   welcomeText: z
     .string()
     .trim()
@@ -182,6 +194,22 @@ export function pickNumber(text: string): number | null {
 /** "menu", "voltar", "início" → mostra o menu de novo. */
 /** "menu", "início" → volta ao começo. */
 export const wantsMenu = (text: string) => /^(menu|inicio|comecar|recomecar)$/.test(plain(text));
+/** "recomeçar" / "reiniciar": no número de teste, volta a conversa com o robô do zero. */
+export const wantsRestart = (text: string) => /^(recomecar|reiniciar|reset)$/.test(plain(text));
+
+/** O telefone é um dos números de teste? Compara DDD + os 8 últimos dígitos (com ou sem 55 e o 9 da frente). */
+export function isTestPhone(phone: string, testPhones: string[]): boolean {
+  const d = phone.replace(/\D/g, '');
+  return testPhones.some((t) => {
+    let digits = t.replace(/\D/g, '');
+    if (digits.length >= 12 && digits.startsWith('55')) digits = digits.slice(2);
+    if (digits.length < 10) return false;
+    const ddd = digits.slice(0, 2);
+    const local = d.startsWith('55') ? d.slice(2) : d;
+    return local.startsWith(ddd) && d.slice(-8) === digits.slice(-8);
+  });
+}
+
 /** "voltar" ou "0" → sobe um nível (no submenu). */
 export const wantsBack = (text: string) => /^(voltar|0)$/.test(plain(text));
 

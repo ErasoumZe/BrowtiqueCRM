@@ -135,6 +135,16 @@ export function ChatbotPage() {
               value={s.quietHours}
               onChange={(e) => set({ quietHours: Number(e.target.value) })}
             />
+            <Field
+              label="Conversa parada há mais de (dias) também conta como nova"
+              hint="Assim a cliente antiga que volta (por um anúncio, por exemplo) é atendida pelo robô. 0 = não conta."
+              type="number"
+              min={0}
+              max={365}
+              value={s.idleDays}
+              onChange={(e) => set({ idleDays: Number(e.target.value) })}
+            />
+            <TestPhonesField value={s.testPhones} onChange={(testPhones) => set({ testPhones })} />
             <TemplateField
               label="Boas-vindas (conversa nova)"
               value={s.welcomeText}
@@ -252,6 +262,28 @@ export function ChatbotPage() {
         </>
       )}
     </section>
+  );
+}
+
+/** Números de teste separados por vírgula; o texto fica livre enquanto digita. */
+function TestPhonesField({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join(', '));
+  return (
+    <Field
+      label="Números de teste (separe por vírgula)"
+      hint='Para estes números o robô sempre atende, em qualquer horário, e "recomeçar" volta a conversa do zero. Use DDD + número.'
+      placeholder="32 98525-5306"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(
+          e.target.value
+            .split(',')
+            .map((n) => n.trim())
+            .filter(Boolean),
+        );
+      }}
+    />
   );
 }
 

@@ -17,6 +17,8 @@ import {
   formatCents,
   isOptIn,
   isOptOut,
+  isTestPhone,
+  wantsRestart,
   matchKeyword,
   menuText,
   optionsAt,
@@ -116,6 +118,25 @@ export async function activeBotConversations(db: Db): Promise<string[]> {
   return rows.map((r) => r.conversation_id);
 }
 
+/**
+ * O robô pode puxar a conversa? Número de teste: sempre. Senão: fora do horário (se ligado), ou conversa nova
+ * (primeira mensagem dela) ou parada há mais de `idleDays` dias. Devolve 'fora' quando o motivo é o horário.
+ */
+async function canStart(db: Db, settings: ChatbotSettings, conversationId: string, now: Date, isTest: boolean): Promise<false | 'fora' | 'nova'> {
+  if (isTest) return 'nova';
+  if (settings.onOutsideHours && (await studioClosed(db, now))) return 'fora';
+  if (!settings.onFirstMessage) return false;
+  const { rows } = await db.query<{ n: number; previous: Date | null }>(
+    `SELECT (SELECT count(*)::int FROM messages WHERE conversation_id = $1 AND direction = 'in') AS n,
+            (SELECT created_at FROM messages WHERE conversation_id = $1 ORDER BY created_at DESC OFFSET 1 LIMIT 1) AS previous`,
+    [conversationId],
+  );
+  const { n = 0, previous = null } = rows[0] ?? {};
+  if (n <= 1) return 'nova';
+  if (settings.idleDays > 0 && previous && now.getTime() - new Date(previous).getTime() > settings.idleDays * 86_400_000) return 'nova';
+  return false;
+}
+
 /** O studio está fechado agora? (sem expediente hoje ou fora do horário) */
 async function studioClosed(db: Db, now: Date): Promise<boolean> {
   const sp = utcToSp(now);
@@ -163,8 +184,12 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
     if (rows.length) return;
   }
 
-  // Alguém da equipe respondeu há pouco? O robô fica quieto.
-  if (settings.quietHours > 0) {
+  // Número de teste: "recomeçar" apaga a conversa com o robô e começa de novo.
+  const isTest = isTestPhone(message.phone, settings.testPhones);
+  if (isTest && wantsRestart(message.text)) await db.query('DELETE FROM bot_sessions WHERE conversation_id = $1', [message.conversationId]);
+
+  // Alguém da equipe respondeu há pouco? O robô fica quieto (no número de teste, não).
+  if (settings.quietHours > 0 && !isTest) {
     const { rows } = await db.query(
       `SELECT 1 FROM messages WHERE conversation_id = $1 AND direction = 'out' AND (sent_by IS NOT NULL OR via_phone)
          AND created_at > $2::timestamptz - make_interval(hours => $3) LIMIT 1`,
@@ -184,7 +209,7 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
     // Já pediu atendente: o robô não volta sozinho até passar o tempo da sessão.
     return;
   }
-  if (settings.mode === 'guiada') return handleGuided(ctx, message, settings, session, client, conversation, now);
+  if (settings.mode === 'guiada') return handleGuided(ctx, message, settings, session, client, conversation, now, isTest);
 
   const showMenu = async (intro: string | null, path: number[] = []) => {
     const list = optionsAt(settings.options, path);
@@ -221,16 +246,10 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
       return;
     }
     // Alguém da equipe já está cuidando desta conversa: o robô não puxa assunto.
-    if (conversation.assigned_user_id) return;
-    const { rows: previous } = await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1 AND direction = 'in'`,
-      [message.conversationId],
-    );
-    const isFirst = (previous[0]?.n ?? 0) <= 1;
-    const closed = await studioClosed(db, now);
-    if (settings.onOutsideHours && closed) return showMenu(settings.outsideHoursText);
-    if (settings.onFirstMessage && isFirst) return showMenu(settings.welcomeText);
-    return;
+    if (conversation.assigned_user_id && !isTest) return;
+    const start = await canStart(db, settings, message.conversationId, now, isTest);
+    if (!start) return;
+    return showMenu(start === 'fora' ? settings.outsideHoursText : settings.welcomeText);
   }
 
   // ---------- Conversa em andamento ----------
@@ -409,6 +428,7 @@ async function handleGuided(
   client: { id: string; name: string } | null,
   conversation: { contact_name: string | null; assigned_user_id: string | null },
   now: Date,
+  isTest = false,
 ): Promise<void> {
   const { db } = ctx;
   const g = settings.guided;
@@ -456,13 +476,8 @@ async function handleGuided(
       else await say(keyword.text);
       return;
     }
-    if (conversation.assigned_user_id) return;
-    const { rows: previous } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1 AND direction = 'in'`, [
-      message.conversationId,
-    ]);
-    const isFirst = (previous[0]?.n ?? 0) <= 1;
-    const closed = await studioClosed(db, now);
-    if (!(settings.onOutsideHours && closed) && !(settings.onFirstMessage && isFirst) && !session) return;
+    if (conversation.assigned_user_id && !isTest) return;
+    if (!session && !(await canStart(db, settings, message.conversationId, now, isTest))) return;
   }
 
   if (mentionsHealth(message.text)) return handoff(`Falou de saúde (alergia, gravidez, remédio…). Responda por aqui. (${summary()})`);

@@ -162,3 +162,17 @@ describe('guidedStep (conversa completa)', () => {
     expect(r.kind).toBe('slots');
   });
 });
+
+describe('número de teste e recomeçar', () => {
+  it('reconhece o número com ou sem 55, com ou sem o 9', async () => {
+    const { isTestPhone, wantsRestart } = await import('./chatbot');
+    expect(isTestPhone('+5532985255306', ['32 98525-5306'])).toBe(true);
+    expect(isTestPhone('553285255306', ['(32) 98525-5306'])).toBe(true);
+    expect(isTestPhone('+5532985255306', ['+55 32 98525-5306'])).toBe(true);
+    expect(isTestPhone('+5531985255306', ['32 98525-5306'])).toBe(false);
+    expect(isTestPhone('+5532985255307', ['32 98525-5306'])).toBe(false);
+    expect(isTestPhone('+5532985255306', [])).toBe(false);
+    expect(wantsRestart('Recomeçar')).toBe(true);
+    expect(wantsRestart('quero recomeçar o cabelo')).toBe(false);
+  });
+});
