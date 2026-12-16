@@ -1,4 +1,4 @@
-import { aftercareRuleSchema, automationSettingsSchema, followUpRuleSchema, scheduleMessageSchema } from '@browtique/shared';
+import { aftercareRuleSchema, automationSettingsSchema, fillTemplate, followUpRuleSchema, scheduleMessageSchema } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
@@ -33,6 +33,22 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/api/appointments/:id/messages', async (req) => {
     const me = requireScreen(req, 'agenda');
     return appointmentMessages(db, idParams.parse(req.params).id, me.id);
+  });
+
+  // Mensagem de aniversário pronta para a equipe mandar à mão (Clientes › Aniversariantes › ficha).
+  // Usa o texto de Automações › Aniversário, mesmo com o envio automático desligado.
+  app.get('/api/clients/:id/birthday-message', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const { id } = idParams.parse(req.params);
+    const { rows } = await db.query<{ name: string; phone: string }>(
+      'SELECT name, phone FROM clients WHERE id = $1 AND anonymized_at IS NULL',
+      [id],
+    );
+    const client = rows[0];
+    if (!client) throw new AppError(404, 'not_found', 'Cliente não encontrada.');
+    const settings = await getSettings(db);
+    const text = fillTemplate(settings.birthday.text, { primeiroNome: client.name.split(' ')[0], nome: client.name });
+    return { phone: client.phone, text };
   });
 
   // Resposta "1"/"2" da confirmação chega pelo WhatsApp.

@@ -38,7 +38,7 @@ function SegmentList({ kind }: { kind: ClientSegment }) {
     retornos:
       'Clientes na hora de voltar (ou que voltam em até 7 dias), pelo retorno sugerido de cada serviço, e que ainda não marcaram. O retorno se define em Serviços.',
     sumidas: 'Clientes que não vêm há algum tempo e não têm horário marcado.',
-    aniversariantes: 'Clientes que fazem aniversário no mês. No dia, a mensagem de parabéns sai sozinha (Automações).',
+    aniversariantes: 'Clientes que fazem aniversário no mês. Toque na cliente e em "Parabéns no WhatsApp": a conversa abre com a mensagem de aniversário já escrita (o texto se muda em Automações › Aniversário).',
   };
   const detail = (it: SegmentItem) => {
     const phone = formatPhone(it.client.phone);
@@ -91,7 +91,12 @@ function SegmentList({ kind }: { kind: ClientSegment }) {
           <p className="mb-2 text-sm text-tinta/55">{items.length === 1 ? '1 cliente' : `${items.length} clientes`}</p>
           <ul className="list-card">
             {items.map((it) => (
-              <ListRow key={it.client.id} to={`/clientes/${it.client.id}`} title={it.client.name} detail={detail(it)} />
+              <ListRow
+                key={it.client.id}
+                to={`/clientes/${it.client.id}${kind === 'aniversariantes' ? '?aniversario=1' : ''}`}
+                title={it.client.name}
+                detail={detail(it)}
+              />
             ))}
           </ul>
         </>

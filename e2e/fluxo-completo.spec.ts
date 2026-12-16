@@ -34,6 +34,10 @@ test('fluxo completo: da cliente nova ao atendimento, com confirmação pelo Wha
   const week = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: '08:00', end: '20:00' }));
   expect((await api.put('/api/hours/studio', { data: week })).ok()).toBe(true);
   expect((await api.put(`/api/professionals/${prof.id}/hours`, { data: week })).ok()).toBe(true);
+  // As automações só enviam na janela de envio (08:00–20:00): no banco de teste ela fica o dia todo,
+  // para o teste não depender da hora em que roda.
+  const settings = await (await api.get('/api/automations/settings')).json();
+  expect((await api.put('/api/automations/settings', { data: { ...settings, windowStart: '00:00', windowEnd: '23:59' } })).ok()).toBe(true);
 
   // 1) Cliente nova pela tela: já vem azul ("Cliente nova"), com endereço e observação.
   await page.getByRole('navigation').getByRole('link', { name: 'Clientes' }).click();
@@ -112,6 +116,11 @@ test('fluxo completo: da cliente nova ao atendimento, com confirmação pelo Wha
   await page.getByRole('tab', { name: 'Aniversariantes' }).click();
   await page.getByLabel('Mês').selectOption(String(Number(mm)));
   await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible();
+  // Parabéns à mão: da aba para a ficha, e o WhatsApp abre com a mensagem de aniversário já escrita.
+  await page.getByRole('link', { name: new RegExp(name) }).click();
+  await page.getByRole('button', { name: 'Parabéns no WhatsApp' }).click();
+  await expect(page.getByLabel('Mensagem', { exact: true })).toHaveValue(/Hoje é o seu aniversário/);
+  await page.getByRole('navigation').getByRole('link', { name: 'Clientes' }).click();
   await page.getByRole('tab', { name: 'Retornos' }).click();
   await expect(page.getByText(/retorno sugerido de cada serviço/)).toBeVisible();
   await page.getByRole('tab', { name: 'Sumidas' }).click();

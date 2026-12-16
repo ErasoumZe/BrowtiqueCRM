@@ -9,12 +9,14 @@ import {
 import {
   CalendarDays,
   ChevronDown,
+  Cake,
   ClipboardList,
+  MessageCircle,
   Pencil,
   Trash2,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { STATUS_DOT } from "../agenda";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
@@ -321,6 +323,30 @@ export function ClientPage() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const [opening, setOpening] = useState(false);
+
+  // Abre a conversa da cliente no WhatsApp; com "aniversario", já com a mensagem de parabéns escrita.
+  async function openWhatsApp(birthday: boolean) {
+    if (!client) return;
+    setOpening(true);
+    setError(null);
+    try {
+      const msg = birthday
+        ? await api<{ phone: string; text: string }>(`/clients/${client.id}/birthday-message`)
+        : null;
+      const conv = await api<{ id: string }>("/whatsapp/conversations", {
+        method: "POST",
+        body: { phone: msg?.phone ?? client.phone },
+      });
+      navigate(`/whatsapp/${conv.id}`, { state: msg ? { draft: msg.text } : null });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setOpening(false);
+    }
+  }
 
   useEffect(() => {
     api<Client>(`/clients/${id}`)
@@ -389,6 +415,26 @@ export function ClientPage() {
               <Pencil className="size-4" strokeWidth={2} />
               Editar
             </Button>
+            {me?.screens.includes("whatsapp") && (
+              <button type="button" disabled={opening} onClick={() => void openWhatsApp(false)} className={pill}>
+                <MessageCircle className="size-4" strokeWidth={2} />
+                WhatsApp
+              </button>
+            )}
+            {me?.screens.includes("whatsapp") &&
+              client.birthDate &&
+              (search.get("aniversario") === "1" ||
+                Number(client.birthDate.slice(5, 7)) === new Date().getMonth() + 1) && (
+                <button
+                  type="button"
+                  disabled={opening}
+                  onClick={() => void openWhatsApp(true)}
+                  className={`${pill} bg-amber-100 hover:bg-amber-200`}
+                >
+                  <Cake className="size-4" strokeWidth={2} />
+                  Parabéns no WhatsApp
+                </button>
+              )}
             {me?.screens.includes("ficha_clinica") && (
               <Link to={`/ficha-clinica/${client.id}`} className={pill}>
                 <ClipboardList className="size-4" strokeWidth={2} />

@@ -388,3 +388,14 @@ describe('pedir confirmação agora', () => {
     expect((await call(app, 'POST', `/api/appointments/${apptId}/request-confirmation`, admin)).statusCode).toBe(400);
   });
 });
+
+describe('mensagem de aniversário à mão', () => {
+  it('monta o texto de Automações com o nome da cliente, mesmo com o envio automático desligado', async () => {
+    const res = await call(app, 'GET', `/api/clients/${anaId}/birthday-message`, admin);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().text).toContain('Oii Ana!! Tudo bem? Hoje é o seu aniversário');
+    expect(res.json().phone).toMatch(/^\+55/);
+    const missing = await call(app, 'GET', '/api/clients/00000000-0000-4000-8000-000000000000/birthday-message', admin);
+    expect(missing.statusCode).toBe(404);
+  });
+});
