@@ -38,11 +38,11 @@ test('vouchers e indicação: entrega, cliente nova indicada e contagem na ficha
   await page.getByLabel('Nome').fill(name);
   await page.getByLabel('Telefone (WhatsApp)').pressSequentially(`3299772${suffix}`);
   await page.getByLabel('Data de nascimento').pressSequentially('05051995');
-  await expect(page.getByLabel('Buscar quem indicou')).toHaveCount(0);
+  await expect(page.getByLabel('Quem indicou (opcional)')).toHaveCount(0);
   await page.getByRole('button', { name: 'Nenhuma' }).click();
   await page.getByRole('radio', { name: 'Voucher' }).click();
   await page.getByRole('button', { name: 'Salvar' }).click();
-  await page.getByLabel('Buscar quem indicou').fill(suffix);
+  await page.getByLabel('Quem indicou (opcional)').fill(suffix);
   await page.getByRole('button', { name: new RegExp(`Maria Indica ${suffix}`) }).click();
   await page.getByRole('button', { name: 'Cadastrar' }).click();
   await expect(page.getByRole('heading', { name })).toBeVisible();

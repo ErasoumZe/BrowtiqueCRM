@@ -1,8 +1,8 @@
 import { formatPhone, type Client, type ClientList } from "@browtique/shared";
-import { Gift, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Initials } from "./ui";
+import { Field, Initials } from "./ui";
 
 export type Referrer = { id: string; name: string } | null;
 
@@ -40,35 +40,36 @@ export function ReferrerPicker({
 
   return (
     <div className="mb-4">
-      <span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-tinta/80">
-        <Gift className="size-3.5" strokeWidth={2} /> Quem indicou (opcional)
-      </span>
       {value ? (
-        <div className="flex items-center gap-3 rounded-xl bg-white px-3 py-2 ring-1 ring-linha">
-          <Initials name={value.name} className="size-8 text-xs" />
-          <span className="min-w-0 flex-1 truncate font-medium">
-            {value.name}
+        <>
+          <span className="mb-1.5 block text-sm font-medium text-tinta/80">
+            Quem indicou (opcional)
           </span>
-          <button
-            type="button"
-            onClick={() => onChange(null)}
-            aria-label={`Tirar ${value.name} de quem indicou`}
-            className="rounded-full p-1.5 text-tinta/45 hover:bg-bordo/[0.06] hover:text-bordo"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
+          <div className="flex items-center gap-3 rounded-xl bg-white px-3 py-2 ring-1 ring-linha">
+            <Initials name={value.name} className="size-8 text-xs" />
+            <span className="min-w-0 flex-1 truncate font-medium">
+              {value.name}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChange(null)}
+              aria-label={`Tirar ${value.name} de quem indicou`}
+              className="rounded-full p-1.5 text-tinta/45 hover:bg-bordo/[0.06] hover:text-bordo"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </>
       ) : (
         <>
-          <input
-            aria-label="Buscar quem indicou"
-            placeholder="Nome ou telefone de quem indicou"
+          <Field
+            label="Quem indicou (opcional)"
+            placeholder="Buscar por nome ou telefone"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            className="h-11 w-full rounded-xl border border-linha bg-white px-3.5 text-[15px] outline-none focus:border-rosa"
           />
           {results.length > 0 && (
-            <ul className="mt-1 list-card">
+            <ul className="-mt-2 mb-3 list-card">
               {results.map((c) => (
                 <li key={c.id}>
                   <button
