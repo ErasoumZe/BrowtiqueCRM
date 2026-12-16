@@ -7,6 +7,8 @@ export interface AiRequest {
   system: string;
   prompt: string;
   maxTokens?: number;
+  /** Pede a resposta em JSON (usado pelo robô para entender frases livres). */
+  json?: boolean;
 }
 
 export interface AiClient {
@@ -23,7 +25,7 @@ export function createAnthropicAi(env: NodeJS.ProcessEnv = process.env): AiClien
   if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN) return null;
   const client = new Anthropic();
   return {
-    async complete({ system, prompt, maxTokens = 2000 }) {
+    async complete({ system, prompt, maxTokens = 2000, json = false }) {
       try {
         const res = await client.beta.messages.create({
           model: AI_MODEL,
@@ -33,7 +35,7 @@ export function createAnthropicAi(env: NodeJS.ProcessEnv = process.env): AiClien
           fallbacks: 'default',
           output_config: { effort: 'low' },
           system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
-          messages: [{ role: 'user', content: prompt }],
+          messages: [{ role: 'user', content: json ? `${prompt}\n\nResponda só com o JSON, sem texto em volta.` : prompt }],
         });
         if (res.stop_reason === 'refusal') throw new AppError(422, 'ai_refused', 'A IA não quis responder esta conversa. Responda por conta própria.');
         const text = res.content

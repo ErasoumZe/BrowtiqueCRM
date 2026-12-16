@@ -80,8 +80,35 @@ export const DEFAULT_BOT_OPTIONS: BotOption[] = [
   { label: 'Falar com uma atendente', action: 'atendente', text: '', quickReplyId: null, options: [] },
 ];
 
+/** Tipo de atendimento: menu em números ou conversa guiada (pergunta uma coisa de cada vez). */
+export const BOT_MODES = ['menu', 'guiada'] as const;
+export type BotMode = (typeof BOT_MODES)[number];
+export const BOT_MODE_LABELS: Record<BotMode, string> = { menu: 'Menu em números', guiada: 'Conversa guiada' };
+
+const text = (max: number, value: string) => z.string().trim().min(2).max(max).default(value);
+
+/** Textos e ajustes da conversa guiada. #primeiroNome = nome que a cliente deu; #minutos = tempo de espera. */
+export const guidedSettingsSchema = z.object({
+  greeting: text(1000, 'Olá! Tudo bem? 💖 Aqui é da Browtique | Sobrancelhas & Estética, estamos aqui pra te atender ✨'),
+  askName: text(500, 'Pra começar, como posso te chamar?'),
+  askNameAgain: text(500, 'Que bom! 😊 E qual é o seu nome?'),
+  askService: text(500, 'Prazer, #primeiroNome! 💖 Qual procedimento você procura?'),
+  askReturning: text(500, 'Você já é nossa cliente ou vai ser sua primeira vez com a gente?'),
+  askPeriod: text(500, 'Qual dia e período ficam melhor pra você? (ex.: sábado de manhã, ou "qualquer dia")'),
+  slotsIntro: text(500, 'Tenho estes horários livres pra você:'),
+  waitText: text(500, 'Já chamei uma das meninas, #primeiroNome! Ela te responde em até #minutos minutos 💖'),
+  stillWaitingText: text(500, 'Só mais um instantinho, #primeiroNome! Ela já vai falar com você 💖'),
+  /** Se ninguém da equipe responder nesse tempo, o robô manda o "só mais um instantinho" e avisa de novo. */
+  waitMinutes: z.number().int().min(2).max(120).default(10),
+  /** IA (Gemini) ajuda a entender frases livres. Recebe só a última mensagem, sem telefone; assunto de saúde nunca vai. */
+  useAi: z.boolean().default(true),
+});
+export type GuidedSettings = z.infer<typeof guidedSettingsSchema>;
+
 export const chatbotSettingsSchema = z.object({
   enabled: z.boolean().default(false),
+  mode: z.enum(BOT_MODES).default('menu'),
+  guided: guidedSettingsSchema.default(guidedSettingsSchema.parse({})),
   /** Quando começa a atender: conversa nova e/ou fora do expediente do studio. */
   onFirstMessage: z.boolean().default(true),
   onOutsideHours: z.boolean().default(true),
@@ -119,10 +146,24 @@ export type ChatbotSettings = z.infer<typeof chatbotSettingsSchema>;
 export const DEFAULT_CHATBOT_SETTINGS: ChatbotSettings = chatbotSettingsSchema.parse({});
 
 /** Em que passo o robô está naquela conversa. */
-export const BOT_STATES = ['menu', 'servico', 'horario', 'nome', 'nascimento', 'atendente', 'fim'] as const;
+export const BOT_STATES = [
+  'menu',
+  'servico',
+  'horario',
+  'nome',
+  'nascimento',
+  'atendente',
+  'fim',
+  // Conversa guiada
+  'g_nome',
+  'g_servico',
+  'g_cliente',
+  'g_periodo',
+  'g_horario',
+] as const;
 export type BotState = (typeof BOT_STATES)[number];
 
-const plain = (s: string) =>
+export const plain = (s: string) =>
   s
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')

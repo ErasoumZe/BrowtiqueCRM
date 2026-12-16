@@ -97,7 +97,7 @@ async function conversationContext(db: Db, conversationId: string): Promise<stri
 }
 
 async function ready(ctx: Ctx): Promise<AiSettings> {
-  if (!ctx.ai) throw new AppError(503, 'ai_off', 'A IA ainda não foi configurada no servidor (falta a chave da Anthropic).');
+  if (!ctx.ai) throw new AppError(503, 'ai_off', 'A IA ainda não foi configurada no servidor (falta a chave GEMINI_API_KEY).');
   const settings = await getAiSettings(ctx.db);
   if (!settings.enabled) throw new AppError(503, 'ai_off', 'A IA está desligada. A administradora liga em Robô › IA.');
   return settings;

@@ -11,6 +11,10 @@ import {
   type BotSimState,
   type ChatbotSettings,
   type QuickReply,
+  type AiStatus,
+  type BotMode,
+  BOT_MODES,
+  BOT_MODE_LABELS,
 } from '@browtique/shared';
 import {
   ArrowDown,
@@ -29,7 +33,11 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { api } from '../../api';
+import { useCatalog } from '../../catalog';
+import { Block } from './FlowBlock';
+import { GuidedBoard, GuidedPanel, type GuidedBlockId } from './GuidedFlow';
 import { TemplateField } from '../../pages/AutomationsPage';
 import { Select } from '../Modal';
 import { Button, Field, Segmented } from '../ui';
@@ -37,7 +45,8 @@ import { Button, Field, Segmented } from '../ui';
 const NAME_ONLY = ['#primeiroNome', '#nome'];
 
 /** Bloco selecionado: o início, uma opção (caminho de números), as palavras-chave ou uma delas. */
-type Selected = { kind: 'inicio' } | { kind: 'opcao'; path: number[] } | { kind: 'palavras' } | { kind: 'palavra'; index: number };
+type Selected =
+  { kind: 'inicio' } | { kind: 'opcao'; path: number[] } | { kind: 'palavras' } | { kind: 'palavra'; index: number } | { kind: 'etapa'; step: GuidedBlockId };
 
 const ACTION_LOOK: Record<BotAction, { icon: ReactNode; chip: string; short: string }> = {
   texto: {
@@ -108,48 +117,6 @@ function summary(o: BotOption, replies: QuickReply[]): string {
   if (o.action === 'agendar') return 'Mostra os horários livres e marca na agenda';
   if (o.action === 'precos') return 'Lista de serviços e valores do cadastro';
   return 'Chama uma das meninas';
-}
-
-/** Cartão de um bloco no quadro. */
-function Block({
-  selected,
-  onSelect,
-  badge,
-  chip,
-  icon,
-  title,
-  text,
-  invalid,
-}: {
-  selected: boolean;
-  onSelect: () => void;
-  badge?: string;
-  chip: string;
-  icon: ReactNode;
-  title: string;
-  text: string;
-  invalid?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect();
-      }}
-      aria-pressed={selected}
-      className={`flow-block relative w-56 shrink-0 rounded-2xl bg-white p-3 text-left shadow-card transition hover:-translate-y-0.5 ${
-        selected ? 'ring-2 ring-bordo' : invalid ? 'ring-2 ring-rose-300' : 'ring-1 ring-linha/80'
-      }`}
-    >
-      <span className="mb-1.5 flex items-center gap-2">
-        {badge && <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-bordo text-[12px] font-semibold text-white">{badge}</span>}
-        <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${chip}`}>{icon}</span>
-        <span className="min-w-0 truncate text-sm font-semibold">{title}</span>
-      </span>
-      <span className="line-clamp-2 block text-[12.5px] leading-snug text-tinta/60">{text}</span>
-    </button>
-  );
 }
 
 /** Filhos ligados ao bloco por setas (árvore da esquerda para a direita). */
@@ -233,7 +200,7 @@ function Bubble({ reply, mine }: { reply: BotSimReply; mine?: boolean }) {
   );
 }
 
-function Simulator({ settings, replies }: { settings: ChatbotSettings; replies: QuickReply[] }) {
+function Simulator({ settings, replies, services }: { settings: ChatbotSettings; replies: QuickReply[]; services: { id: string; name: string }[] }) {
   const [log, setLog] = useState<{ reply: BotSimReply; mine?: boolean }[]>([]);
   const [state, setState] = useState<BotSimState>(BOT_SIM_START);
   const [text, setText] = useState('');
@@ -245,6 +212,7 @@ function Simulator({ settings, replies }: { settings: ChatbotSettings; replies: 
     const r = simulateBot(settings, state, msg, {
       outsideHours: outside,
       replyTitle: (id) => replies.find((q) => q.id === id)?.title ?? 'escolhida',
+      services,
     });
     setLog((l) => [...l, { reply: { text: msg }, mine: true }, ...r.replies.map((reply) => ({ reply }))]);
     setState(r.state);
@@ -328,7 +296,14 @@ export function BotFlow({
     label: string;
   }) => ReactNode;
 }) {
-  const [selected, setSelected] = useState<Selected>({ kind: 'inicio' });
+  const [selected, setSelected] = useState<Selected>(s.mode === 'guiada' ? { kind: 'etapa', step: 'saudacao' } : { kind: 'inicio' });
+  const { catalog } = useCatalog();
+  const services = (catalog?.services ?? []).filter((x) => x.active).map((x) => ({ id: x.id, name: x.name }));
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  useEffect(() => {
+    api<AiStatus>('/ai/status').then(setAiStatus, () => {});
+  }, []);
+  const guided = s.mode === 'guiada';
   const [side, setSide] = useState<'bloco' | 'testar'>('bloco');
   const [zoom, setZoom] = useState(1);
   const [newWords, setNewWords] = useState('');
@@ -361,7 +336,9 @@ export function BotFlow({
 
   // ----- Painel do bloco escolhido -----
   let panel: ReactNode;
-  if (selected.kind === 'inicio') {
+  if (selected.kind === 'etapa') {
+    panel = <GuidedPanel step={selected.step} settings={s} set={set} aiStatus={aiStatus} />;
+  } else if (selected.kind === 'inicio') {
     panel = (
       <>
         <h3 className="mb-1 font-semibold">Início da conversa</h3>
@@ -581,111 +558,141 @@ export function BotFlow({
   }
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="card min-w-0 p-0">
-        <div className="flex flex-wrap items-center gap-2 border-b border-linha px-4 py-3">
-          <p className="min-w-0 flex-1 text-[13px] text-tinta/55">Toque num bloco para editar. Arraste o fundo para mover o quadro.</p>
-          <div className="flex items-center rounded-full bg-tinta/[0.05]">
-            <button
-              type="button"
-              aria-label="Diminuir"
-              onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(1)))}
-              className="p-2 text-tinta/60 hover:text-bordo"
-            >
-              <Minus className="size-4" />
-            </button>
-            <span className="w-10 text-center text-[12px] tabular-nums">{Math.round(zoom * 100)}%</span>
-            <button
-              type="button"
-              aria-label="Aumentar"
-              onClick={() => setZoom((z) => Math.min(1.3, +(z + 0.1).toFixed(1)))}
-              className="p-2 text-tinta/60 hover:text-bordo"
-            >
-              <Plus className="size-4" />
-            </button>
-            <button type="button" aria-label="Tamanho normal" onClick={() => setZoom(1)} className="p-2 text-tinta/60 hover:text-bordo">
-              <Maximize2 className="size-4" />
-            </button>
-          </div>
-          <Button onClick={save} disabled={!dirty}>
-            {dirty ? 'Salvar fluxo' : 'Salvo'}
-          </Button>
-        </div>
-        <div
-          ref={board}
-          aria-label="Quadro do fluxo do robô"
-          className="h-[560px] cursor-grab overflow-auto bg-[radial-gradient(circle,rgb(0_0_0/0.07)_1px,transparent_1px)] [background-size:18px_18px] active:cursor-grabbing"
-          onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest('.flow-block') || !board.current) return;
-            drag.current = {
-              x: e.clientX,
-              y: e.clientY,
-              left: board.current.scrollLeft,
-              top: board.current.scrollTop,
-            };
-            board.current.setPointerCapture(e.pointerId);
+    <>
+      <div className="card mb-5 flex flex-wrap items-center gap-3 p-4">
+        <span className="text-sm font-medium">Tipo de atendimento</span>
+        <Segmented
+          label="Tipo de atendimento"
+          value={s.mode}
+          onChange={(mode: BotMode) => {
+            set({ mode });
+            setSelected(mode === 'guiada' ? { kind: 'etapa', step: 'saudacao' } : { kind: 'inicio' });
           }}
-          onPointerMove={(e) => {
-            if (!drag.current || !board.current) return;
-            board.current.scrollLeft = drag.current.left - (e.clientX - drag.current.x);
-            board.current.scrollTop = drag.current.top - (e.clientY - drag.current.y);
-          }}
-          onPointerUp={() => (drag.current = null)}
-        >
-          <div className="w-max space-y-10 p-6" style={{ zoom }}>
-            <div className="flex items-center">
-              <Block
-                selected={selected.kind === 'inicio'}
-                onSelect={() => select({ kind: 'inicio' })}
-                chip="bg-bordo text-white"
-                icon={<Play className="size-4" />}
-                title="Início"
-                text={s.welcomeText}
-              />
-              <OptionTree options={s.options} parent={[]} selected={selected} onSelect={select} replies={replies} />
-            </div>
-            <div className="flex items-center">
-              <Block
-                selected={selected.kind === 'palavras'}
-                onSelect={() => select({ kind: 'palavras' })}
-                chip="bg-tinta/10 text-tinta/70"
-                icon={<KeyRound className="size-4" />}
-                title="Palavras-chave"
-                text={s.keywords.length ? `${s.keywords.length} cadastradas · respondem a qualquer momento` : 'Nenhuma ainda · toque para criar'}
-              />
-              <Branches>
-                {s.keywords.map((k, i) => (
-                  <Block
-                    key={i}
-                    selected={selected.kind === 'palavra' && selected.index === i}
-                    onSelect={() => select({ kind: 'palavra', index: i })}
-                    chip="bg-tinta/10 text-tinta/70"
-                    icon={<KeyRound className="size-4" />}
-                    title={k.words.join(', ') || 'Sem palavras'}
-                    text={k.quickReplyId ? `Resposta rápida /${replies.find((r) => r.id === k.quickReplyId)?.shortcut ?? '…'}` : k.text || 'Escreva a resposta'}
-                    invalid={!k.text && !k.quickReplyId}
-                  />
-                ))}
-              </Branches>
-            </div>
-          </div>
-        </div>
+          options={BOT_MODES.map((m) => ({ value: m, label: BOT_MODE_LABELS[m] }))}
+        />
+        <p className="min-w-0 flex-1 text-[13px] text-tinta/55">
+          {guided
+            ? 'Uma pergunta de cada vez: nome, serviço, se já é cliente, dia e período, e oferece os horários livres.'
+            : 'A cliente responde com o número da opção.'}
+        </p>
       </div>
-
-      <aside className="card h-fit p-5 xl:sticky xl:top-4">
-        <div className="mb-4">
-          <Segmented
-            label="Painel do fluxo"
-            value={side}
-            onChange={setSide}
-            options={[
-              { value: 'bloco', label: 'Editar bloco' },
-              { value: 'testar', label: 'Testar conversa' },
-            ]}
-          />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="card min-w-0 p-0">
+          <div className="flex flex-wrap items-center gap-2 border-b border-linha px-4 py-3">
+            <p className="min-w-0 flex-1 text-[13px] text-tinta/55">Toque num bloco para editar. Arraste o fundo para mover o quadro.</p>
+            <div className="flex items-center rounded-full bg-tinta/[0.05]">
+              <button
+                type="button"
+                aria-label="Diminuir"
+                onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(1)))}
+                className="p-2 text-tinta/60 hover:text-bordo"
+              >
+                <Minus className="size-4" />
+              </button>
+              <span className="w-10 text-center text-[12px] tabular-nums">{Math.round(zoom * 100)}%</span>
+              <button
+                type="button"
+                aria-label="Aumentar"
+                onClick={() => setZoom((z) => Math.min(1.3, +(z + 0.1).toFixed(1)))}
+                className="p-2 text-tinta/60 hover:text-bordo"
+              >
+                <Plus className="size-4" />
+              </button>
+              <button type="button" aria-label="Tamanho normal" onClick={() => setZoom(1)} className="p-2 text-tinta/60 hover:text-bordo">
+                <Maximize2 className="size-4" />
+              </button>
+            </div>
+            <Button onClick={save} disabled={!dirty}>
+              {dirty ? 'Salvar fluxo' : 'Salvo'}
+            </Button>
+          </div>
+          <div
+            ref={board}
+            aria-label="Quadro do fluxo do robô"
+            className="h-[560px] cursor-grab overflow-auto bg-[radial-gradient(circle,rgb(0_0_0/0.07)_1px,transparent_1px)] [background-size:18px_18px] active:cursor-grabbing"
+            onPointerDown={(e) => {
+              if ((e.target as HTMLElement).closest('.flow-block') || !board.current) return;
+              drag.current = {
+                x: e.clientX,
+                y: e.clientY,
+                left: board.current.scrollLeft,
+                top: board.current.scrollTop,
+              };
+              board.current.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!drag.current || !board.current) return;
+              board.current.scrollLeft = drag.current.left - (e.clientX - drag.current.x);
+              board.current.scrollTop = drag.current.top - (e.clientY - drag.current.y);
+            }}
+            onPointerUp={() => (drag.current = null)}
+          >
+            <div className="w-max space-y-10 p-6" style={{ zoom }}>
+              {guided ? (
+                <GuidedBoard
+                  settings={s}
+                  selected={selected.kind === 'etapa' ? selected.step : null}
+                  onSelect={(step) => select({ kind: 'etapa', step })}
+                  aiReady={Boolean(aiStatus?.configured)}
+                />
+              ) : (
+                <div className="flex items-center">
+                  <Block
+                    selected={selected.kind === 'inicio'}
+                    onSelect={() => select({ kind: 'inicio' })}
+                    chip="bg-bordo text-white"
+                    icon={<Play className="size-4" />}
+                    title="Início"
+                    text={s.welcomeText}
+                  />
+                  <OptionTree options={s.options} parent={[]} selected={selected} onSelect={select} replies={replies} />
+                </div>
+              )}
+              <div className="flex items-center">
+                <Block
+                  selected={selected.kind === 'palavras'}
+                  onSelect={() => select({ kind: 'palavras' })}
+                  chip="bg-tinta/10 text-tinta/70"
+                  icon={<KeyRound className="size-4" />}
+                  title="Palavras-chave"
+                  text={s.keywords.length ? `${s.keywords.length} cadastradas · respondem a qualquer momento` : 'Nenhuma ainda · toque para criar'}
+                />
+                <Branches>
+                  {s.keywords.map((k, i) => (
+                    <Block
+                      key={i}
+                      selected={selected.kind === 'palavra' && selected.index === i}
+                      onSelect={() => select({ kind: 'palavra', index: i })}
+                      chip="bg-tinta/10 text-tinta/70"
+                      icon={<KeyRound className="size-4" />}
+                      title={k.words.join(', ') || 'Sem palavras'}
+                      text={
+                        k.quickReplyId ? `Resposta rápida /${replies.find((r) => r.id === k.quickReplyId)?.shortcut ?? '…'}` : k.text || 'Escreva a resposta'
+                      }
+                      invalid={!k.text && !k.quickReplyId}
+                    />
+                  ))}
+                </Branches>
+              </div>
+            </div>
+          </div>
         </div>
-        {side === 'bloco' ? panel : <Simulator settings={s} replies={replies} />}
-      </aside>
-    </div>
+
+        <aside className="card h-fit p-5 xl:sticky xl:top-4">
+          <div className="mb-4">
+            <Segmented
+              label="Painel do fluxo"
+              value={side}
+              onChange={setSide}
+              options={[
+                { value: 'bloco', label: 'Editar bloco' },
+                { value: 'testar', label: 'Testar conversa' },
+              ]}
+            />
+          </div>
+          {side === 'bloco' ? panel : <Simulator key={s.mode} settings={s} replies={replies} services={services} />}
+        </aside>
+      </div>
+    </>
   );
 }

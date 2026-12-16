@@ -40,6 +40,7 @@ import { registerTagRoutes } from './modules/whatsapp/tags.routes';
 import { registerNoteRoutes } from './modules/whatsapp/notes.routes';
 import { registerGalleryRoutes } from './modules/gallery/gallery.routes';
 import { createAnthropicAi, type AiClient } from './modules/ai/ai.client';
+import { createGeminiAi } from './modules/ai/gemini.client';
 import { registerAiRoutes } from './modules/ai/ai.routes';
 import { registerQuickReplyRoutes } from './modules/whatsapp/quick-replies.routes';
 import { registerWhatsAppRoutes } from './modules/whatsapp/whatsapp.routes';
@@ -58,7 +59,8 @@ export async function buildApp({
   storage,
   whatsapp = createProviderFromConfig(config),
   events = new EventHub(),
-  ai = createAnthropicAi(),
+  // IA do sistema: Gemini se houver GEMINI_API_KEY; senão Claude (ANTHROPIC_API_KEY). Trocar é só mudar a chave.
+  ai = createGeminiAi() ?? createAnthropicAi(),
   mailer,
   logger = false,
 }: {

@@ -1,6 +1,7 @@
 import type { Ctx } from '../../context';
 import { listRetornos } from '../clients/clients.repo';
 import { notify } from './notifications.service';
+import { remindWaitingClients } from '../chatbot/chatbot.service';
 
 // Avisos que dependem do relógio: cliente esperando no WhatsApp, WhatsApp caiu, resumos da manhã e da noite.
 // Rodam a cada minuto; o dedupeKey (por dia, por mensagem…) garante que cada aviso sai uma vez só.
@@ -159,6 +160,7 @@ export async function dailySummaries(ctx: Ctx, now = new Date()): Promise<void> 
 
 export async function tick(ctx: Ctx, now = new Date()): Promise<void> {
   await checkWaiting(ctx, now);
+  await remindWaitingClients(ctx, now).catch(() => {});
   await checkConnection(ctx, now);
   await dailySummaries(ctx, now);
 }

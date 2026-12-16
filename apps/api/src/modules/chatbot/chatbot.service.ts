@@ -3,6 +3,16 @@ import {
   chatbotSettingsSchema,
   confirmationAnswer,
   DEFAULT_CHATBOT_SETTINGS,
+  describePreference,
+  GUIDED_STATES,
+  guidedQuestion,
+  guidedStep,
+  mentionsHealth,
+  parsePreference,
+  slotMatches,
+  wantsHuman,
+  type GuidedData,
+  type GuidedState,
   fillTemplate,
   formatCents,
   isOptIn,
@@ -24,6 +34,7 @@ import { notify } from '../notifications/notifications.service';
 import type { Ctx } from '../../context';
 import type { Db } from '../../db/db';
 import { answerFromKnowledge } from '../ai/ai.service';
+import { aiHints, aiShortAnswer } from './chatbot.ai';
 import { writeAudit } from '../audit/audit.repo';
 import { getHours, listServices } from '../catalog/catalog.repo';
 import { bookAppointment, freeSlots, type FreeSlot } from '../schedule/schedule.service';
@@ -62,6 +73,11 @@ interface SessionData {
   slot?: FreeSlot;
   name?: string;
   birthDate?: string;
+  /** Conversa guiada: o que a cliente já contou (nome, serviço, se já é cliente, dia/período). */
+  guided?: GuidedData;
+  /** Quando o robô passou para a atendente (para o lembrete "só mais um instantinho"). */
+  waitingSince?: string;
+  reminded?: boolean;
 }
 interface Session {
   state: BotState;
@@ -168,6 +184,7 @@ export async function handleBotInbound(ctx: Ctx, message: InboundText, now = new
     // Já pediu atendente: o robô não volta sozinho até passar o tempo da sessão.
     return;
   }
+  if (settings.mode === 'guiada') return handleGuided(ctx, message, settings, session, client, conversation, now);
 
   const showMenu = async (intro: string | null, path: number[] = []) => {
     const list = optionsAt(settings.options, path);
@@ -352,7 +369,7 @@ async function book(
       message.conversationId,
       `Poxa, esse horário acabou de ser preenchido 🙈 Estes ainda estão livres:\n\n${menuText(options.map((label) => ({ label })))}`,
     );
-    await saveSession(db, message.conversationId, 'horario', { ...data, slots, slot: undefined, name: name ?? undefined });
+    await saveSession(db, message.conversationId, settings.mode === 'guiada' ? 'g_horario' : 'horario', { ...data, slots, slot: undefined, name: name ?? undefined });
     // A cliente nova já mandou nome e nascimento: guarda para não perguntar de novo.
     if (!clientId && name && birthDate) {
       await db.query(`UPDATE bot_sessions SET data = data || $2::jsonb WHERE conversation_id = $1`, [
@@ -372,4 +389,174 @@ async function notifyHandoff(db: Ctx['db'], conversationId: string, who: string,
     link: `/whatsapp/${conversationId}`,
     dedupeKey: `robo:${conversationId}:${new Date().toISOString().slice(0, 16)}`,
   }, { screen: 'whatsapp' });
+}
+
+// ======================= Conversa guiada =======================
+
+const OTHER_TIME = 'Outro dia ou horário (falar com uma atendente)';
+const ASKS_BIRTH = 'Pra finalizar, me diz sua *data de nascimento*? 🎂 (ex.: 15/03/1990) É pra gente lembrar do seu aniversário 💖';
+
+/**
+ * Conversa guiada: uma pergunta de cada vez (nome → serviço → já é cliente → dia/período → horários).
+ * As regras decidem; a IA (se ligada) só ajuda a entender frases livres. Saúde e "quero falar com alguém"
+ * vão direto para a equipe, com aviso de quanto tempo a cliente vai esperar.
+ */
+async function handleGuided(
+  ctx: Ctx,
+  message: InboundText,
+  settings: ChatbotSettings,
+  session: Session | null,
+  client: { id: string; name: string } | null,
+  conversation: { contact_name: string | null; assigned_user_id: string | null },
+  now: Date,
+): Promise<void> {
+  const { db } = ctx;
+  const g = settings.guided;
+  const services = (await listServices(db)).filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }));
+  const today = utcToSp(now).date;
+  const state = session?.state;
+  const inGuided = state !== undefined && (GUIDED_STATES.includes(state as GuidedState) || state === 'g_horario' || state === 'nascimento');
+  let data: GuidedData = (inGuided ? session!.data.guided : undefined) ?? {};
+  const misses = inGuided ? session!.misses : 0;
+  const nameNow = () => (data.name ?? client?.name ?? '').split(' ')[0] ?? '';
+  const say = (text: string) => sendMessage(ctx, null, message.conversationId, fillTemplate(text, { primeiroNome: nameNow(), nome: data.name ?? client?.name ?? '' }));
+  const save = (st: BotState, extra: Partial<SessionData> = {}, m = 0) => saveSession(db, message.conversationId, st, { guided: data, ...extra }, m);
+
+  const handoff = async (reason: string, lines?: string[]) => {
+    for (const line of lines ?? [fillTemplate(g.waitText, { primeiroNome: nameNow(), minutos: String(g.waitMinutes) })]) await say(line);
+    await setAttention(db, message.conversationId, reason);
+    await save('atendente', { waitingSince: new Date().toISOString() });
+    ctx.events.emit({ type: 'conversation', conversationId: message.conversationId });
+    await notifyHandoff(db, message.conversationId, data.name ?? conversation.contact_name ?? message.phone, reason);
+  };
+  const summary = () =>
+    [`nome: ${data.name ?? client?.name ?? '?'}`, `serviço: ${services.find((s) => s.id === data.serviceId)?.name ?? '?'}`, data.pref ? `prefere ${describePreference(data.pref)}` : null]
+      .filter(Boolean)
+      .join(' · ');
+
+  /** Busca horários livres que combinam com a preferência (ou os mais próximos). */
+  const offerSlots = async () => {
+    const all = await freeSlots(db, data.serviceId!, { now, limit: 400, days: 21 });
+    if (!all.length) return handoff(`Quer agendar, mas não há horário livre nos próximos 21 dias. (${summary()})`);
+    let picked = all.filter((s) => slotMatches(s, data.pref)).slice(0, 3);
+    let intro = g.slotsIntro;
+    if (!picked.length) {
+      picked = all.slice(0, 3);
+      intro = `Pra ${describePreference(data.pref)} não tenho horário livre 🙈 Os mais próximos são:`;
+    }
+    await say(`${intro}\n\n${menuText([...picked.map(slotLabel), OTHER_TIME].map((label) => ({ label })))}`);
+    await save('g_horario', { slots: picked, serviceId: data.serviceId });
+  };
+
+  // ---------- Começo: só nos mesmos gatilhos do menu (conversa nova ou fora do horário) ----------
+  if (!inGuided) {
+    const keyword = matchKeyword(message.text, settings.keywords);
+    if (keyword && !session) {
+      if (keyword.quickReplyId) await sendQuickReply(ctx, null, message.conversationId, keyword.quickReplyId);
+      else await say(keyword.text);
+      return;
+    }
+    if (conversation.assigned_user_id) return;
+    const { rows: previous } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1 AND direction = 'in'`, [
+      message.conversationId,
+    ]);
+    const isFirst = (previous[0]?.n ?? 0) <= 1;
+    const closed = await studioClosed(db, now);
+    if (!(settings.onOutsideHours && closed) && !(settings.onFirstMessage && isFirst) && !session) return;
+  }
+
+  if (mentionsHealth(message.text)) return handoff(`Falou de saúde (alergia, gravidez, remédio…). Responda por aqui. (${summary()})`);
+  if (wantsHuman(message.text)) return handoff(`Pediu para falar com uma atendente. (${summary()})`);
+
+  // ---------- Escolha do horário ----------
+  if (state === 'g_horario') {
+    const slots = session!.data.slots ?? [];
+    const n = pickNumber(message.text);
+    if (n === slots.length + 1) return handoff(`Quer outro dia ou horário. (${summary()})`);
+    const slot = n ? slots[n - 1] : undefined;
+    if (slot) {
+      const booking = { ...session!.data, serviceId: data.serviceId, slot };
+      if (client) return book(ctx, message, settings, booking, client.id, null, null, now);
+      await say(ASKS_BIRTH);
+      return save('nascimento', { slot, serviceId: data.serviceId, name: data.name });
+    }
+    const pref = parsePreference(message.text, today);
+    if (pref) {
+      data = { ...data, pref };
+      return offerSlots();
+    }
+    if (misses + 1 >= 2) return handoff(`O robô não entendeu o horário escolhido. (${summary()})`);
+    await say('Me responde com o *número* do horário, por favor 😊 Ou me diz outro dia e período.');
+    return save('g_horario', { slots, serviceId: data.serviceId }, misses + 1);
+  }
+
+  // ---------- Data de nascimento (cliente nova, para finalizar) ----------
+  if (state === 'nascimento') {
+    const birthDate = parseBirthDate(message.text);
+    if (birthDate) return book(ctx, message, settings, session!.data, null, data.name ?? session!.data.name ?? nameNow(), birthDate, now);
+    if (misses + 1 >= 2) return handoff(`Escolheu o horário, mas não mandou a data de nascimento. (${summary()})`);
+    await say('Me manda no formato dia/mês/ano, por favor 😊 (ex.: 15/03/1990)');
+    return saveSession(db, message.conversationId, 'nascimento', session!.data, misses + 1);
+  }
+
+  // ---------- Etapas: regras primeiro; a IA só quando as regras não entenderam ----------
+  const current = inGuided ? (state as GuidedState) : null;
+  const input = { settings, state: current, data, misses, text: message.text, services, clientName: client?.name ?? null, today };
+  let result = guidedStep(input);
+  const stuck = result.kind === 'ask' && current !== null && result.state === current;
+  if (stuck && g.useAi && ctx.ai) {
+    // Pergunta no meio ("quanto custa?"): responde e repete a pergunta da etapa, sem contar como erro.
+    if (message.text.includes('?')) {
+      const keyword = matchKeyword(message.text, settings.keywords);
+      const answer = keyword?.text || (keyword?.quickReplyId ? null : await aiShortAnswer(ctx, message.text));
+      if (keyword?.quickReplyId) await sendQuickReply(ctx, null, message.conversationId, keyword.quickReplyId);
+      if (answer) await say(answer);
+      if (answer || keyword?.quickReplyId) {
+        await say(guidedQuestion(settings, current!, { ...data, ...(result.kind === 'ask' ? result.data : {}) }, services));
+        return save(current!, {}, misses);
+      }
+    }
+    const hints = await aiHints(ctx, current!, message.text, services, today);
+    if (hints) result = guidedStep({ ...input, hints });
+  }
+
+  data = result.data;
+  if (result.kind === 'handoff') return handoff(result.reason, result.say);
+  for (const line of result.say) await say(line);
+  if (result.kind === 'ask') return save(result.state, {}, result.misses);
+  return offerSlots();
+}
+
+/**
+ * Cliente esperando a atendente além do combinado: o robô manda "só mais um instantinho" (uma vez)
+ * e avisa a equipe de novo. Roda junto com os avisos, a cada minuto.
+ */
+export async function remindWaitingClients(ctx: Ctx, now = new Date()): Promise<void> {
+  const settings = await getBotSettings(ctx.db);
+  if (!settings.enabled) return;
+  const { rows } = await ctx.db.query<{ conversation_id: string; data: SessionData; contact_name: string | null; phone: string }>(
+    `SELECT b.conversation_id, b.data, cv.contact_name, cv.phone FROM bot_sessions b JOIN conversations cv ON cv.id = b.conversation_id
+      WHERE b.state = 'atendente' AND b.data ? 'waitingSince' AND NOT (b.data ? 'reminded')
+        AND (b.data->>'waitingSince')::timestamptz < $1::timestamptz - make_interval(mins => $2)
+        AND (b.data->>'waitingSince')::timestamptz > $1::timestamptz - interval '12 hours'
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = b.conversation_id AND m.direction = 'out'
+                         AND m.created_at > (b.data->>'waitingSince')::timestamptz)`,
+    [now.toISOString(), settings.guided.waitMinutes],
+  );
+  for (const r of rows) {
+    const name = r.data.guided?.name ?? '';
+    await ctx.db.query(`UPDATE bot_sessions SET data = data || '{"reminded": true}'::jsonb WHERE conversation_id = $1`, [r.conversation_id]);
+    await sendMessage(ctx, null, r.conversation_id, fillTemplate(settings.guided.stillWaitingText, { primeiroNome: name.split(' ')[0] ?? '', nome: name }));
+    await notify(
+      ctx.db,
+      {
+        kind: 'robo_atendente',
+        title: 'Cliente ainda esperando a atendente',
+        body: `${name || r.contact_name || r.phone} espera há mais de ${settings.guided.waitMinutes} min. O robô pediu um instantinho; responda logo para não perder a cliente.`,
+        link: `/whatsapp/${r.conversation_id}`,
+        dedupeKey: `robo-espera:${r.conversation_id}:${r.data.waitingSince}`,
+      },
+      { screen: 'whatsapp' },
+    );
+  }
 }

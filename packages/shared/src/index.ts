@@ -21,3 +21,4 @@ export * from './recurrence';
 export * from './gallery';
 export * from './notifications';
 export * from './chatbot-sim';
+export * from './chatbot-guided';

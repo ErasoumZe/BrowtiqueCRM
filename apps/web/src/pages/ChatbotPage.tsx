@@ -285,7 +285,7 @@ function AiCard() {
     >
       {status && !status.configured && (
         <Alert tone="info">
-          Falta a chave da Anthropic no servidor (ANTHROPIC_API_KEY no arquivo .env da API). Enquanto isso, a IA não aparece para a equipe.
+          Falta a chave da IA no servidor (GEMINI_API_KEY nas variáveis do Coolify). Enquanto isso, a IA não aparece para a equipe e o robô funciona só por regras.
         </Alert>
       )}
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
