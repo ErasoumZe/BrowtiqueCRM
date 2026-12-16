@@ -189,9 +189,9 @@ export function parsePreference(text: string, today: string): DayPreference | nu
   }
   const wd = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}`).test(t));
   if (wd >= 0 && !pref.date) pref.weekday = wd;
-  if (/\b(manha|cedo|cedinho)\b/.test(t.replace(/\bamanha\b/g, ''))) pref.period = 'manha';
-  else if (/\b(tarde|depois do almoco|apos o almoco)\b/.test(t)) pref.period = 'tarde';
-  else if (/\b(noite|final do dia|fim do dia|depois do trabalho|depois das 18)\b/.test(t)) pref.period = 'noite';
+  if (/\b(manha\w*|cedo|cedinho)\b/.test(t.replace(/\bamanha\b/g, ''))) pref.period = 'manha';
+  else if (/\b(tarde\w*|depois do almoco|apos o almoco)\b/.test(t)) pref.period = 'tarde';
+  else if (/\b(noite\w*|noitinha|final do dia|fim do dia|depois do trabalho|depois das 18)\b/.test(t)) pref.period = 'noite';
   return Object.keys(pref).length ? pref : null;
 }
 

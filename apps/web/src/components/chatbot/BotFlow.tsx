@@ -205,7 +205,8 @@ function Simulator({ settings, replies, services }: { settings: ChatbotSettings;
   const [state, setState] = useState<BotSimState>(BOT_SIM_START);
   const [text, setText] = useState('');
   const [outside, setOutside] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
+  // Só a caixinha da conversa rola (scrollIntoView rolava a página inteira para o topo).
+  const box = useRef<HTMLDivElement>(null);
 
   const send = (msg: string) => {
     if (!msg.trim()) return;
@@ -217,7 +218,7 @@ function Simulator({ settings, replies, services }: { settings: ChatbotSettings;
     setLog((l) => [...l, { reply: { text: msg }, mine: true }, ...r.replies.map((reply) => ({ reply }))]);
     setState(r.state);
     setText('');
-    setTimeout(() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }), 30);
+    setTimeout(() => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' }), 30);
   };
   const restart = () => {
     setLog([]);
@@ -239,7 +240,7 @@ function Simulator({ settings, replies, services }: { settings: ChatbotSettings;
           <RotateCcw className="size-3.5" /> Recomeçar
         </button>
       </div>
-      <div className="h-[340px] space-y-2 overflow-y-auto rounded-2xl bg-[#efeae2] p-3" aria-label="Conversa de teste">
+      <div ref={box} className="h-[340px] space-y-2 overflow-y-auto rounded-2xl bg-[#efeae2] p-3" aria-label="Conversa de teste">
         {log.length === 0 && (
           <p className="pt-24 text-center text-[13px] text-tinta/50">
             Escreva como se fosse a cliente ("oi", "1", "menu"…).
@@ -250,7 +251,6 @@ function Simulator({ settings, replies, services }: { settings: ChatbotSettings;
         {log.map((m, i) => (
           <Bubble key={i} reply={m.reply} mine={m.mine} />
         ))}
-        <div ref={end} />
       </div>
       <form
         className="mt-2 flex gap-2"

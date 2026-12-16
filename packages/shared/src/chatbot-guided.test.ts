@@ -79,6 +79,10 @@ describe('entender serviço, cliente e dia', () => {
     expect(parsePreference('dia 20/12', TODAY)).toEqual({ date: '2026-12-20' });
     expect(parsePreference('qualquer dia', TODAY)).toEqual({ any: true });
     expect(parsePreference('tanto faz, de noite', TODAY)).toEqual({ any: true, period: 'noite' });
+    expect(parsePreference('acho que sexta de tardezinha que horas tem?', TODAY)).toEqual({ weekday: 5, period: 'tarde' });
+    expect(parsePreference('segunda de manhãzinha', TODAY)).toEqual({ weekday: 1, period: 'manha' });
+    expect(parsePreference('sábado à noitinha', TODAY)).toEqual({ weekday: 6, period: 'noite' });
+    expect(parsePreference('amanhã de manhã', TODAY)).toEqual({ date: '2026-12-17', period: 'manha' });
     expect(parsePreference('não sei', TODAY)).toBeNull();
   });
 
