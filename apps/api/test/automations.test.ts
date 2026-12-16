@@ -105,7 +105,9 @@ describe('mensagem ao agendar', () => {
     await plan(ctx, eve);
     expect((await queue()).some((q) => q.kind === 'confirmacao')).toBe(true);
     expect(await sendNext(ctx, eve)).toBe('enviada');
-    expect(sim.sent.at(-2)!.text).toContain('⏰ Próximo agendamento dia (Quarta) 9 de Dezembro às 14:00');
+    // Texto próprio do lembrete: não repete o "Próximo agendamento" que ela já recebeu ao marcar.
+    expect(sim.sent.at(-2)!.text).toContain('Olá Ana 💖 Passando pra te lembrar do seu horário dia (Amanhã) 9 de Dezembro às 14:00 com a profissional Yara.');
+    expect(sim.sent.at(-2)!.text).not.toContain('Próximo agendamento');
     expect(next).toBeTruthy();
   });
 

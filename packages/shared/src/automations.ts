@@ -59,13 +59,19 @@ export const CONFIRM_OPTIONS = ['Sim, confirmo ✅', 'Não, quero remarcar'] as 
 export const RESCHEDULE_TEXT =
   'Tudo bem, #primeiroNome! 💕 Vamos passar o seu atendimento para a nossa equipe e já já agendamos um novo horário para você.';
 
-/** Lembrete do próximo horário (cliente que já veio). Usado ao marcar o retorno e na véspera. */
+/** Ao marcar o retorno (cliente que já veio): o próximo horário e a regra de reagendamento. */
 export const NEXT_APPOINTMENT_TEXT = `⏰ Próximo agendamento dia (#diaSemana) #dataExtenso às #hora com a profissional #profissional
 Serviço: #servico
 
 Caso precise reagendar o horário, informe com 48h de antecedência, pois se for solicitado após ser enviado o lembrete, será cobrado a taxa de 100% do valor do serviço para garantir a reserva do novo horário e compensar o período que ficamos ociosos.
 
 Até 💖`;
+
+/** Véspera / "Pedir confirmação" para quem já é cliente (texto diferente do "Próximo agendamento", que ela já recebeu ao marcar). */
+export const REMINDER_TEXT = `Olá #primeiroNome 💖 Passando pra te lembrar do seu horário dia (#dia) #dataExtenso às #hora com a profissional #profissional.
+Serviço: #servico
+
+Caso precise reagendar, nos avise o quanto antes 💕`;
 
 /** Véspera do primeiro atendimento: lembra, mostra o valor e pede confirmação. */
 export const FIRST_VISIT_REMINDER_TEXT = `Olá #primeiroNome 💖 Passando pra te lembrar que dia (#dia) #dataExtenso às #hora vc tem um encontro marcado com a profissional #profissional.
@@ -122,7 +128,7 @@ export const automationSettingsSchema = z
         /** Horário de envio no dia anterior ao atendimento. */
         sendAt: hhmm.default('10:00'),
         /** Cliente que já veio. */
-        text: longText(NEXT_APPOINTMENT_TEXT),
+        text: longText(REMINDER_TEXT),
         /** Cliente nova (primeiro atendimento). */
         firstVisitText: longText(FIRST_VISIT_REMINDER_TEXT),
         /** Logo depois do lembrete, manda a pergunta com as opções para tocar (Sim / Não). */
