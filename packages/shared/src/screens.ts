@@ -8,7 +8,7 @@ export const SCREEN_LABELS: Record<Screen, string> = {
   ficha_clinica: 'Ficha clínica',
   servicos_horarios: 'Serviços e horários',
   financeiro: 'Caixa',
-  estoque: 'Estoque',
+  estoque: 'Produtos',
   whatsapp: 'WhatsApp',
   funil: 'Funil',
 };

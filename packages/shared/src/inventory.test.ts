@@ -8,7 +8,7 @@ const id = '3f1c2a4e-8b6d-4c2a-9f1e-2b3c4d5e6f70';
 describe('estoque', () => {
   it('tem tela própria de permissão', () => {
     expect(SCREENS).toContain('estoque');
-    expect(SCREEN_LABELS.estoque).toBe('Estoque');
+    expect(SCREEN_LABELS.estoque).toBe('Produtos');
   });
 
   it('entrada precisa ser positiva; ajuste pode ser negativo', () => {

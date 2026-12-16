@@ -262,7 +262,7 @@ export function StockPage() {
           </>
         }
       >
-        Estoque
+        Produtos
       </PageTitle>
       {error && <Alert>{error}</Alert>}
 

@@ -11,7 +11,7 @@ async function loginAdmin(page: Page) {
 test('cadastra produto, vende pelo carrinho e o estoque baixa', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await loginAdmin(page);
-  await page.getByRole('navigation').getByRole('link', { name: 'Estoque' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Produtos' }).click();
 
   await page.getByRole('button', { name: 'Novo produto' }).click();
   const dialog = page.getByRole('dialog');

@@ -147,13 +147,13 @@ export function ProductsPicker({ value, onChange }: { value: ProductLine[]; onCh
         <button
           type="button"
           disabled={value.length >= 20 || none}
-          title={none ? 'Cadastre os produtos na tela Estoque' : undefined}
+          title={none ? 'Cadastre os produtos na tela Produtos' : undefined}
           onClick={() => onChange([...value, { productId: '', quantity: 1 }])}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-bordo hover:text-bordo-escuro disabled:opacity-40"
         >
           <Plus className="size-4" /> <Package className="size-3.5" /> Adicionar produto
         </button>
-        {none && <span className="text-xs text-tinta/45">Nenhum produto cadastrado (tela Estoque).</span>}
+        {none && <span className="text-xs text-tinta/45">Nenhum produto cadastrado (tela Produtos).</span>}
         {total > 0 && <span className="text-sm text-tinta/60">Produtos: {formatCents(total)}</span>}
       </div>
     </div>
