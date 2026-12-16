@@ -67,13 +67,7 @@ Caso precise reagendar o horário, informe com 48h de antecedência, pois se for
 
 Até 💖`;
 
-/** Véspera / "Pedir confirmação" para quem já é cliente (texto diferente do "Próximo agendamento", que ela já recebeu ao marcar). */
-export const REMINDER_TEXT = `Olá #primeiroNome 💖 Passando pra te lembrar do seu horário dia (#dia) #dataExtenso às #hora com a profissional #profissional.
-Serviço: #servico
-
-Caso precise reagendar, nos avise o quanto antes 💕`;
-
-/** Véspera do primeiro atendimento: lembra, mostra o valor e pede confirmação. */
+/** Véspera / "Pedir confirmação": lembra, mostra o valor e pede confirmação. O studio usa o mesmo texto para cliente nova e para quem já veio. */
 export const FIRST_VISIT_REMINDER_TEXT = `Olá #primeiroNome 💖 Passando pra te lembrar que dia (#dia) #dataExtenso às #hora vc tem um encontro marcado com a profissional #profissional.
 Serviço: #servico
 Valor: #valor
@@ -128,7 +122,7 @@ export const automationSettingsSchema = z
         /** Horário de envio no dia anterior ao atendimento. */
         sendAt: hhmm.default('10:00'),
         /** Cliente que já veio. */
-        text: longText(REMINDER_TEXT),
+        text: longText(FIRST_VISIT_REMINDER_TEXT),
         /** Cliente nova (primeiro atendimento). */
         firstVisitText: longText(FIRST_VISIT_REMINDER_TEXT),
         /** Logo depois do lembrete, manda a pergunta com as opções para tocar (Sim / Não). */
