@@ -277,7 +277,7 @@ export async function dashboard(
   if (has(screens, 'estoque')) {
     const s = await db.query<{ id: string; name: string; stock: number; min_stock: number }>(
       `SELECT p.id, p.name, COALESCE(sum(m.quantity), 0)::int AS stock, p.min_stock FROM products p
-         LEFT JOIN stock_movements m ON m.product_id = p.id WHERE p.active
+         LEFT JOIN stock_movements m ON m.product_id = p.id WHERE p.active AND p.track_stock
         GROUP BY p.id HAVING COALESCE(sum(m.quantity), 0) <= p.min_stock ORDER BY stock, p.name LIMIT 8`,
     );
     data.lowStock = s.rows.map((r) => ({ id: r.id, name: r.name, stock: r.stock, minStock: r.min_stock }));

@@ -400,7 +400,7 @@ describe('nova tela de agendamento', () => {
     const voucher = await call(app, 'POST', '/api/lead-sources', julya, { name: 'Voucher de Natal' });
     expect(voucher.statusCode).toBe(201);
     expect((await call(app, 'POST', '/api/lead-sources', julya, { name: 'voucher de natal' })).statusCode).toBe(409);
-    const produto = (await call(app, 'POST', '/api/products', admin, { name: 'Sérum de sobrancelha', priceCents: 8900, initialStock: 5 })).json();
+    const produto = (await call(app, 'POST', '/api/products', admin, { name: 'Sérum de sobrancelha', priceCents: 8900, initialStock: 5, trackStock: true })).json();
 
     const res = await call(app, 'POST', '/api/appointments', julya, {
       newClient: { name: 'Bia Lima', phone: '32988887777', birthDate: '1995-03-10', leadSource: 'Voucher de Natal', colorId: azul.id },

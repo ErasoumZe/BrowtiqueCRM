@@ -123,9 +123,9 @@ export function ProductsPicker({ value, onChange }: { value: ProductLine[]; onCh
             {(products ?? [])
               .filter((p) => p.id === line.productId || !value.some((v) => v.productId === p.id))
               .map((p) => (
-                <option key={p.id} value={p.id} disabled={p.stock <= 0}>
+                <option key={p.id} value={p.id} disabled={p.trackStock && p.stock <= 0}>
                   {p.name} · {formatCents(p.priceCents)}
-                  {p.stock <= 0 ? ' (sem estoque)' : ''}
+                  {p.trackStock && p.stock <= 0 ? ' (sem estoque)' : ''}
                 </option>
               ))}
           </select>

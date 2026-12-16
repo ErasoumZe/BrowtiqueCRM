@@ -26,12 +26,14 @@ export async function createProduct(db: Db, actorId: string, input: ProductInput
     if (await nameTaken(tx, input.name, null)) {
       throw new AppError(409, 'name_taken', 'Já existe um produto com este nome.');
     }
+    const trackStock = input.trackStock ?? false;
     const id = await insertProduct(tx, {
       name: input.name,
       priceCents: input.priceCents,
       minStock: input.minStock ?? 2,
+      trackStock,
     });
-    if (input.initialStock) {
+    if (trackStock && input.initialStock) {
       await insertMovement(tx, { productId: id, quantity: input.initialStock, kind: 'entrada', note: 'Estoque inicial', createdBy: actorId });
     }
     await writeAudit(tx, { actorUserId: actorId, action: 'product.created', target: id });
@@ -44,7 +46,18 @@ export async function editProduct(db: Db, actorId: string, id: string, patch: Pr
     if (patch.name && (await nameTaken(tx, patch.name, id))) {
       throw new AppError(409, 'name_taken', 'Já existe um produto com este nome.');
     }
-    if (!(await updateProduct(tx, id, patch))) throw productNotFound();
+    await lockProduct(tx, id);
+    const current = await findProduct(tx, id);
+    if (!current) throw productNotFound();
+    const willTrack = patch.trackStock ?? current.trackStock;
+    if (willTrack && !current.trackStock && patch.stockCount === undefined) {
+      throw new AppError(400, 'validation', 'Informe quantas unidades tem em estoque agora.');
+    }
+    await updateProduct(tx, id, patch);
+    // A contagem informada vira o estoque (as vendas feitas sem controle não pesam).
+    if (willTrack && patch.stockCount !== undefined && patch.stockCount !== current.stock) {
+      await insertMovement(tx, { productId: id, quantity: patch.stockCount - current.stock, kind: 'ajuste', note: 'Contagem', createdBy: actorId });
+    }
     await writeAudit(tx, { actorUserId: actorId, action: 'product.updated', target: id, details: patch });
     return (await findProduct(tx, id))!;
   });
@@ -55,6 +68,9 @@ export async function moveStock(db: Db, actorId: string, id: string, input: Stoc
     await lockProduct(tx, id);
     const product = await findProduct(tx, id);
     if (!product) throw productNotFound();
+    if (!product.trackStock) {
+      throw new AppError(400, 'validation', 'Este produto está sem controle de estoque. Ligue "Controlar estoque" no cadastro dele.');
+    }
     if (product.stock + input.quantity < 0) {
       throw new AppError(409, 'negative_stock', 'O estoque não pode ficar negativo.');
     }
@@ -69,7 +85,10 @@ export async function moveStock(db: Db, actorId: string, id: string, input: Stoc
   });
 }
 
-/** Venda de produtos: confere e baixa o estoque e lança o recebimento no caixa, tudo junto. */
+/**
+ * Venda de produtos: lança o recebimento no caixa e registra a saída de cada produto (é o dado de venda).
+ * Só confere o estoque dos produtos que controlam estoque; os outros vendem à vontade.
+ */
 export async function sellProducts(db: Db, actorId: string, input: SaleInput): Promise<Payment> {
   return db.transaction(async (tx) => {
     const lines: { product: Product; quantity: number }[] = [];
@@ -78,7 +97,7 @@ export async function sellProducts(db: Db, actorId: string, input: SaleInput): P
       const product = await findProduct(tx, item.productId);
       if (!product) throw productNotFound();
       if (!product.active) throw new AppError(400, 'validation', `O produto ${product.name} está desativado.`);
-      if (product.stock < item.quantity) {
+      if (product.trackStock && product.stock < item.quantity) {
         throw new AppError(409, 'insufficient_stock', `Estoque insuficiente de ${product.name} (restam ${product.stock}).`);
       }
       lines.push({ product, quantity: item.quantity });

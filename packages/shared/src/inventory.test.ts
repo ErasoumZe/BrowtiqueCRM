@@ -38,8 +38,8 @@ describe('estoque', () => {
   });
 
   it('estoque baixo quando chega no mínimo', () => {
-    expect(isLowStock({ stock: 2, minStock: 2 })).toBe(true);
-    expect(isLowStock({ stock: 3, minStock: 2 })).toBe(false);
+    expect(isLowStock({ stock: 2, minStock: 2, trackStock: true })).toBe(true);
+    expect(isLowStock({ stock: 3, minStock: 2, trackStock: true })).toBe(false);
   });
 });
 

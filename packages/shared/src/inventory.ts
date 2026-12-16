@@ -11,6 +11,8 @@ export const productInputSchema = z.object({
   priceCents: price,
   initialStock: z.number().int().min(0, 'Estoque inicial inválido.').max(9999).optional(),
   minStock: minStock.optional(),
+  /** Controlar estoque: baixa a cada venda, não deixa vender com estoque zerado e avisa no mínimo. */
+  trackStock: z.boolean().optional(),
 });
 export type ProductInput = z.infer<typeof productInputSchema>;
 
@@ -20,6 +22,9 @@ export const productPatchSchema = z
     priceCents: price.optional(),
     minStock: minStock.optional(),
     active: z.boolean().optional(),
+    trackStock: z.boolean().optional(),
+    /** Quantidade contada agora (o sistema ajusta o estoque para ela). Obrigatória ao ligar o controle. */
+    stockCount: z.number().int().min(0, 'Quantidade inválida.').max(9999).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), 'Nada para alterar.');
 export type ProductPatch = z.infer<typeof productPatchSchema>;
@@ -54,6 +59,12 @@ export interface Product {
   stock: number;
   minStock: number;
   active: boolean;
+  /** false = vende à vontade, sem baixar nem bloquear (a venda fica registrada do mesmo jeito). */
+  trackStock: boolean;
 }
 
-export const isLowStock = (p: Pick<Product, 'stock' | 'minStock'>) => p.stock <= p.minStock;
+/** Estoque baixo só existe para produto que controla estoque. */
+export const isLowStock = (p: Pick<Product, 'stock' | 'minStock' | 'trackStock'>) => p.trackStock && p.stock <= p.minStock;
+
+/** Quanto dá para vender agora: sem controle de estoque, sem limite (99 por venda). */
+export const sellableQuantity = (p: Pick<Product, 'stock' | 'trackStock'>) => (p.trackStock ? Math.max(0, p.stock) : 99);

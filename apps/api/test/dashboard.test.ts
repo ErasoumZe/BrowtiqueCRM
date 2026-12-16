@@ -107,8 +107,8 @@ describe('painel', () => {
   it('aniversários dos próximos dias e estoque baixo', async () => {
     const tomorrow = addDays(today, 1);
     await call(app, 'POST', '/api/clients', admin, { name: 'Bia Lima', phone: '32988887777', birthDate: `1995-${tomorrow.slice(5)}` });
-    await call(app, 'POST', '/api/products', admin, { name: 'Sérum', priceCents: 8900, initialStock: 1, minStock: 2 });
-    await call(app, 'POST', '/api/products', admin, { name: 'Tônico', priceCents: 5000, initialStock: 10, minStock: 2 });
+    await call(app, 'POST', '/api/products', admin, { name: 'Sérum', priceCents: 8900, initialStock: 1, trackStock: true, minStock: 2 });
+    await call(app, 'POST', '/api/products', admin, { name: 'Tônico', priceCents: 5000, initialStock: 10, trackStock: true, minStock: 2 });
     const d = await get(admin);
     expect(d.birthdays).toEqual([expect.objectContaining({ name: 'Bia Lima', inDays: 1, age: Number(tomorrow.slice(0, 4)) - 1995 })]);
     expect(d.lowStock).toEqual([expect.objectContaining({ name: 'Sérum', stock: 1, minStock: 2 })]);

@@ -1,6 +1,7 @@
 import {
   formatCents,
   isLowStock,
+  sellableQuantity,
   todaySp,
   type PaymentMethod,
   type Product,
@@ -34,13 +35,20 @@ function useAction(action: () => Promise<void>) {
 function ProductDialog({ product, onClose, onSaved }: { product?: Product; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(product?.name ?? '');
   const [price, setPrice] = useState(product ? centsToMoney(product.priceCents) : '');
-  const [initial, setInitial] = useState('0');
+  const [trackStock, setTrackStock] = useState(product?.trackStock ?? false);
+  // Quantidade em estoque: no cadastro, a inicial; na edição, a contagem atual (só vai se mudar ou ao ligar o controle).
+  const [count, setCount] = useState(product?.trackStock ? String(product.stock) : '0');
   const [minStock, setMinStock] = useState(String(product?.minStock ?? 2));
   const [active, setActive] = useState(product?.active ?? true);
   const { busy, error, run } = useAction(async () => {
-    const base = { name, priceCents: moneyToCents(price), minStock: Number(minStock) };
-    if (product) await api(`/products/${product.id}`, { method: 'PATCH', body: { ...base, active } });
-    else await api('/products', { method: 'POST', body: { ...base, initialStock: Number(initial) } });
+    const base = { name, priceCents: moneyToCents(price), minStock: Number(minStock), trackStock };
+    if (product) {
+      const countChanged = trackStock && (!product.trackStock || Number(count) !== product.stock);
+      await api(`/products/${product.id}`, {
+        method: 'PATCH',
+        body: { ...base, active, ...(countChanged ? { stockCount: Number(count) } : {}) },
+      });
+    } else await api('/products', { method: 'POST', body: { ...base, initialStock: trackStock ? Number(count) : 0 } });
     onSaved();
   });
   return (
@@ -48,20 +56,41 @@ function ProductDialog({ product, onClose, onSaved }: { product?: Product; onClo
       <form onSubmit={run}>
         {error && <Alert>{error}</Alert>}
         <Field label="Nome do produto" required value={name} onChange={(e) => setName(e.target.value)} />
-        <div className="grid gap-x-3 sm:grid-cols-2">
-          <MoneyField label="Preço de venda" value={price} onChange={setPrice} />
-          <Field
-            label="Avisar quando chegar a"
-            type="number"
-            min={0}
-            value={minStock}
-            onChange={(e) => setMinStock(e.target.value)}
-            hint="unidades"
-          />
+        <MoneyField label="Preço de venda" value={price} onChange={setPrice} />
+        <div className="mb-4 rounded-xl bg-fundo px-4 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm">
+              <b className="font-medium">Controlar estoque</b>
+              <span className="block text-tinta/55">
+                {trackStock
+                  ? 'Cada venda baixa o estoque; zerado, não deixa vender; avisa quando chega no mínimo.'
+                  : 'Vende à vontade: a venda fica registrada (caixa e relatórios), mas não mexe no estoque.'}
+              </span>
+            </span>
+            <Switch checked={trackStock} label="Controlar estoque" onChange={() => setTrackStock(!trackStock)} />
+          </div>
+          {trackStock && (
+            <div className="mt-3 grid gap-x-3 sm:grid-cols-2">
+              <Field
+                label="Quantidade em estoque"
+                type="number"
+                min={0}
+                required
+                value={count}
+                onChange={(e) => setCount(e.target.value)}
+                hint={product?.trackStock ? 'mudar aqui ajusta a contagem' : 'unidades que tem agora'}
+              />
+              <Field
+                label="Avisar quando chegar a"
+                type="number"
+                min={0}
+                value={minStock}
+                onChange={(e) => setMinStock(e.target.value)}
+                hint="unidades (estoque mínimo)"
+              />
+            </div>
+          )}
         </div>
-        {!product && (
-          <Field label="Quantidade em estoque" type="number" min={0} value={initial} onChange={(e) => setInitial(e.target.value)} />
-        )}
         {product && (
           <div className="mb-5 flex items-center justify-between rounded-xl bg-fundo px-4 py-3">
             <span className="text-sm">Produto ativo (aparece nas vendas)</span>
@@ -117,7 +146,7 @@ function StockDialog({ product, onClose, onSaved }: { product: Product; onClose:
 }
 
 function SaleDialog({ products, onClose, onSaved }: { products: Product[]; onClose: () => void; onSaved: () => void }) {
-  const available = products.filter((p) => p.active && p.stock > 0);
+  const available = products.filter((p) => p.active && sellableQuantity(p) > 0);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<PaymentMethod>('pix');
   const [date, setDate] = useState(todaySp());
@@ -125,7 +154,7 @@ function SaleDialog({ products, onClose, onSaved }: { products: Product[]; onClo
   const items = Object.entries(cart)
     .filter(([, q]) => q > 0)
     .map(([productId, quantity]) => ({ productId, quantity }));
-  const setQty = (p: Product, q: number) => setCart({ ...cart, [p.id]: Math.max(0, Math.min(p.stock, q)) });
+  const setQty = (p: Product, q: number) => setCart({ ...cart, [p.id]: Math.max(0, Math.min(sellableQuantity(p), q)) });
   const { busy, error, run } = useAction(async () => {
     await api('/products/sales', { method: 'POST', body: { items, method, date } });
     onSaved();
@@ -136,7 +165,7 @@ function SaleDialog({ products, onClose, onSaved }: { products: Product[]; onClo
       <form onSubmit={run}>
         {error && <Alert>{error}</Alert>}
         {available.length === 0 ? (
-          <Empty>Nenhum produto com estoque.</Empty>
+          <Empty>Nenhum produto disponível para venda.</Empty>
         ) : (
           <ul className="mb-5 list-card">
             {available.map((p) => {
@@ -146,7 +175,8 @@ function SaleDialog({ products, onClose, onSaved }: { products: Product[]; onClo
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{p.name}</span>
                     <span className="block text-sm text-tinta/50">
-                      {formatCents(p.priceCents)} · {p.stock} em estoque
+                      {formatCents(p.priceCents)}
+                      {p.trackStock ? ` · ${p.stock} em estoque` : ''}
                     </span>
                   </span>
                   <div className="flex items-center gap-1 rounded-full bg-tinta/[0.05] p-1">
@@ -165,7 +195,7 @@ function SaleDialog({ products, onClose, onSaved }: { products: Product[]; onClo
                     <button
                       type="button"
                       aria-label={`Mais ${p.name}`}
-                      disabled={q >= p.stock}
+                      disabled={q >= sellableQuantity(p)}
                       onClick={() => setQty(p, q + 1)}
                       className="flex size-8 items-center justify-center rounded-full bg-white shadow-sm disabled:opacity-40"
                     >
@@ -238,7 +268,7 @@ export function StockPage() {
 
       {products && products.length === 0 && (
         <Empty icon={<Package className="size-8" strokeWidth={1.5} />}>
-          Cadastre os cosméticos da marca para controlar estoque e vender pelo sistema.
+          Cadastre os cosméticos da marca para vender pelo sistema (o controle de estoque é opcional em cada produto).
         </Empty>
       )}
 
@@ -261,18 +291,24 @@ export function StockPage() {
                     <span className="block text-sm text-tinta/50">{formatCents(p.priceCents)}</span>
                   </span>
                 </button>
-                <span
-                  className={`rounded-full px-2.5 py-1 text-xs font-medium tabular-nums ${
-                    lowStock ? 'bg-bordo text-white' : 'bg-tinta/[0.06] text-tinta/70'
-                  }`}
-                  title={lowStock ? 'Estoque baixo' : undefined}
-                >
-                  {p.stock} un.
-                </span>
-                <Button variant="ghost" onClick={() => setDialog({ kind: 'stock', product: p })} aria-label={`Estoque de ${p.name}`}>
-                  <PackagePlus className="size-4" strokeWidth={2} />
-                  <span className="hidden sm:inline">Estoque</span>
-                </Button>
+                {p.trackStock ? (
+                  <>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium tabular-nums ${
+                        lowStock ? 'bg-bordo text-white' : 'bg-tinta/[0.06] text-tinta/70'
+                      }`}
+                      title={lowStock ? 'Estoque baixo: hora de pedir mais' : undefined}
+                    >
+                      {p.stock} un.{lowStock ? ' · pedir mais' : ''}
+                    </span>
+                    <Button variant="ghost" onClick={() => setDialog({ kind: 'stock', product: p })} aria-label={`Estoque de ${p.name}`}>
+                      <PackagePlus className="size-4" strokeWidth={2} />
+                      <span className="hidden sm:inline">Estoque</span>
+                    </Button>
+                  </>
+                ) : (
+                  <span className="text-xs text-tinta/45">sem controle de estoque</span>
+                )}
               </li>
             );
           })}

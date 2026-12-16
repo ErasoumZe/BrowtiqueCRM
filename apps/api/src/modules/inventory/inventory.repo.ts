@@ -7,11 +7,12 @@ interface ProductRow {
   price_cents: number;
   min_stock: number;
   active: boolean;
+  track_stock: boolean;
   stock: number;
 }
 
 const PRODUCT_SELECT = `
-  SELECT p.id, p.name, p.price_cents, p.min_stock, p.active,
+  SELECT p.id, p.name, p.price_cents, p.min_stock, p.active, p.track_stock,
          COALESCE((SELECT sum(m.quantity) FROM stock_movements m WHERE m.product_id = p.id), 0)::int AS stock
     FROM products p`;
 
@@ -22,6 +23,7 @@ const toProduct = (r: ProductRow): Product => ({
   stock: r.stock,
   minStock: r.min_stock,
   active: r.active,
+  trackStock: r.track_stock,
 });
 
 export async function listProducts(db: Db): Promise<Product[]> {
@@ -47,10 +49,10 @@ export async function nameTaken(db: Db, name: string, exceptId: string | null): 
   return rows.length > 0;
 }
 
-export async function insertProduct(db: Db, data: { name: string; priceCents: number; minStock: number }): Promise<string> {
+export async function insertProduct(db: Db, data: { name: string; priceCents: number; minStock: number; trackStock: boolean }): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    'INSERT INTO products (name, price_cents, min_stock) VALUES ($1, $2, $3) RETURNING id',
-    [data.name, data.priceCents, data.minStock],
+    'INSERT INTO products (name, price_cents, min_stock, track_stock) VALUES ($1, $2, $3, $4) RETURNING id',
+    [data.name, data.priceCents, data.minStock, data.trackStock],
   );
   return rows[0]!.id;
 }
@@ -61,9 +63,10 @@ export async function updateProduct(db: Db, id: string, p: ProductPatch): Promis
         name = COALESCE($2::text, name),
         price_cents = COALESCE($3::int, price_cents),
         min_stock = COALESCE($4::int, min_stock),
-        active = COALESCE($5::boolean, active)
+        active = COALESCE($5::boolean, active),
+        track_stock = COALESCE($6::boolean, track_stock)
       WHERE id = $1 RETURNING id`,
-    [id, p.name ?? null, p.priceCents ?? null, p.minStock ?? null, p.active ?? null],
+    [id, p.name ?? null, p.priceCents ?? null, p.minStock ?? null, p.active ?? null, p.trackStock ?? null],
   );
   return rows.length > 0;
 }

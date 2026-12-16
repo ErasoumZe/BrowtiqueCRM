@@ -32,7 +32,7 @@ const sell = (body: Record<string, unknown>) =>
 
 describe('produtos', () => {
   it('cadastra com estoque inicial e lista com a quantidade', async () => {
-    const res = await product({ name: 'Sérum de sobrancelha', priceCents: 8900, initialStock: 5 });
+    const res = await product({ name: 'Sérum de sobrancelha', priceCents: 8900, initialStock: 5, trackStock: true });
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ name: 'Sérum de sobrancelha', priceCents: 8900, stock: 5, minStock: 2, active: true });
   });
@@ -45,7 +45,7 @@ describe('produtos', () => {
   });
 
   it('entrada soma e ajuste não deixa o estoque negativo', async () => {
-    const p = (await product({ name: 'Pomada', priceCents: 5000, initialStock: 1 })).json();
+    const p = (await product({ name: 'Pomada', priceCents: 5000, initialStock: 1, trackStock: true })).json();
     await call(app, 'POST', `/api/products/${p.id}/stock`, julya, { kind: 'entrada', quantity: 10, note: 'Compra' });
     const neg = await call(app, 'POST', `/api/products/${p.id}/stock`, julya, { kind: 'ajuste', quantity: -20 });
     expect(neg.statusCode).toBe(409);
@@ -65,8 +65,8 @@ describe('produtos', () => {
 
 describe('vendas', () => {
   it('baixa o estoque e entra no caixa como um recebimento', async () => {
-    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 3 })).json();
-    const pomada = (await product({ name: 'Pomada', priceCents: 5000, initialStock: 2 })).json();
+    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 3, trackStock: true })).json();
+    const pomada = (await product({ name: 'Pomada', priceCents: 5000, initialStock: 2, trackStock: true })).json();
     const res = await sell({
       items: [
         { productId: serum.id, quantity: 2 },
@@ -83,7 +83,7 @@ describe('vendas', () => {
   });
 
   it('recusa venda sem estoque suficiente e não grava nada', async () => {
-    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 1 })).json();
+    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 1, trackStock: true })).json();
     const res = await sell({ items: [{ productId: serum.id, quantity: 2 }] });
     expect(res.statusCode).toBe(409);
     expect(res.json().message).toBe('Estoque insuficiente de Sérum (restam 1).');
@@ -91,17 +91,54 @@ describe('vendas', () => {
   });
 
   it('excluir a venda no caixa devolve os produtos ao estoque', async () => {
-    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 3 })).json();
+    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 3, trackStock: true })).json();
     const sale = (await sell({ items: [{ productId: serum.id, quantity: 2 }] })).json();
     await call(app, 'DELETE', `/api/finance/payments/${sale.id}`, admin);
     expect((await products()).json()[0].stock).toBe(3);
   });
 
   it('produto desativado não vende', async () => {
-    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 3 })).json();
+    const serum = (await product({ name: 'Sérum', priceCents: 8900, initialStock: 3, trackStock: true })).json();
     await call(app, 'PATCH', `/api/products/${serum.id}`, julya, { active: false });
     const res = await sell({ items: [{ productId: serum.id, quantity: 1 }] });
     expect(res.statusCode).toBe(400);
     expect(res.json().message).toBe('O produto Sérum está desativado.');
+  });
+});
+
+describe('controle de estoque por produto', () => {
+  it('produto novo vem sem controle: vende à vontade, mesmo zerado, e a venda entra no caixa', async () => {
+    const p = (await product({ name: 'Henna em pó', priceCents: 3000 })).json();
+    expect(p).toMatchObject({ trackStock: false, stock: 0 });
+    const res = await sell({ items: [{ productId: p.id, quantity: 4 }] });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().amountCents).toBe(12000);
+    // A venda fica registrada como saída (é o dado de venda), mesmo sem controlar estoque.
+    const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM stock_movements WHERE product_id = $1 AND kind = 'venda'", [p.id]);
+    expect(rows[0]!.n).toBe(1);
+    // Sem controle, não tem entrada/ajuste nem aviso de estoque baixo.
+    const move = await call(app, 'POST', `/api/products/${p.id}/stock`, julya, { kind: 'entrada', quantity: 2 });
+    expect(move.statusCode).toBe(400);
+  });
+
+  it('ligar o controle pede a contagem atual, que vira o estoque; daí baixa e bloqueia no zero', async () => {
+    const p = (await product({ name: 'Henna em pó', priceCents: 3000 })).json();
+    await sell({ items: [{ productId: p.id, quantity: 5 }] });
+    const semContagem = await call(app, 'PATCH', `/api/products/${p.id}`, julya, { trackStock: true });
+    expect(semContagem.statusCode).toBe(400);
+    const on = (await call(app, 'PATCH', `/api/products/${p.id}`, julya, { trackStock: true, stockCount: 2 })).json();
+    expect(on).toMatchObject({ trackStock: true, stock: 2 });
+    expect((await sell({ items: [{ productId: p.id, quantity: 2 }] })).statusCode).toBe(201);
+    const zerado = await sell({ items: [{ productId: p.id, quantity: 1 }] });
+    expect(zerado.statusCode).toBe(409);
+    // Mudar a contagem pelo cadastro ajusta o estoque.
+    const recontado = (await call(app, 'PATCH', `/api/products/${p.id}`, julya, { stockCount: 7 })).json();
+    expect(recontado.stock).toBe(7);
+  });
+
+  it('desligar o controle volta a vender à vontade', async () => {
+    const p = (await product({ name: 'Pinça', priceCents: 2500, initialStock: 1, trackStock: true })).json();
+    await call(app, 'PATCH', `/api/products/${p.id}`, julya, { trackStock: false });
+    expect((await sell({ items: [{ productId: p.id, quantity: 3 }] })).statusCode).toBe(201);
   });
 });
