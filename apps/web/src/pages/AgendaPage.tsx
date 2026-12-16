@@ -33,6 +33,9 @@ type Dialog =
   | { kind: 'blockDetail'; block: Block }
   | null;
 
+type AgendaOrder = 'movimento' | 'nome' | 'cadastro';
+const ORDER_KEY = 'browtique:agenda-ordem';
+
 export function AgendaPage() {
   const { catalog: fullCatalog, error: catalogError } = useCatalog();
   // Quem só vê a própria agenda: o catálogo da agenda fica só com a profissional dela.
@@ -47,6 +50,23 @@ export function AgendaPage() {
   const [weekProfessional, setWeekProfessional] = useState('');
   const [mobileProfessional, setMobileProfessional] = useState('');
   const [mobileList, setMobileList] = useState(false);
+  // Ordem das colunas do dia: por movimento (quem tem mais horários primeiro) é o padrão; fica salva neste aparelho.
+  const [order, setOrderState] = useState<AgendaOrder>(() => {
+    try {
+      const saved = localStorage.getItem(ORDER_KEY);
+      return saved === 'nome' || saved === 'cadastro' ? saved : 'movimento';
+    } catch {
+      return 'movimento';
+    }
+  });
+  const setOrder = (next: AgendaOrder) => {
+    setOrderState(next);
+    try {
+      localStorage.setItem(ORDER_KEY, next);
+    } catch {
+      // Sem armazenamento: vale só nesta visita.
+    }
+  };
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +99,25 @@ export function AgendaPage() {
     void load();
   }, [load]);
 
-  const active = catalog?.professionals.filter((p) => p.active) ?? [];
+  const registered = catalog?.professionals.filter((p) => p.active) ?? [];
+  // Movimento do dia: horários (visitas com vários serviços contam uma vez) que não foram cancelados.
+  const movement = new Map<string, number>();
+  if (view === 'dia') {
+    const seen = new Set<string>();
+    for (const a of appointments) {
+      if (a.date !== date || a.status === 'cancelado') continue;
+      const key = a.visitId ?? a.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      movement.set(a.professional.id, (movement.get(a.professional.id) ?? 0) + 1);
+    }
+  }
+  const active =
+    order === 'nome'
+      ? [...registered].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+      : order === 'movimento' && view === 'dia'
+        ? [...registered].sort((a, b) => (movement.get(b.id) ?? 0) - (movement.get(a.id) ?? 0))
+        : registered;
   // Profissional ligada a quem está logada: a agenda já abre nela.
   const mine = active.find((p) => p.userId === me?.id)?.id;
   const selectedWeekProfessional = weekProfessional || mine || active[0]?.id || '';
@@ -94,7 +132,7 @@ export function AgendaPage() {
     view === 'dia'
       ? active.map((p) => ({
           key: p.id,
-          label: p.name,
+          label: movement.get(p.id) ? `${p.name} · ${movement.get(p.id)}` : p.name,
           date,
           professionalId: p.id,
           professionalName: p.name,
@@ -112,6 +150,7 @@ export function AgendaPage() {
 
   // Celular: a grade do dia mostra uma profissional por vez (escolhida nos botões); a semana já é de uma só.
   const selectedMobileProfessional = mobileProfessional || mine || active[0]?.id || '';
+  const orderLabel: Record<AgendaOrder, string> = { movimento: 'Mais horários primeiro', nome: 'Nome (A–Z)', cadastro: 'Ordem do cadastro' };
   const mobileColumns = view === 'dia' ? columns.filter((c) => c.professionalId === selectedMobileProfessional) : columns;
 
   const bounds = dayBounds(catalog?.hours.studio ?? [], dates.map(weekdayOf));
@@ -190,6 +229,21 @@ export function AgendaPage() {
             { value: 'semana', label: 'Semana' },
           ]}
         />
+        {view === 'dia' && (
+          <select
+            aria-label="Ordem das profissionais"
+            title="Ordem das colunas"
+            value={order}
+            onChange={(e) => setOrder(e.target.value as AgendaOrder)}
+            className="h-10 rounded-full border border-linha bg-white px-4 text-sm font-medium outline-none focus:ring-4 focus:ring-rosa/15"
+          >
+            {(Object.keys(orderLabel) as AgendaOrder[]).map((k) => (
+              <option key={k} value={k}>
+                {orderLabel[k]}
+              </option>
+            ))}
+          </select>
+        )}
         {view === 'semana' && (
           <select
             aria-label="Profissional da semana"
@@ -259,6 +313,7 @@ export function AgendaPage() {
                       }`}
                     >
                       {p.name}
+                      {movement.get(p.id) ? <span className="ml-1 opacity-70">· {movement.get(p.id)}</span> : null}
                     </button>
                   ))}
                 </ScrollRow>
