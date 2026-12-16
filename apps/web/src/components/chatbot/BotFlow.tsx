@@ -165,7 +165,7 @@ function Branches({ children }: { children: ReactNode[] }) {
           return (
             <div key={i} className="relative flex items-center pl-7">
               {children.length > 1 && (
-                <span className={`absolute left-0 w-px bg-tinta/25 ${first ? 'top-1/2 bottom-0' : last ? 'top-0 bottom-1/2' : 'top-0 bottom-0'}`} />
+                <span className={`absolute left-0 w-px bg-tinta/25 ${first ? 'top-1/2 -bottom-1.5' : last ? '-top-1.5 bottom-1/2' : '-top-1.5 -bottom-1.5'}`} />
               )}
               <span className="absolute top-1/2 left-0 h-px w-6 bg-tinta/25" />
               <span className="absolute top-1/2 left-[19px] -mt-[4px] border-y-[4px] border-l-[7px] border-y-transparent border-l-tinta/35" />
