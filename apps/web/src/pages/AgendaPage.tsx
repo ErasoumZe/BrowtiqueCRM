@@ -4,7 +4,9 @@ import {
   todaySp,
   toMinutes,
   weekdayOf,
+  STATUS_LABELS,
   type Appointment,
+  type AppointmentStatus,
   type Block,
 } from '@browtique/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -50,6 +52,8 @@ export function AgendaPage() {
   const [weekProfessional, setWeekProfessional] = useState('');
   const [mobileProfessional, setMobileProfessional] = useState('');
   const [mobileList, setMobileList] = useState(false);
+  // Filtro por situação ('' = todas). Cancelados já não aparecem na agenda.
+  const [statusFilter, setStatusFilter] = useState<AppointmentStatus | ''>('');
   // Ordem das colunas do dia: por movimento (quem tem mais horários primeiro) é o padrão; fica salva neste aparelho.
   const [order, setOrderState] = useState<AgendaOrder>(() => {
     try {
@@ -154,8 +158,9 @@ export function AgendaPage() {
   const mobileColumns = view === 'dia' ? columns.filter((c) => c.professionalId === selectedMobileProfessional) : columns;
 
   const bounds = dayBounds(catalog?.hours.studio ?? [], dates.map(weekdayOf));
-  const visibleAppointments =
-    view === 'semana' ? appointments.filter((a) => a.professional.id === selectedWeekProfessional) : appointments;
+  const visibleAppointments = (
+    view === 'semana' ? appointments.filter((a) => a.professional.id === selectedWeekProfessional) : appointments
+  ).filter((a) => !statusFilter || a.status === statusFilter);
   const visibleBlocks =
     view === 'semana' ? blocks.filter((b) => b.professionalId === selectedWeekProfessional) : blocks;
   const step = view === 'dia' ? 1 : 7;
@@ -229,6 +234,22 @@ export function AgendaPage() {
             { value: 'semana', label: 'Semana' },
           ]}
         />
+        <select
+          aria-label="Situação"
+          title="Mostrar só os horários nesta situação"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as AppointmentStatus | '')}
+          className={`h-10 rounded-full border px-4 text-sm font-medium outline-none focus:ring-4 focus:ring-rosa/15 ${
+            statusFilter ? 'border-bordo bg-bordo text-white' : 'border-linha bg-white'
+          }`}
+        >
+          <option value="">Todas as situações</option>
+          {(['agendado', 'confirmado', 'atendido', 'faltou'] as const).map((st) => (
+            <option key={st} value={st}>
+              Só {STATUS_LABELS[st].toLowerCase()}
+            </option>
+          ))}
+        </select>
         {view === 'dia' && (
           <select
             aria-label="Ordem das profissionais"
