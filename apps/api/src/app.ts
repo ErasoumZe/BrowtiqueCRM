@@ -16,6 +16,7 @@ import { registerCatalogRoutes } from './modules/catalog/catalog.routes';
 import { registerClinicalRoutes } from './modules/clinical/clinical.routes';
 import { registerClientRoutes } from './modules/clients/clients.routes';
 import { registerClientOptionRoutes } from './modules/clients/options.routes';
+import { registerReferralRoutes } from './modules/clients/referrals';
 import { registerFinanceRoutes } from './modules/finance/finance.routes';
 import { registerInventoryRoutes } from './modules/inventory/inventory.routes';
 import { registerPermissionRoutes } from './modules/permissions/permissions.routes';
@@ -90,6 +91,7 @@ export async function buildApp({
   registerPermissionRoutes(app, ctx);
   registerClientRoutes(app, ctx);
   registerClientOptionRoutes(app, ctx);
+  registerReferralRoutes(app, ctx);
   registerCatalogRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
   registerClinicalRoutes(app, ctx);

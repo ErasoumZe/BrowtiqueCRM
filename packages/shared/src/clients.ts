@@ -121,7 +121,13 @@ export const clientInputSchema = z.object({
   leadSource: optionalText(40),
   /** Cor da cliente na agenda (uma das opções criadas pela equipe); null = sem cor. */
   colorId: z.uuid('Cor inválida.').nullish().transform((v) => v ?? null),
+  /** Quem indicou (só vale com a segmentação "Indicação" ou "Voucher"). */
+  referredById: z.uuid('Cliente que indicou inválida.').nullish().transform((v) => v ?? null),
 });
+
+/** Segmentações que pedem "quem indicou": Indicação e Voucher (com ou sem acento, qualquer caixa). */
+export const isReferralSource = (source: string | null | undefined): boolean =>
+  !!source && /^(indicacao|voucher)/.test(source.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim());
 export type ClientInput = z.output<typeof clientInputSchema>;
 
 export const clientPatchSchema = clientInputSchema
@@ -161,6 +167,8 @@ export interface Client {
   leadSource: string | null;
   /** Cor na agenda (ex.: azul "Cliente nova"). */
   color: ClientColor | null;
+  /** Cliente que indicou esta (segmentação Indicação ou Voucher). */
+  referredBy: { id: string; name: string } | null;
   anonymized: boolean;
   createdAt: string;
   updatedAt: string;
@@ -192,6 +200,44 @@ export const leadSourceSchema = z.object({ name: z.string().trim().min(1, 'Escre
 export interface ClientList {
   items: Client[];
   total: number;
+}
+
+// ---------- Indicações e vouchers ----------
+
+export const voucherHandoutSchema = z.object({
+  /** Profissional que entregou os vouchers (escolhida numa lista; pode ser outra pessoa que registra). */
+  professionalId: z.uuid('Escolha quem entregou.').nullable(),
+  quantity: z.number().int().min(1, 'Pelo menos 1 voucher.').max(100, 'No máximo 100 de uma vez.'),
+  /** YYYY-MM-DD; sem data = hoje. */
+  givenOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.').optional(),
+});
+export type VoucherHandoutInput = z.infer<typeof voucherHandoutSchema>;
+
+export interface VoucherHandout {
+  id: string;
+  quantity: number;
+  givenOn: string;
+  professional: { id: string; name: string } | null;
+}
+
+/** Quadro da ficha: vouchers entregues a ela e as clientes que ela indicou. */
+export interface ReferralSummary {
+  vouchers: number;
+  /** Indicadas cadastradas (com ela como "quem indicou"). */
+  registered: number;
+  /** Indicadas que já foram atendidas pelo menos uma vez. */
+  came: number;
+  handouts: VoucherHandout[];
+  referred: { id: string; name: string; leadSource: string | null; createdAt: string; firstVisit: string | null }[];
+}
+
+/** Aba Indicações: ranking das clientes que indicam e vouchers por profissional, num período. */
+export interface ReferralReport {
+  from: string;
+  to: string;
+  totals: { vouchers: number; registered: number; came: number };
+  ranking: { client: { id: string; name: string; phone: string }; vouchers: number; registered: number; came: number }[];
+  byProfessional: { professional: { id: string; name: string } | null; vouchers: number }[];
 }
 
 /** Listas prontas, como no MinhaAgenda: quem está na hora de voltar, quem sumiu e quem faz aniversário. */

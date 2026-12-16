@@ -1,9 +1,16 @@
-import { formatPhone, type Client } from '@browtique/shared';
-import { useState, type FormEvent } from 'react';
-import { api, errorMessage } from '../api';
-import { brDateToIso, isoToBrDate, maskBrDate, maskCpf, maskPhone } from '../masks';
-import { ColorPicker, LeadSourceSelect } from './ClientOptions';
-import { Alert, Button, Field } from './ui';
+import { formatPhone, type Client, isReferralSource } from "@browtique/shared";
+import { ReferrerPicker, type Referrer } from "./ReferrerPicker";
+import { useState, type FormEvent } from "react";
+import { api, errorMessage } from "../api";
+import {
+  brDateToIso,
+  isoToBrDate,
+  maskBrDate,
+  maskCpf,
+  maskPhone,
+} from "../masks";
+import { ColorPicker, LeadSourceSelect } from "./ClientOptions";
+import { Alert, Button, Field } from "./ui";
 
 export interface ClientFormValues {
   name: string;
@@ -16,19 +23,24 @@ export interface ClientFormValues {
   notes: string;
   leadSource: string;
   colorId: string | null;
+  referredById: string | null;
 }
 
 export const formatCpf = (cpf: string | null) =>
-  cpf ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : '';
+  cpf ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : "";
 
 /** "10/05/1990 · 36 anos" */
 export function formatBirthDate(birthDate: string | null): string {
-  if (!birthDate) return '';
-  const [y, m, d] = birthDate.split('-').map(Number);
+  if (!birthDate) return "";
+  const [y, m, d] = birthDate.split("-").map(Number);
   const now = new Date();
   let age = now.getFullYear() - y!;
-  if (now.getMonth() + 1 < m! || (now.getMonth() + 1 === m && now.getDate() < d!)) age--;
-  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y} · ${age} anos`;
+  if (
+    now.getMonth() + 1 < m! ||
+    (now.getMonth() + 1 === m && now.getDate() < d!)
+  )
+    age--;
+  return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y} · ${age} anos`;
 }
 
 export function ClientForm({
@@ -44,16 +56,23 @@ export function ClientForm({
   onSubmit: (values: ClientFormValues) => Promise<void>;
   onCancel?: () => void;
 }) {
-  const [name, setName] = useState(initial?.name ?? '');
-  const [phone, setPhone] = useState(initial ? formatPhone(initial.phone) : '');
-  const [birthDate, setBirthDate] = useState(isoToBrDate(initial?.birthDate ?? null));
+  const [name, setName] = useState(initial?.name ?? "");
+  const [phone, setPhone] = useState(initial ? formatPhone(initial.phone) : "");
+  const [birthDate, setBirthDate] = useState(
+    isoToBrDate(initial?.birthDate ?? null),
+  );
   const [cpf, setCpf] = useState(formatCpf(initial?.cpf ?? null));
-  const [email, setEmail] = useState(initial?.email ?? '');
-  const [city, setCity] = useState(initial?.city ?? '');
-  const [address, setAddress] = useState(initial?.address ?? '');
-  const [notes, setNotes] = useState(initial?.notes ?? '');
-  const [leadSource, setLeadSource] = useState(initial?.leadSource ?? '');
-  const [colorId, setColorId] = useState<string | null>(initial?.color?.id ?? null);
+  const [email, setEmail] = useState(initial?.email ?? "");
+  const [city, setCity] = useState(initial?.city ?? "");
+  const [address, setAddress] = useState(initial?.address ?? "");
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [leadSource, setLeadSource] = useState(initial?.leadSource ?? "");
+  const [referredBy, setReferredBy] = useState<Referrer>(
+    initial?.referredBy ?? null,
+  );
+  const [colorId, setColorId] = useState<string | null>(
+    initial?.color?.id ?? null,
+  );
   const [similar, setSimilar] = useState<Client[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +80,9 @@ export function ClientForm({
   async function checkSimilar() {
     if (name.trim().length < 3 || name === initial?.name) return setSimilar([]);
     try {
-      const found = await api<Client[]>(`/clients/similar?name=${encodeURIComponent(name)}`);
+      const found = await api<Client[]>(
+        `/clients/similar?name=${encodeURIComponent(name)}`,
+      );
       setSimilar(found.filter((c) => c.id !== currentId));
     } catch {
       setSimilar([]);
@@ -73,7 +94,21 @@ export function ClientForm({
     setBusy(true);
     setError(null);
     try {
-      await onSubmit({ name, phone, birthDate: brDateToIso(birthDate), cpf, email, city, address, notes, leadSource, colorId });
+      await onSubmit({
+        name,
+        phone,
+        birthDate: brDateToIso(birthDate),
+        cpf,
+        email,
+        city,
+        address,
+        notes,
+        leadSource,
+        colorId,
+        referredById: isReferralSource(leadSource)
+          ? (referredBy?.id ?? null)
+          : null,
+      });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -119,13 +154,44 @@ export function ClientForm({
           value={cpf}
           onChange={(e) => setCpf(maskCpf(e.target.value))}
         />
-        <Field label="E-mail (opcional)" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Field label="Cidade (opcional)" autoComplete="off" value={city} onChange={(e) => setCity(e.target.value)} />
-        <Field label="Endereço (opcional)" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
-        <LeadSourceSelect label="Segmentação (opcional)" value={leadSource} onChange={setLeadSource} />
+        <Field
+          label="E-mail (opcional)"
+          type="email"
+          autoComplete="off"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <Field
+          label="Cidade (opcional)"
+          autoComplete="off"
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+        />
+        <Field
+          label="Endereço (opcional)"
+          autoComplete="off"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+        />
+        <LeadSourceSelect
+          label="Segmentação (opcional)"
+          value={leadSource}
+          onChange={setLeadSource}
+        />
+        {isReferralSource(leadSource) && (
+          <div className="sm:col-span-2">
+            <ReferrerPicker
+              value={referredBy}
+              onChange={setReferredBy}
+              excludeId={initial?.id}
+            />
+          </div>
+        )}
       </div>
       <label className="mb-4 block">
-        <span className="mb-1.5 block text-sm font-medium text-tinta/80">Observação (opcional)</span>
+        <span className="mb-1.5 block text-sm font-medium text-tinta/80">
+          Observação (opcional)
+        </span>
         <textarea
           value={notes}
           maxLength={1000}
@@ -135,9 +201,16 @@ export function ClientForm({
           className="w-full rounded-xl border border-linha bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-rosa"
         />
       </label>
-      <ColorPicker defaultNew={!initial} value={colorId} onChange={setColorId} />
+      <ColorPicker
+        defaultNew={!initial}
+        value={colorId}
+        onChange={setColorId}
+      />
       {similar.length > 0 && (
-        <div role="status" className="mb-4 rounded-lg bg-rosa/15 px-3 py-2 text-sm text-tinta">
+        <div
+          role="status"
+          className="mb-4 rounded-lg bg-rosa/15 px-3 py-2 text-sm text-tinta"
+        >
           <p className="font-medium">Já existe cliente com nome parecido:</p>
           <ul className="mt-1">
             {similar.map((c) => (
@@ -146,12 +219,14 @@ export function ClientForm({
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-tinta/70">Confira se não é a mesma pessoa antes de salvar.</p>
+          <p className="mt-1 text-tinta/70">
+            Confira se não é a mesma pessoa antes de salvar.
+          </p>
         </div>
       )}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>
-          {busy ? 'Salvando…' : submitLabel}
+          {busy ? "Salvando…" : submitLabel}
         </Button>
         {onCancel && (
           <Button type="button" variant="ghost" onClick={onCancel}>

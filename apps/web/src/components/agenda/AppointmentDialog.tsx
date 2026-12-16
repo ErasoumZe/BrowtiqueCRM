@@ -10,8 +10,7 @@ import {
   type Appointment,
   type Client,
   type AppointmentMessages,
-  type AppointmentStatus,
-} from '@browtique/shared';
+  type AppointmentStatus, isReferralSource } from '@browtique/shared';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, errorMessage } from '../../api';
@@ -323,6 +322,7 @@ export function NewAppointmentDialog({
                   birthDate: brDateToIso(client.birthDate),
                   leadSource: client.leadSource || null,
                   colorId: client.colorId,
+                  referredById: isReferralSource(client.leadSource) ? (client.referredBy?.id ?? null) : null,
                 },
               }),
         },
@@ -456,7 +456,10 @@ export function EditAppointmentDialog({
       try {
         const created = await api<Client>('/clients', {
           method: 'POST',
-          body: { name: client.name, phone: client.phone, birthDate: brDateToIso(client.birthDate), leadSource: client.leadSource || null, colorId: client.colorId },
+          body: {
+            name: client.name, phone: client.phone, birthDate: brDateToIso(client.birthDate), leadSource: client.leadSource || null, colorId: client.colorId,
+            referredById: isReferralSource(client.leadSource) ? (client.referredBy?.id ?? null) : null,
+          },
         });
         clientId = created.id;
       } catch (err) {

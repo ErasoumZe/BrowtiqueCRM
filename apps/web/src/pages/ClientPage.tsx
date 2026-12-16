@@ -18,6 +18,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { STATUS_DOT } from "../agenda";
+import { ReferralsPanel } from "../components/ReferralsPanel";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { formatNumericDate } from "../catalog";
@@ -99,8 +100,22 @@ function Timeline({ appointmentId }: { appointmentId: string }) {
   );
 }
 
-const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
-const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const MONTHS = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+const todayIso = () =>
+  new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 function History({ clientId }: { clientId: string }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -123,14 +138,23 @@ function History({ clientId }: { clientId: string }) {
   }
 
   // Resumo como no MinhaAgenda: última visita (há quantos dias) e quanto ela gastou no ano.
-  const lastVisit = (items ?? []).find((a) => a.status === "atendido")?.date ?? null;
+  const lastVisit =
+    (items ?? []).find((a) => a.status === "atendido")?.date ?? null;
   const daysSince = lastVisit
-    ? Math.round((Date.parse(`${todayIso()}T12:00:00`) - Date.parse(`${lastVisit}T12:00:00`)) / 86_400_000)
+    ? Math.round(
+        (Date.parse(`${todayIso()}T12:00:00`) -
+          Date.parse(`${lastVisit}T12:00:00`)) /
+          86_400_000,
+      )
     : null;
   const spentYear = (items ?? [])
-    .filter((a) => a.status === "atendido" && a.date.startsWith(String(thisYear)))
+    .filter(
+      (a) => a.status === "atendido" && a.date.startsWith(String(thisYear)),
+    )
     .reduce((sum, a) => sum + a.priceCents, 0);
-  const years = [...new Set((items ?? []).map((a) => Number(a.date.slice(0, 4))))].sort((a, b) => b - a);
+  const years = [
+    ...new Set((items ?? []).map((a) => Number(a.date.slice(0, 4)))),
+  ].sort((a, b) => b - a);
   const shown = (items ?? []).filter((a) =>
     period === "tudo"
       ? true
@@ -161,7 +185,10 @@ function History({ clientId }: { clientId: string }) {
     <>
       <SectionTitle>Histórico</SectionTitle>
       {summary.length > 0 && (
-        <div className="mb-2 grid grid-cols-2 gap-2" aria-label="Última visita e gasto no ano">
+        <div
+          className="mb-2 grid grid-cols-2 gap-2"
+          aria-label="Última visita e gasto no ano"
+        >
           <div className="rounded-2xl bg-white px-4 py-2.5 ring-1 ring-linha">
             <p className="text-xs text-tinta/55">Último atendimento</p>
             <p className="font-semibold">
@@ -169,14 +196,21 @@ function History({ clientId }: { clientId: string }) {
               {daysSince !== null && daysSince >= 0 && (
                 <span className="font-normal text-tinta/55">
                   {" "}
-                  · {daysSince === 0 ? "hoje" : daysSince === 1 ? "há 1 dia" : `há ${daysSince} dias`}
+                  ·{" "}
+                  {daysSince === 0
+                    ? "hoje"
+                    : daysSince === 1
+                      ? "há 1 dia"
+                      : `há ${daysSince} dias`}
                 </span>
               )}
             </p>
           </div>
           <div className="rounded-2xl bg-white px-4 py-2.5 ring-1 ring-linha">
             <p className="text-xs text-tinta/55">Gasto em {thisYear}</p>
-            <p className="font-semibold tabular-nums">{formatPrice(spentYear)}</p>
+            <p className="font-semibold tabular-nums">
+              {formatPrice(spentYear)}
+            </p>
           </div>
         </div>
       )}
@@ -209,7 +243,10 @@ function History({ clientId }: { clientId: string }) {
         </p>
       )}
       {(items?.length ?? 0) > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Período do histórico">
+        <div
+          className="mb-3 flex flex-wrap items-center gap-2"
+          aria-label="Período do histórico"
+        >
           {(["tudo", "ano", "mes"] as const).map((p) => (
             <button
               key={p}
@@ -217,7 +254,9 @@ function History({ clientId }: { clientId: string }) {
               onClick={() => setPeriod(p)}
               aria-pressed={period === p}
               className={`h-9 rounded-full px-3.5 text-sm font-medium transition ${
-                period === p ? "bg-bordo text-white" : "bg-tinta/[0.06] text-tinta hover:bg-tinta/[0.1]"
+                period === p
+                  ? "bg-bordo text-white"
+                  : "bg-tinta/[0.06] text-tinta hover:bg-tinta/[0.1]"
               }`}
             >
               {p === "tudo" ? "Tudo" : p === "ano" ? "Anual" : "Mensal"}
@@ -230,11 +269,13 @@ function History({ clientId }: { clientId: string }) {
               onChange={(e) => setYear(Number(e.target.value))}
               className="h-9 rounded-full border border-linha bg-white px-3 text-sm"
             >
-              {(years.includes(thisYear) ? years : [thisYear, ...years]).map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
+              {(years.includes(thisYear) ? years : [thisYear, ...years]).map(
+                (y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ),
+              )}
             </select>
           )}
           {period === "mes" && (
@@ -278,7 +319,10 @@ function History({ clientId }: { clientId: string }) {
               >
                 <div className="w-20 shrink-0 text-sm">
                   <p className="font-medium tabular-nums">
-                    {formatNumericDate(a.date).slice(0, a.date.startsWith(String(thisYear)) ? 5 : 10)}
+                    {formatNumericDate(a.date).slice(
+                      0,
+                      a.date.startsWith(String(thisYear)) ? 5 : 10,
+                    )}
                   </p>
                   <p className="text-tinta/45 tabular-nums">{a.start}</p>
                 </div>
@@ -334,13 +378,17 @@ export function ClientPage() {
     setError(null);
     try {
       const msg = birthday
-        ? await api<{ phone: string; text: string }>(`/clients/${client.id}/birthday-message`)
+        ? await api<{ phone: string; text: string }>(
+            `/clients/${client.id}/birthday-message`,
+          )
         : null;
       const conv = await api<{ id: string }>("/whatsapp/conversations", {
         method: "POST",
         body: { phone: msg?.phone ?? client.phone },
       });
-      navigate(`/whatsapp/${conv.id}`, { state: msg ? { draft: msg.text } : null });
+      navigate(`/whatsapp/${conv.id}`, {
+        state: msg ? { draft: msg.text } : null,
+      });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -416,7 +464,12 @@ export function ClientPage() {
               Editar
             </Button>
             {me?.screens.includes("whatsapp") && (
-              <button type="button" disabled={opening} onClick={() => void openWhatsApp(false)} className={pill}>
+              <button
+                type="button"
+                disabled={opening}
+                onClick={() => void openWhatsApp(false)}
+                className={pill}
+              >
                 <MessageCircle className="size-4" strokeWidth={2} />
                 WhatsApp
               </button>
@@ -424,7 +477,8 @@ export function ClientPage() {
             {me?.screens.includes("whatsapp") &&
               client.birthDate &&
               (search.get("aniversario") === "1" ||
-                Number(client.birthDate.slice(5, 7)) === new Date().getMonth() + 1) && (
+                Number(client.birthDate.slice(5, 7)) ===
+                  new Date().getMonth() + 1) && (
                 <button
                   type="button"
                   disabled={opening}
@@ -485,11 +539,25 @@ export function ClientPage() {
             {client.address || <span className="text-tinta/35">—</span>}
           </InfoRow>
           <InfoRow label="Observação">
-            {client.notes ? <span className="whitespace-pre-line">{client.notes}</span> : <span className="text-tinta/35">—</span>}
+            {client.notes ? (
+              <span className="whitespace-pre-line">{client.notes}</span>
+            ) : (
+              <span className="text-tinta/35">—</span>
+            )}
           </InfoRow>
           <InfoRow label="Segmentação">
             {client.leadSource || <span className="text-tinta/35">—</span>}
           </InfoRow>
+          {client.referredBy && (
+            <InfoRow label="Indicada por">
+              <Link
+                to={`/clientes/${client.referredBy.id}`}
+                className="text-bordo hover:underline"
+              >
+                {client.referredBy.name}
+              </Link>
+            </InfoRow>
+          )}
           <InfoRow label="Cor na agenda">
             {client.color ? (
               <span className="inline-flex items-center gap-1.5">
@@ -508,6 +576,9 @@ export function ClientPage() {
       )}
 
       <History clientId={client.id} />
+      {!client.anonymized && me?.screens.includes("clientes") && (
+        <ReferralsPanel clientId={client.id} clientName={client.name} />
+      )}
 
       {me?.role === "admin" && !client.anonymized && (
         <div className="mt-12 border-t border-linha pt-6">

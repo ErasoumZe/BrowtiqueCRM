@@ -79,6 +79,7 @@ describe('migrate', () => {
       'user_permissions',
       'user_tokens',
       'users',
+      'voucher_handouts',
       'webhooks',
     ]);
   });

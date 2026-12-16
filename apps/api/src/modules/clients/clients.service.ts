@@ -1,4 +1,5 @@
 import {
+  isReferralSource,
   isValidCpf,
   normalizeCpf,
   normalizePhone,
@@ -34,6 +35,21 @@ async function assertUnique(db: Db, data: Partial<ClientInput>, exceptId: string
   if (data.cpf && (await findConflict(db, 'cpf', data.cpf, exceptId))) throw cpfTaken();
 }
 
+/** Acerta o "quem indicou": some se a segmentação não for Indicação/Voucher; recusa ela mesma ou cliente que não existe. */
+async function normalizeReferral<T extends Partial<ClientInput>>(db: Db, data: T, selfId: string | null, currentSource: string | null): Promise<T> {
+  const source = data.leadSource !== undefined ? data.leadSource : currentSource;
+  if (!isReferralSource(source)) {
+    // Mudou para outra segmentação: a indicação antiga não vale mais.
+    return data.leadSource !== undefined || data.referredById !== undefined ? { ...data, referredById: null } : data;
+  }
+  if (data.referredById) {
+    if (data.referredById === selfId) throw new AppError(400, 'validation', 'A cliente não pode ter indicado a si mesma.');
+    const ref = await findClient(db, data.referredById);
+    if (!ref || ref.anonymized) throw new AppError(400, 'validation', 'A cliente que indicou não foi encontrada.');
+  }
+  return data;
+}
+
 export async function getClient(db: Db, id: string): Promise<Client> {
   const client = await findClient(db, id);
   if (!client) throw notFound('Cliente');
@@ -43,7 +59,7 @@ export async function getClient(db: Db, id: string): Promise<Client> {
 export async function createClient(db: Db, actorId: string | null, input: ClientInput): Promise<Client> {
   const created = await db.transaction(async (tx) => {
     await assertUnique(tx, input, null);
-    const client = await insertClient(tx, input);
+    const client = await insertClient(tx, await normalizeReferral(tx, input, null, null));
     await writeAudit(tx, { actorUserId: actorId, action: 'client.created', target: client.id });
     return client;
   });
@@ -63,7 +79,7 @@ export async function editClient(
       throw new AppError(409, 'anonymized', 'Os dados desta cliente foram removidos.');
     }
     await assertUnique(tx, patch, id);
-    const client = await updateClient(tx, id, patch);
+    const client = await updateClient(tx, id, await normalizeReferral(tx, patch, id, current.leadSource));
     await writeAudit(tx, {
       actorUserId: actorId,
       action: 'client.updated',

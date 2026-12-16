@@ -1,15 +1,16 @@
-import { formatPhone, type Client, type ClientList } from '@browtique/shared';
+import { formatPhone, isReferralSource, type Client, type ClientList } from '@browtique/shared';
 import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../../api';
 import { maskBrDate, maskPhone } from '../../masks';
 import { Field, Initials } from '../ui';
 import { ColorPicker, LeadSourceSelect } from '../ClientOptions';
+import { ReferrerPicker, type Referrer } from '../ReferrerPicker';
 
 export type ClientChoice =
   | { kind: 'existing'; client: Pick<Client, 'id' | 'name' | 'phone' | 'color' | 'leadSource'> }
   /** birthDate fica como digitado (dd/mm/aaaa); quem envia converte. */
-  | { kind: 'new'; name: string; phone: string; birthDate: string; leadSource: string; colorId: string | null };
+  | { kind: 'new'; name: string; phone: string; birthDate: string; leadSource: string; colorId: string | null; referredBy: Referrer };
 
 const linkButton = 'text-sm font-medium text-bordo transition hover:text-bordo-escuro';
 
@@ -93,6 +94,9 @@ export function ClientPicker({
           />
         </div>
         <LeadSourceSelect value={value.leadSource} onChange={(leadSource) => onChange({ ...value, leadSource })} />
+        {isReferralSource(value.leadSource) && (
+          <ReferrerPicker value={value.referredBy} onChange={(referredBy) => onChange({ ...value, referredBy })} />
+        )}
         <ColorPicker defaultNew value={value.colorId} onChange={(colorId) => onChange({ ...value, colorId })} />
       </div>
     );
@@ -130,6 +134,7 @@ export function ClientPicker({
             birthDate: '',
             leadSource: '',
             colorId: null,
+            referredBy: null,
           })
         }
       >

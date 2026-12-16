@@ -217,7 +217,7 @@ export interface StatusChange {
 export const appointmentCreateSchema = z
   .object({
     clientId: z.uuid('Cliente inválida.').optional(),
-    newClient: clientInputSchema.pick({ name: true, phone: true, birthDate: true, leadSource: true, colorId: true }).optional(),
+    newClient: clientInputSchema.pick({ name: true, phone: true, birthDate: true, leadSource: true, colorId: true, referredById: true }).optional(),
     professionalId: z.uuid('Escolha a profissional.'),
     serviceId: z.uuid('Escolha o serviço.'),
     date: dateField,
