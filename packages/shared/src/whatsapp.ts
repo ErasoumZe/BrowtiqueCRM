@@ -149,6 +149,15 @@ export interface WhatsAppConnection {
   /** Número conectado, quando houver. */
   phone: string | null;
   detail: string;
+  /** Histórico da conexão (mais recente primeiro): quando conectou, caiu e por quê. */
+  history?: ConnectionEvent[];
+}
+
+export interface ConnectionEvent {
+  /** Data e hora (ISO). */
+  at: string;
+  /** O que aconteceu, em português ("Caiu: o celular tirou este aparelho…"). */
+  event: string;
 }
 
 export interface WhatsAppStatus {

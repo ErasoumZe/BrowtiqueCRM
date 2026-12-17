@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { WhatsAppConnection } from '@browtique/shared';
+import type { ConnectionEvent, WhatsAppConnection } from '@browtique/shared';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
@@ -59,6 +59,8 @@ export interface BaileysOptions {
   makeSocket?: MakeSocket;
   /** Onde ficam guardadas as enquetes enviadas (para ler os votos). Padrão: ao lado da sessão. */
   pollsFile?: string;
+  /** Arquivo do histórico da conexão (padrão: ao lado da pasta de login). */
+  historyFile?: string;
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
 
@@ -186,6 +188,32 @@ export function toStatusEvents(updates: unknown[]): InboundEvent[] {
   });
 }
 
+/** Motivo da queda em português, pelo código que o WhatsApp devolve. */
+export function closeReason(code: number | undefined): string {
+  switch (code) {
+    case DisconnectReason.loggedOut:
+      return 'o celular tirou este aparelho de "Aparelhos conectados" ou o WhatsApp encerrou a sessão';
+    case DisconnectReason.connectionReplaced:
+      return 'outra conexão abriu com este mesmo login (outra cópia do sistema ou outro computador)';
+    case DisconnectReason.connectionLost:
+    case DisconnectReason.connectionClosed:
+    case DisconnectReason.timedOut:
+      return 'queda de internet ou da conexão com o WhatsApp';
+    case DisconnectReason.badSession:
+      return 'a sessão salva estragou; pode ser preciso ler o QR de novo';
+    case DisconnectReason.multideviceMismatch:
+      return 'o WhatsApp do celular está desatualizado para aparelhos conectados';
+    case DisconnectReason.forbidden:
+      return 'o WhatsApp bloqueou o acesso deste número';
+    case DisconnectReason.unavailableService:
+      return 'o serviço do WhatsApp estava fora do ar';
+    case DisconnectReason.restartRequired:
+      return 'reinício pedido pelo WhatsApp (normal)';
+    default:
+      return 'motivo não informado pelo WhatsApp';
+  }
+}
+
 /**
  * Conexão direta com o WhatsApp (Baileys), sem serviço intermediário.
  * NÃO é oficial: usar só com chip de teste até decidirem assumir o risco de banimento.
@@ -232,6 +260,21 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
     onChange();
   };
 
+  // Histórico da conexão (quando conectou, caiu e por quê), em arquivo para sobreviver a reinícios e atualizações.
+  const historyFile = o.historyFile ?? path.join(path.dirname(o.authDir), 'whatsapp-conexao.json');
+  try {
+    if (existsSync(historyFile)) info.history = (JSON.parse(readFileSync(historyFile, 'utf8')) as ConnectionEvent[]).slice(0, 30);
+  } catch {
+    /* arquivo estragado: começa vazio */
+  }
+  const record = (event: string) => {
+    const at = new Date().toISOString();
+    const history = [{ at, event }, ...(info.history ?? [])].slice(0, 30);
+    log('warn', `[whatsapp] ${at} ${event}`);
+    void writeFile(historyFile, JSON.stringify(history)).catch(() => {});
+    set({ history });
+  };
+
   const deliver = async (events: InboundEvent[]) => {
     if (events.length === 0) return;
     try {
@@ -266,10 +309,14 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
         retries = 0;
         const phone = phoneFromJid(`${(s.user?.id ?? '').split(':')[0]?.split('@')[0]}@s.whatsapp.net`);
         set({ state: 'conectado', qr: null, phone, detail: 'WhatsApp conectado.' });
+        record(`Conectado${phone ? ` (${phone})` : ''}.`);
       }
       if (u.connection === 'close') {
         sock = null;
         const code = obj(obj(u.lastDisconnect?.error).output).statusCode as number | undefined;
+        // Reinício pedido logo depois de ler o QR é normal: não precisa ir para o histórico.
+        if (code !== DisconnectReason.restartRequired && !(info.state === 'aguardando_qr' && code === DisconnectReason.timedOut))
+          record(`Caiu: ${closeReason(code)} (código ${code ?? '?'}).`);
         if (code === DisconnectReason.loggedOut) {
           await rm(o.authDir, { recursive: true, force: true });
           jidCache.clear();
@@ -281,6 +328,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
           });
         } else if (info.state === 'aguardando_qr' && code === DisconnectReason.timedOut) {
           set({ state: 'desconectado', qr: null, detail: 'O QR Code expirou. Clique em conectar para gerar outro.' });
+          record('O QR Code expirou sem ser lido.');
         } else if (!stopped) {
           // Queda de rede ou reinício pedido pelo WhatsApp: tenta de novo, esperando um pouco mais a cada vez.
           const wait = code === DisconnectReason.restartRequired ? 0 : Math.min(30_000, 1000 * 2 ** retries++);
@@ -425,6 +473,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       await rm(o.authDir, { recursive: true, force: true });
       jidCache.clear();
       set({ state: 'desconectado', qr: null, phone: null, detail: 'Celular desconectado.' });
+      record('Desconectado pelo sistema (botão "Desconectar celular").');
       await lock?.release();
     },
     info: () => info,

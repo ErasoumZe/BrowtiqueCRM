@@ -26,6 +26,8 @@ import {
   ingest,
   conversationAvatar,
   deleteForEveryone,
+  discardFailedMessage,
+  retryMessage,
   markRead,
   pinConversation,
   reactToMessage,
@@ -281,6 +283,16 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/whatsapp/messages/:id/delete', async (req) => {
     const user = requireScreen(req, 'whatsapp');
     return deleteForEveryone(ctx, user.id, idParams.parse(req.params).id);
+  });
+
+  // Mensagem que não saiu: tentar de novo ou descartar.
+  app.post('/api/whatsapp/messages/:id/retry', async (req) => {
+    const user = requireScreen(req, 'whatsapp');
+    return retryMessage(ctx, user.id, idParams.parse(req.params).id);
+  });
+  app.post('/api/whatsapp/messages/:id/discard', async (req) => {
+    const user = requireScreen(req, 'whatsapp');
+    return discardFailedMessage(ctx, user.id, idParams.parse(req.params).id);
   });
 
   // Favoritar, fixar no topo e encaminhar, como no WhatsApp.

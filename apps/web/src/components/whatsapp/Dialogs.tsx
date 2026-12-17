@@ -180,6 +180,21 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
+      {info?.history && info.history.length > 0 && (
+        <details className="mt-5 rounded-2xl bg-fundo p-3 text-[13px]">
+          <summary className="cursor-pointer font-medium text-tinta/70">Histórico da conexão</summary>
+          <ul className="mt-2 space-y-1.5">
+            {info.history.slice(0, 10).map((h) => (
+              <li key={h.at + h.event} className="flex gap-2">
+                <span className="shrink-0 tabular-nums text-tinta/50">
+                  {new Date(h.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                </span>
+                <span className="text-tinta/75">{h.event}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </Modal>
   );
 }

@@ -302,6 +302,8 @@ export interface MessageRefRow {
   id: string;
   conversation_id: string;
   direction: 'in' | 'out';
+  status: MessageStatus;
+  reply_to_id: string | null;
   type: MessageType;
   body: string;
   provider_message_id: string | null;
@@ -313,7 +315,7 @@ export interface MessageRefRow {
 
 export async function findMessageRef(db: Db, id: string): Promise<MessageRefRow | null> {
   const { rows } = await db.query<MessageRefRow>(
-    `SELECT id, conversation_id, direction, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
+    `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
        FROM messages WHERE id = $1`,
     [id],
   );
@@ -322,7 +324,7 @@ export async function findMessageRef(db: Db, id: string): Promise<MessageRefRow 
 
 export async function findMessageByProviderId(db: Db, providerMessageId: string): Promise<MessageRefRow | null> {
   const { rows } = await db.query<MessageRefRow>(
-    `SELECT id, conversation_id, direction, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
+    `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
        FROM messages WHERE provider_message_id = $1`,
     [providerMessageId],
   );

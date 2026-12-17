@@ -175,6 +175,20 @@ describe('conexão direta (Baileys)', () => {
     expect(sockets).toHaveLength(1);
   });
 
+  it('guarda no histórico quando conectou, quando caiu e o motivo (sobrevive a reiniciar)', async () => {
+    const { live, s } = await connected();
+    s.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } });
+    await vi.waitFor(() => expect(live.info().state).toBe('desconectado'));
+    const history = live.info().history ?? [];
+    expect(history[0]!.event).toContain('o celular tirou este aparelho');
+    expect(history[0]!.event).toContain('código 401');
+    expect(history[1]!.event).toContain('Conectado');
+    // Um provedor novo (servidor reiniciado) lê o mesmo histórico do arquivo.
+    await vi.waitFor(() => expect(existsSync(path.join(path.dirname(dir), 'whatsapp-conexao.json'))).toBe(true));
+    const again = make();
+    expect(again.live.info().history?.[0]?.event).toContain('código 401');
+  });
+
   it('desconectar pelo sistema faz logout no WhatsApp', async () => {
     const { live, s } = await connected();
     await live.logout();

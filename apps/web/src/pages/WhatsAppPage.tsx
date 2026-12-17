@@ -342,6 +342,27 @@ function Thread({
       }
     },
     onForward: (m) => setForwarding(m),
+    onRetry: async (m) => {
+      setError(null);
+      replace({ ...m, status: 'pendente' });
+      try {
+        const sent = await api<ChatMessage>(`/whatsapp/messages/${m.id}/retry`, { method: 'POST' });
+        replace(sent);
+        if (sent.status === 'falhou') setError('Ainda não saiu. Confira se o WhatsApp está conectado (WhatsApp › Celular) e tente de novo.');
+      } catch (err) {
+        replace(m);
+        setError(errorMessage(err));
+      }
+    },
+    onDiscard: async (m) => {
+      if (!window.confirm('Descartar esta mensagem? Ela não foi enviada; a cliente não recebeu.')) return;
+      try {
+        await api(`/whatsapp/messages/${m.id}/discard`, { method: 'POST' });
+        setMessages((prev) => prev?.filter((x) => x.id !== m.id) ?? prev);
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
     onInfo: (m) => setInfo(m),
     onStar: async (m) => {
       try {

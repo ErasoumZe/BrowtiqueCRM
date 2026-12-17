@@ -310,7 +310,7 @@ export function Composer({
       setFile(null);
       setEditedReplyId(null);
       onCancelReply();
-      if (sent.status === 'falhou') setError('O WhatsApp não aceitou a mensagem. Confira a conexão e tente de novo.');
+      if (sent.status === 'falhou') setError('A mensagem não saiu: o WhatsApp parece desconectado. Quando reconectar, toque em "Tentar de novo" na própria mensagem.');
       onSent(sent);
     } catch (err) {
       setError(errorMessage(err));

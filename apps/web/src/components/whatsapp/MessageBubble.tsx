@@ -119,6 +119,9 @@ export interface BubbleActions {
   onInfo: (m: ChatMessage) => void;
   onPin: (m: ChatMessage) => void;
   onStar: (m: ChatMessage) => void;
+  /** Mensagem que não saiu: tentar de novo ou descartar. */
+  onRetry: (m: ChatMessage) => void;
+  onDiscard: (m: ChatMessage) => void;
 }
 
 /** Tipos que dá para encaminhar (o servidor confere de novo). */
@@ -284,7 +287,25 @@ export function MessageBubble({
           {out && !m.deleted && <StatusIcon status={m.status} />}
           {delivery && <span title="Tempo até chegar no celular da cliente">· {delivery}</span>}
         </p>
-        {m.status === 'falhou' && <p className="mt-1 text-right text-[11px] font-medium">Não enviada</p>}
+        {m.status === 'falhou' && (
+          <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 text-[11px] font-medium">
+            <span className="mr-auto">Não enviada</span>
+            <button
+              type="button"
+              onClick={() => actions.onRetry(m)}
+              className="rounded-full bg-white px-2.5 py-1 text-[12px] font-semibold text-bordo shadow-sm hover:bg-rosa-claro/40"
+            >
+              ↻ Tentar de novo
+            </button>
+            <button
+              type="button"
+              onClick={() => actions.onDiscard(m)}
+              className="rounded-full px-2 py-1 text-[12px] opacity-80 hover:bg-white/15 hover:opacity-100"
+            >
+              Descartar
+            </button>
+          </div>
+        )}
 
         {reactions.length > 0 && (
           <span

@@ -534,6 +534,67 @@ export async function pinMessage(db: Db, events: EventHub, messageId: string, pi
   return (await findMessage(db, messageId))!;
 }
 
+/** Mensagem do studio que não saiu (ex.: WhatsApp desconectado): reenviar ou descartar. */
+async function failedMessage(db: Db, messageId: string) {
+  const ref = await findMessageRef(db, messageId);
+  if (!ref || ref.deleted_at) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  if (ref.direction !== 'out' || ref.status !== 'falhou') throw new AppError(400, 'validation', 'Só dá para fazer isso com mensagem que não foi enviada.');
+  return ref;
+}
+
+/**
+ * Tenta enviar de novo uma mensagem que falhou, na mesma bolha (volta a "pendente" e fica "enviada" ou "falhou").
+ * Texto vai igual (com a assinatura que já tinha); arquivo vai do armazenamento, com a mesma legenda e citação.
+ */
+export async function retryMessage(ctx: SendCtx, userId: string, messageId: string): Promise<ChatMessage> {
+  const { db, events } = ctx;
+  const ref = await failedMessage(db, messageId);
+  const conversation = await getConversation(db, ref.conversation_id);
+  const media = ref.media_key ? await findMessageMedia(db, ref.id) : null;
+  if (!media && ref.type !== 'texto') throw new AppError(400, 'validation', 'Este tipo de mensagem não dá para reenviar. Mande de novo.');
+  const data = media ? await ctx.storage.get(media.media_key) : null;
+  if (media && !data) throw new AppError(404, 'not_found', 'O arquivo desta mensagem não está mais guardado. Mande de novo.');
+  const replyTo = ref.reply_to_id ? await findMessageRef(db, ref.reply_to_id) : null;
+  const opts = replyTo?.provider_message_id ? { quoted: toRef(replyTo) } : {};
+
+  await db.query(`UPDATE messages SET status = 'pendente' WHERE id = $1`, [ref.id]);
+  events.emit({ type: 'message', conversationId: conversation.id });
+  try {
+    const result =
+      media && data
+        ? await ctx.whatsapp.sendMedia(
+            conversation.phone,
+            {
+              kind: ref.type as MediaKind,
+              data,
+              mime: media.media_mime,
+              fileName: media.media_name ?? 'arquivo',
+              caption: ref.body,
+              voice: ref.type === 'audio' && /opus/i.test(media.media_mime),
+            },
+            opts,
+          )
+        : await ctx.whatsapp.sendText(conversation.phone, ref.body, opts);
+    await setMessageSent(db, ref.id, result.providerMessageId, 'enviada', result.chat ?? null);
+  } catch (err) {
+    console.warn(`[whatsapp] reenvio falhou: ${(err as Error).message}`);
+    await setMessageSent(db, ref.id, null, 'falhou');
+  }
+  await writeAudit(db, { actorUserId: userId, action: 'whatsapp.message_retried', target: ref.id });
+  events.emit({ type: 'message', conversationId: conversation.id });
+  return (await findMessage(db, ref.id))!;
+}
+
+/** Descarta a mensagem que não saiu (some da conversa; a cliente nunca a recebeu). */
+export async function discardFailedMessage(ctx: SendCtx, userId: string, messageId: string): Promise<{ ok: true }> {
+  const ref = await failedMessage(ctx.db, messageId);
+  await ctx.db.query('DELETE FROM messages WHERE id = $1', [ref.id]);
+  if (ref.media_key) await ctx.storage.remove?.(ref.media_key).catch(() => {});
+  await writeAudit(ctx.db, { actorUserId: userId, action: 'whatsapp.message_discarded', target: ref.id });
+  ctx.events.emit({ type: 'message', conversationId: ref.conversation_id });
+  return { ok: true };
+}
+
 /** Tipos que dá para encaminhar: texto e arquivos (foto, vídeo, áudio, documento). */
 const FORWARDABLE: MessageType[] = ['texto', 'imagem', 'video', 'audio', 'documento'];
 

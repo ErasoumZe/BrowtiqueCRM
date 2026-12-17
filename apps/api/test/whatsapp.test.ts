@@ -105,6 +105,35 @@ describe('atendimento', () => {
     expect(res.json().status).toBe('falhou');
   });
 
+  it('mensagem que falhou: "tentar de novo" envia na mesma bolha; descartar some com ela', async () => {
+    const id = await conversationId();
+    sim.failNext = true;
+    const failed = (await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'Oi de novo' })).json();
+    expect(failed.status).toBe('falhou');
+    const before = sim.sent.length;
+
+    // Ainda desconectado: continua "falhou", sem duplicar a bolha.
+    sim.failNext = true;
+    expect((await call(app, 'POST', `/api/whatsapp/messages/${failed.id}/retry`, julya)).json().status).toBe('falhou');
+    // Conectado: sai, na mesma mensagem.
+    const ok = (await call(app, 'POST', `/api/whatsapp/messages/${failed.id}/retry`, julya)).json();
+    expect(ok).toMatchObject({ id: failed.id, status: 'enviada', body: 'Oi de novo' });
+    expect(sim.sent.length).toBe(before + 1);
+    expect(sim.sent.at(-1)!.text).toBe('Oi de novo');
+    const { rows } = await db.query('SELECT 1 FROM messages WHERE conversation_id = $1 AND body = $2', [id, 'Oi de novo']);
+    expect(rows).toHaveLength(1);
+
+    // Mensagem já enviada não pode ser reenviada nem descartada.
+    expect((await call(app, 'POST', `/api/whatsapp/messages/${failed.id}/retry`, julya)).statusCode).toBe(400);
+    expect((await call(app, 'POST', `/api/whatsapp/messages/${failed.id}/discard`, julya)).statusCode).toBe(400);
+
+    // Outra que falhou: descartar apaga.
+    sim.failNext = true;
+    const other = (await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'Descartável' })).json();
+    expect((await call(app, 'POST', `/api/whatsapp/messages/${other.id}/discard`, julya)).statusCode).toBe(200);
+    expect((await db.query('SELECT 1 FROM messages WHERE id = $1', [other.id])).rows).toHaveLength(0);
+  });
+
   it('status de entrega só avança', async () => {
     const id = await conversationId();
     await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'Oi' });
