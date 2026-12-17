@@ -304,7 +304,7 @@ describe('formato das mensagens do Baileys', () => {
 });
 
 describe('histórico e enquete (conexão direta)', () => {
-  it('histórico: só conversas com uma pessoa e dos últimos 90 dias', async () => {
+  it('histórico: conversas com uma pessoa e grupos (sem status) do último ano', async () => {
     const { historyMessages } = await import('../src/modules/whatsapp/baileys');
     const now = Date.parse('2026-12-13T12:00:00Z');
     const ts = (iso: string) => Date.parse(iso) / 1000;
@@ -312,10 +312,10 @@ describe('histórico e enquete (conexão direta)', () => {
       { key: { remoteJid: '5532988880001@s.whatsapp.net', id: 'a' }, messageTimestamp: ts('2026-12-01T10:00:00Z') },
       { key: { remoteJid: '123@g.us', id: 'grupo' }, messageTimestamp: ts('2026-12-01T10:00:00Z') },
       { key: { remoteJid: 'status@broadcast', id: 'status' }, messageTimestamp: ts('2026-12-01T10:00:00Z') },
-      { key: { remoteJid: '5532988880001@s.whatsapp.net', id: 'velha' }, messageTimestamp: ts('2026-08-01T10:00:00Z') },
+      { key: { remoteJid: '5532988880001@s.whatsapp.net', id: 'velha' }, messageTimestamp: ts('2025-08-01T10:00:00Z') },
       { key: { remoteJid: '999@lid', id: 'lid' }, messageTimestamp: ts('2026-12-10T10:00:00Z') },
     ];
-    expect(historyMessages(msgs, now).map((m) => (m as { key: { id: string } }).key.id)).toEqual(['a', 'lid']);
+    expect(historyMessages(msgs, now).map((m) => (m as { key: { id: string } }).key.id)).toEqual(['a', 'grupo', 'lid']);
   });
 
   it('voto na enquete do lembrete vira a opção escolhida', async () => {

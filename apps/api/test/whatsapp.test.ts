@@ -255,7 +255,7 @@ describe('recursos da conversa', () => {
     expect((await msgs())[0]).toMatchObject({ deleted: true, body: '' });
   });
 
-  it('favoritar e fixar: só no sistema, uma fixada por conversa', async () => {
+  it('favoritar e fixar (até 3 fixadas por conversa)', async () => {
     const { id, msgs } = await setup();
     const [original] = await msgs();
     const star = await call(app, 'POST', `/api/whatsapp/messages/${original.id}/star`, julya, { starred: true });
@@ -265,7 +265,8 @@ describe('recursos da conversa', () => {
     await call(app, 'POST', `/api/whatsapp/messages/${original.id}/pin`, julya, { pinned: true });
     await call(app, 'POST', `/api/whatsapp/messages/${outra.id}/pin`, julya, { pinned: true });
     const depois = await msgs();
-    expect(depois.filter((m: { pinned: boolean }) => m.pinned).map((m: { id: string }) => m.id)).toEqual([outra.id]);
+    expect(depois.filter((m: { pinned: boolean }) => m.pinned).map((m: { id: string }) => m.id)).toEqual([original.id, outra.id]);
+    await call(app, 'POST', `/api/whatsapp/messages/${original.id}/pin`, julya, { pinned: false });
     expect(depois[0].starred).toBe(true);
 
     await call(app, 'POST', `/api/whatsapp/messages/${outra.id}/pin`, julya, { pinned: false });
@@ -284,13 +285,13 @@ describe('recursos da conversa', () => {
     expect((await call(app, 'POST', `/api/whatsapp/messages/${original.id}/forward`, julya, { conversationIds: [] })).statusCode).toBe(400);
   });
 
-  it('não apaga depois de 48 horas', async () => {
+  it('não apaga depois de 2 dias e 12 horas (60 horas)', async () => {
     const { id } = await setup();
     const sent = (await call(app, 'POST', `/api/whatsapp/conversations/${id}/messages`, julya, { text: 'antiga' })).json();
-    await db.query(`UPDATE messages SET created_at = now() - interval '49 hours' WHERE id = $1`, [sent.id]);
+    await db.query(`UPDATE messages SET created_at = now() - interval '61 hours' WHERE id = $1`, [sent.id]);
     const res = await call(app, 'POST', `/api/whatsapp/messages/${sent.id}/delete`, julya, {});
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toContain('48 horas');
+    expect(res.json().message).toContain('60 horas');
   });
 
   it('"digitando…" da cliente chega pelo tempo real', async () => {
@@ -327,6 +328,7 @@ describe('recursos da conversa', () => {
       poll: true,
       ephemeral: true,
       transcribe: false,
+      location: true,
     });
     expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/avatar`, julya)).statusCode).toBe(404);
   });

@@ -1,15 +1,17 @@
-import { conversationTagsSchema, tagSchema, type Tag } from '@browtique/shared';
+import { conversationTagsSchema, tagSchema, type Tag, type TagColor } from '@browtique/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../../context';
 import { AppError } from '../../http/errors';
 import { requireScreen } from '../auth/guards';
 import { getConversation } from './whatsapp.service';
+import { ensureWaLabel, pushConversationLabels, pushLabelDeleted } from './whatsapp.sync';
 
 const idParams = z.object({ id: z.uuid() });
 
 /** Etiquetas de interesse e abas do funil (pastas) com contador, para a lista de conversas. */
-export function registerTagRoutes(app: FastifyInstance, { db, events }: Ctx): void {
+export function registerTagRoutes(app: FastifyInstance, ctx: Ctx): void {
+  const { db, events } = ctx;
   app.get('/api/whatsapp/tags', async (req) => {
     requireScreen(req, 'whatsapp');
     const { rows } = await db.query<Tag & { count: number }>(
@@ -25,11 +27,17 @@ export function registerTagRoutes(app: FastifyInstance, { db, events }: Ctx): vo
       [input.name, input.color],
     );
     if (!rows[0]) throw new AppError(409, 'conflict', 'Já existe uma etiqueta com esse nome.');
+    // WhatsApp Business: a etiqueta aparece também no celular.
+    await ensureWaLabel(ctx, rows[0].id);
     return reply.status(201).send(rows[0]);
   });
   app.delete('/api/whatsapp/tags/:id', async (req) => {
     requireScreen(req, 'whatsapp');
-    await db.query('DELETE FROM tags WHERE id = $1', [idParams.parse(req.params).id]);
+    const { rows } = await db.query<{ name: string; color: TagColor; wa_label_id: string | null }>(
+      'DELETE FROM tags WHERE id = $1 RETURNING name, color, wa_label_id',
+      [idParams.parse(req.params).id],
+    );
+    if (rows[0]) await pushLabelDeleted(ctx, rows[0]);
     return { ok: true };
   });
   app.put('/api/whatsapp/conversations/:id/tags', async (req) => {
@@ -37,10 +45,12 @@ export function registerTagRoutes(app: FastifyInstance, { db, events }: Ctx): vo
     const { id } = idParams.parse(req.params);
     const { tagIds } = conversationTagsSchema.parse(req.body);
     await getConversation(db, id);
+    const { rows: before } = await db.query<{ tag_id: string }>('SELECT tag_id FROM conversation_tags WHERE conversation_id = $1', [id]);
     await db.transaction(async (tx) => {
       await tx.query('DELETE FROM conversation_tags WHERE conversation_id = $1', [id]);
       for (const t of tagIds) await tx.query('INSERT INTO conversation_tags (conversation_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, t]);
     });
+    await pushConversationLabels(ctx, id, before.map((r) => r.tag_id), tagIds);
     events.emit({ type: 'conversation', conversationId: id });
     return getConversation(db, id);
   });

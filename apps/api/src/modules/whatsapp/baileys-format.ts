@@ -12,6 +12,7 @@ function unwrap(message: Json): Json {
       obj(m.ephemeralMessage).message ??
       obj(m.viewOnceMessage).message ??
       obj(m.viewOnceMessageV2).message ??
+      obj(m.viewOnceMessageV2Extension).message ??
       obj(m.documentWithCaptionMessage).message ??
       obj(m.editedMessage).message;
     if (!inner) break;
@@ -69,8 +70,17 @@ export function specialOf(
   | { kind: 'reaction'; targetId: string; emoji: string }
   | { kind: 'revoke'; targetId: string }
   | { kind: 'edit'; targetId: string; text: string }
+  | { kind: 'pin'; targetId: string; seconds: number }
   | null {
   const message = unwrap(obj(raw));
+  // Fixar/desafixar para todos: tipo 1 fixa (pelo tempo em messageAddOnDurationInSecs), 2 desafixa.
+  const pin = obj(message.pinInChatMessage);
+  const pinId = obj(pin.key).id;
+  if (typeof pinId === 'string') {
+    const fixing = pin.type === 1 || pin.type === 'PIN_FOR_ALL';
+    const secs = Number(obj(message.messageContextInfo).messageAddOnDurationInSecs ?? 0);
+    return { kind: 'pin', targetId: pinId, seconds: fixing ? secs || 604_800 : 0 };
+  }
   // Edição: protocolMessage do tipo MESSAGE_EDIT (14) com o conteúdo novo.
   const edit = obj(message.protocolMessage);
   const editId = obj(edit.key).id;
@@ -135,6 +145,25 @@ export function linkPreviewOf(raw: unknown): { url: string; title: string; descr
   const title = String(ext.title ?? '');
   if (!url || !title) return null;
   return { url, title: title.slice(0, 300), description: String(ext.description ?? '').slice(0, 500) };
+}
+
+/** Encaminhada (o WhatsApp marca no contextInfo do conteúdo). */
+export function isForwarded(raw: unknown): boolean {
+  const message = unwrap(obj(raw));
+  return Object.values(message).some((part) => obj(obj(part).contextInfo).isForwarded === true);
+}
+
+/** Foto ou vídeo de visualização única (vem embrulhada ou com a marca viewOnce). */
+export function isViewOnce(raw: unknown): boolean {
+  let m = obj(raw);
+  for (let i = 0; i < 4; i++) {
+    if (m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension) return true;
+    if (obj(m.imageMessage).viewOnce === true || obj(m.videoMessage).viewOnce === true) return true;
+    const inner = obj(m.ephemeralMessage).message ?? obj(m.documentWithCaptionMessage).message;
+    if (!inner) break;
+    m = obj(inner);
+  }
+  return false;
 }
 
 /** Vídeo marcado como GIF (toca sozinho, sem som). */

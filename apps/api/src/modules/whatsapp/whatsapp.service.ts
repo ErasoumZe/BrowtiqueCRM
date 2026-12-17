@@ -2,6 +2,7 @@ import { toVoiceNote } from './voice';
 import { onNewConversation } from '../funnel/funnel.service';
 import {
   contactBody,
+  locationBody,
   withSignature,
   DELETE_WINDOW_HOURS,
   MESSAGE_TYPE_PLACEHOLDER,
@@ -15,6 +16,7 @@ import {
 import type { Ctx } from '../../context';
 import { detectImageType, type Storage } from '../../storage/storage';
 import { storeFile } from './media';
+import { mediaInfo } from './baileys-format';
 import type { Db } from '../../db/db';
 import { emitEvent } from '../integrations/integrations.service';
 import { AppError } from '../../http/errors';
@@ -22,6 +24,7 @@ import { writeAudit } from '../audit/audit.repo';
 import type { EventHub } from './events';
 import { ProviderError, type InboundEvent, type MessageRef, type SendOptions, type SendResult } from './provider';
 import { runInboundHooks } from './hooks';
+import { ingestSync, pushChatChange, setMessagePin } from './whatsapp.sync';
 import { getDeskSettings } from '../desk/desk.settings';
 import {
   advanceStatus,
@@ -41,6 +44,7 @@ import {
   setAttention,
   setReaction,
   type MessageRefRow,
+  toRef,
   touchConversation,
   updateConversation,
   upsertConversation,
@@ -106,9 +110,15 @@ export async function ingest(
         });
       continue;
     }
+    // Fixar, arquivar, estrela, etiquetas… feitos no celular do studio.
+    if (e.kind !== 'message') {
+      await ingestSync(ctx, e);
+      continue;
+    }
     if (e.history) {
-      // Histórico: só guarda (sem funil, sem aviso, sem robô, sem baixar arquivos antigos).
-      const conversationId = await upsertConversation(db, e.phone, e.fromMe ? null : e.contactName);
+      // Histórico: só guarda (sem funil, sem aviso, sem robô). Arquivos antigos são baixados quando a equipe pedir.
+      const conversationId = await upsertConversation(db, e.phone, e.fromMe && !e.group ? null : e.contactName);
+      if (e.group) await db.query('UPDATE conversations SET is_group = true WHERE id = $1 AND NOT is_group', [conversationId]);
       const id = await insertMessage(db, {
         conversationId,
         direction: e.fromMe ? 'out' : 'in',
@@ -121,6 +131,11 @@ export async function ingest(
         at: e.at,
         replyToId: null,
         chat: e.chat ?? null,
+        group: e.group ?? null,
+        forwarded: e.forwarded ?? false,
+        viewOnce: e.viewOnce ?? false,
+        mediaRef: e.mediaRef ?? null,
+        gif: e.gif ?? false,
       });
       if (id) {
         saved++;
@@ -155,6 +170,8 @@ export async function ingest(
       group: e.group ?? null,
       linkPreview: e.linkPreview ?? null,
       gif: e.gif ?? false,
+      forwarded: e.forwarded ?? false,
+      viewOnce: e.viewOnce ?? false,
     });
     if (!id) continue; // evento repetido
     saved++;
@@ -206,13 +223,7 @@ async function removeMessageFile(storage: Storage, key: string | null) {
   if (key?.startsWith('whatsapp/msg/')) await storage.remove(key).catch(() => {});
 }
 
-export const toRef = (m: MessageRefRow): MessageRef => ({
-  providerMessageId: m.provider_message_id!,
-  fromMe: m.direction === 'out',
-  chat: m.provider_chat,
-  body: m.body || MESSAGE_TYPE_PLACEHOLDER[m.type] || '',
-  participant: m.provider_participant,
-});
+export { toRef };
 
 /** Mensagem citada: precisa ser da mesma conversa e ter id no provedor. */
 async function quotedRef(db: Db, conversationId: string, replyToId: string | null | undefined) {
@@ -231,7 +242,15 @@ async function deliverOut(
   /** null = enviada por automação (não "assume" a conversa por ninguém). */
   userId: string | null,
   conversation: Conversation,
-  message: { type: MessageType; body: string; media?: { key: string; mime: string; name: string | null }; replyTo?: MessageRefRow | null; gif?: boolean },
+  message: {
+    type: MessageType;
+    body: string;
+    media?: { key: string; mime: string; name: string | null };
+    replyTo?: MessageRefRow | null;
+    gif?: boolean;
+    forwarded?: boolean;
+    viewOnce?: boolean;
+  },
   send: (opts: SendOptions) => Promise<SendResult>,
 ): Promise<ChatMessage> {
   if (conversation.blocked) throw new AppError(400, 'validation', 'Este contato está bloqueado. Desbloqueie para mandar mensagem.');
@@ -248,10 +267,16 @@ async function deliverOut(
     replyToId: message.replyTo?.id ?? null,
     automation: userId === null,
     gif: message.gif ?? false,
+    forwarded: message.forwarded ?? false,
+    viewOnce: message.viewOnce ?? false,
   }))!;
   try {
     const quoted = message.replyTo?.provider_message_id ? toRef(message.replyTo) : undefined;
-    const result = await send({ ...(quoted ? { quoted } : {}), ...(conversation.ephemeralSeconds ? { ephemeral: conversation.ephemeralSeconds } : {}) });
+    const result = await send({
+      ...(quoted ? { quoted } : {}),
+      ...(conversation.ephemeralSeconds ? { ephemeral: conversation.ephemeralSeconds } : {}),
+      ...(message.forwarded ? { forwarded: true } : {}),
+    });
     await setMessageSent(db, id, result.providerMessageId, 'enviada', result.chat ?? null);
     if (result.linkPreview) await db.query('UPDATE messages SET link_preview = $2::jsonb WHERE id = $1', [id, JSON.stringify(result.linkPreview)]);
   } catch (err) {
@@ -328,6 +353,7 @@ export async function sendStoredMedia(
     viewOnce?: boolean;
     round?: boolean;
     gif?: boolean;
+    forwarded?: boolean;
   },
   replyTo: MessageRefRow | null = null,
 ): Promise<ChatMessage> {
@@ -338,7 +364,15 @@ export async function sendStoredMedia(
     ctx,
     userId,
     conversation,
-    { type: kind, body: kind === 'audio' ? '' : file.caption, media: { key: file.key, mime: file.mime, name: file.name }, replyTo, gif: kind === 'video' && file.gif },
+    {
+      type: kind,
+      body: kind === 'audio' ? '' : file.caption,
+      media: { key: file.key, mime: file.mime, name: file.name },
+      replyTo,
+      gif: kind === 'video' && file.gif,
+      forwarded: file.forwarded,
+      viewOnce: (kind === 'imagem' || kind === 'video') && file.viewOnce,
+    },
     (opts) =>
       ctx.whatsapp.sendMedia(
         conversation.phone,
@@ -364,12 +398,32 @@ export async function sendUploadedMedia(
   ctx: SendCtx,
   userId: string,
   conversationId: string,
-  upload: { data: Buffer; mime: string | undefined; name: string | undefined; caption: string; replyToId?: string | null; gif?: boolean },
+  upload: {
+    data: Buffer;
+    mime: string | undefined;
+    name: string | undefined;
+    caption: string;
+    replyToId?: string | null;
+    gif?: boolean;
+    /** Foto ou vídeo que some depois de aberto. */
+    viewOnce?: boolean;
+    /** Vídeo redondo (recado em vídeo, sem legenda). */
+    round?: boolean;
+  },
 ): Promise<ChatMessage> {
   const conversation = await getConversation(ctx.db, conversationId);
   const replyTo = await quotedRef(ctx.db, conversationId, upload.replyToId);
   const file = await storeFile(ctx.storage, `whatsapp/msg/${conversationId}`, upload.data, upload.mime, upload.name);
-  return sendStoredMedia(ctx, userId, conversation, { ...file, caption: upload.caption, gif: upload.gif }, replyTo);
+  const kind = mediaKindFromMime(file.mime);
+  if (upload.round && kind !== 'video') throw new AppError(400, 'validation', 'Só vídeo pode ir como vídeo redondo.');
+  if (upload.viewOnce && kind !== 'imagem' && kind !== 'video') throw new AppError(400, 'validation', 'Só foto ou vídeo pode ser de visualização única.');
+  return sendStoredMedia(
+    ctx,
+    userId,
+    conversation,
+    { ...file, caption: upload.round ? '' : upload.caption, gif: upload.gif && !upload.round, viewOnce: upload.viewOnce && !upload.round, round: upload.round },
+    replyTo,
+  );
 }
 
 async function messageWithRef(db: Db, messageId: string) {
@@ -436,11 +490,22 @@ export async function conversationAvatar(ctx: SendCtx, conversationId: string): 
   return row.avatar_key ? storage.get(row.avatar_key) : null;
 }
 
-export async function pinConversation(db: Db, events: EventHub, id: string, pinned: boolean) {
-  await getConversation(db, id);
-  await setPinned(db, id, pinned);
-  events.emit({ type: 'conversation', conversationId: id });
-  return getConversation(db, id);
+/** Fixa a conversa no topo (no sistema e no celular do studio). */
+export async function pinConversation(ctx: SendCtx, id: string, pinned: boolean) {
+  await getConversation(ctx.db, id);
+  await setPinned(ctx.db, id, pinned);
+  await pushChatChange(ctx, id, { pin: pinned });
+  ctx.events.emit({ type: 'conversation', conversationId: id });
+  return getConversation(ctx.db, id);
+}
+
+/** Marcar como não lida: volta a aparecer com a bolinha (no sistema e no celular). */
+export async function markUnread(ctx: SendCtx, id: string) {
+  await getConversation(ctx.db, id);
+  await ctx.db.query('UPDATE conversations SET unread_count = GREATEST(unread_count, 1) WHERE id = $1', [id]);
+  await pushChatChange(ctx, id, { unread: true });
+  ctx.events.emit({ type: 'conversation', conversationId: id });
+  return { ok: true as const };
 }
 
 /** Figurinha: WebP (feita no navegador a partir de uma foto) ou reenvio de uma que já passou pela conversa. */
@@ -563,26 +628,84 @@ export async function setConversationStatus(db: Db, events: EventHub, id: string
   return getConversation(db, id);
 }
 
-/** Favorita (estrela) ou tira a estrela. Só no sistema: a cliente não vê. */
-export async function starMessage(db: Db, events: EventHub, messageId: string, starred: boolean): Promise<ChatMessage> {
-  const { rows } = await db.query<{ conversation_id: string }>(
-    'UPDATE messages SET starred = $2 WHERE id = $1 RETURNING conversation_id',
-    [messageId, starred],
-  );
-  if (!rows[0]) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
-  events.emit({ type: 'message', conversationId: rows[0].conversation_id });
+/** Favorita (estrela) ou tira a estrela, no sistema e no celular do studio. A cliente não vê. */
+export async function starMessage(ctx: SendCtx, messageId: string, starred: boolean): Promise<ChatMessage> {
+  const { db, events } = ctx;
+  const ref = await findMessageRef(db, messageId);
+  if (!ref) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  await db.query('UPDATE messages SET starred = $2 WHERE id = $1', [messageId, starred]);
+  if (ref.provider_message_id && ctx.whatsapp.starMessage) {
+    const c = await getConversation(db, ref.conversation_id);
+    await ctx.whatsapp.starMessage(c.phone, toRef(ref), starred).catch((err) => console.warn(`[whatsapp] estrela não foi para o celular: ${(err as Error).message}`));
+  }
+  events.emit({ type: 'message', conversationId: ref.conversation_id });
   return (await findMessage(db, messageId))!;
 }
 
-/** Fixa a mensagem no topo da conversa (uma por vez, como no WhatsApp) ou desafixa. Só no sistema. */
-export async function pinMessage(db: Db, events: EventHub, messageId: string, pinned: boolean): Promise<ChatMessage> {
+/**
+ * Fixa a mensagem no topo da conversa por 24 horas, 7 ou 30 dias (até 3 por conversa, como no WhatsApp)
+ * ou desafixa. Vai para o WhatsApp: a cliente também vê fixada.
+ */
+export async function pinMessage(ctx: SendCtx, messageId: string, pinned: boolean, seconds = 604_800): Promise<ChatMessage> {
+  const { db, events } = ctx;
   const ref = await findMessageRef(db, messageId);
-  if (!ref) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
-  if (pinned) {
-    await db.query('UPDATE messages SET pinned_at = NULL WHERE conversation_id = $1 AND pinned_at IS NOT NULL', [ref.conversation_id]);
+  if (!ref || ref.deleted_at) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  if (ref.provider_message_id && ctx.whatsapp.pinMessage) {
+    const c = await getConversation(db, ref.conversation_id);
+    await ctx.whatsapp.pinMessage(c.phone, toRef(ref), pinned ? seconds : 0).catch((err) => {
+      // Sem conexão: fixa só no sistema (como antes); outro erro do WhatsApp aparece para a equipe.
+      if (!isDisconnected(err)) throw new AppError(502, 'provider', `O WhatsApp não fixou: ${(err as Error).message}`);
+    });
   }
-  await db.query('UPDATE messages SET pinned_at = $2 WHERE id = $1', [messageId, pinned ? new Date() : null]);
+  await setMessagePin(db, ref.id, ref.conversation_id, pinned ? seconds : 0);
   events.emit({ type: 'message', conversationId: ref.conversation_id });
+  return (await findMessage(db, messageId))!;
+}
+
+/** Envia uma localização (pino no mapa): o endereço do studio, a localização atual ou um link colado. */
+export async function sendLocation(
+  ctx: SendCtx,
+  userId: string,
+  conversationId: string,
+  loc: { lat: number; lng: number; name: string; address: string },
+): Promise<ChatMessage> {
+  const conversation = await getConversation(ctx.db, conversationId);
+  const send = ctx.whatsapp.sendLocation;
+  if (!send) throw new AppError(400, 'unsupported', 'Esta conexão não envia localização.');
+  const label = [loc.name, loc.address].filter(Boolean).join(' · ');
+  return deliverOut(ctx, userId, conversation, { type: 'localizacao', body: locationBody(loc.lat, loc.lng, label) }, (opts) =>
+    send.call(ctx.whatsapp, conversation.phone, loc, opts),
+  );
+}
+
+/** Mensagem antiga (histórico) com arquivo: baixa do WhatsApp agora e guarda, como as novas. */
+export async function downloadPendingMedia(ctx: SendCtx, messageId: string): Promise<ChatMessage> {
+  const { db, storage } = ctx;
+  const { rows } = await db.query<{ conversation_id: string; media_ref: string | null; media_key: string | null; type: MessageType }>(
+    'SELECT conversation_id, media_ref, media_key, type FROM messages WHERE id = $1 AND deleted_at IS NULL',
+    [messageId],
+  );
+  const m = rows[0];
+  if (!m) throw new AppError(404, 'not_found', 'Mensagem não encontrada.');
+  if (m.media_key) return (await findMessage(db, messageId))!;
+  if (!m.media_ref || !ctx.whatsapp.downloadStored) throw new AppError(400, 'validation', 'Esta mensagem não tem arquivo para baixar.');
+  let data: Buffer;
+  try {
+    data = await ctx.whatsapp.downloadStored(m.media_ref);
+  } catch (err) {
+    throw new AppError(502, 'provider', isDisconnected(err) ? 'Conecte o WhatsApp para baixar o arquivo.' : `O WhatsApp não entregou o arquivo (pode ter sido apagado do celular): ${(err as Error).message}`);
+  }
+  // Tipo e nome do arquivo: estão no próprio "ref" (o mesmo formato da mensagem do WhatsApp).
+  let info: { mime: string; fileName: string | null } | null = null;
+  try {
+    info = mediaInfo((JSON.parse(m.media_ref) as { message?: unknown }).message);
+  } catch {
+    /* ref de teste (só o arquivo) */
+  }
+  const file = await storeFile(storage, `whatsapp/msg/${m.conversation_id}`, data, info?.mime, info?.fileName ?? m.type);
+  await setMessageMedia(db, messageId, { key: file.key, mime: file.mime, name: info?.fileName ?? null });
+  await db.query('UPDATE messages SET media_ref = NULL WHERE id = $1', [messageId]);
+  ctx.events.emit({ type: 'message', conversationId: m.conversation_id });
   return (await findMessage(db, messageId))!;
 }
 
@@ -689,17 +812,21 @@ export async function forwardMessage(ctx: SendCtx, userId: string, messageId: st
   const media = ref.media_key ? await findMessageMedia(ctx.db, ref.id) : null;
   let sent = 0;
   for (const id of [...new Set(conversationIds)]) {
+    const conversation = await getConversation(ctx.db, id);
     if (media) {
-      const conversation = await getConversation(ctx.db, id);
       await sendStoredMedia(ctx, userId, conversation, {
         key: media.media_key,
         mime: media.media_mime,
         name: media.media_name ?? 'arquivo',
         caption: ref.body,
         kind: ref.type === 'texto' ? undefined : (ref.type as MediaKind),
+        forwarded: true,
       });
     } else {
-      await sendMessage(ctx, userId, id, ref.body);
+      // Encaminhada vai igual à original (sem assinatura) e com o selo "Encaminhada".
+      await deliverOut(ctx, userId, conversation, { type: 'texto', body: ref.body, forwarded: true }, (opts) =>
+        ctx.whatsapp.sendText(conversation.phone, ref.body, opts),
+      );
     }
     sent++;
   }

@@ -1,4 +1,6 @@
-import type { ChatMessage, Conversation, MessageStatus, MessageType } from '@browtique/shared';
+import { MESSAGE_TYPE_PLACEHOLDER } from '@browtique/shared';
+import type { MessageRef } from './provider';
+import type { AttachmentKind, ChatAttachment, ChatMessage, ChatSearchHit, Conversation, MessageStatus, MessageType } from '@browtique/shared';
 import type { Db } from '../../db/db';
 
 interface ConversationRow {
@@ -170,6 +172,10 @@ interface MessageRow {
   gif: boolean;
   transcript: string | null;
   queued: boolean;
+  forwarded: boolean;
+  view_once: boolean;
+  pin_until: Date | null;
+  media_pending: boolean;
 }
 
 const MESSAGE_SELECT = `
@@ -177,6 +183,7 @@ const MESSAGE_SELECT = `
          u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at,
          m.media_key, m.media_mime, m.media_name, m.reaction_in, m.reaction_out, m.deleted_at, m.automation, m.starred, m.pinned_at,
          m.edited_at, m.sender_name, m.sender_phone, m.link_preview, m.gif, m.transcript, m.queued,
+         m.forwarded, m.view_once, m.pin_until, (m.media_ref IS NOT NULL AND m.media_key IS NULL) AS media_pending,
          q.id AS q_id, q.direction AS q_direction, q.type AS q_type, q.body AS q_body, q.deleted_at AS q_deleted_at
     FROM messages m
     LEFT JOIN users u ON u.id = m.sent_by
@@ -200,7 +207,9 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   deleted: r.deleted_at !== null,
   automation: r.automation,
   starred: r.starred,
-  pinned: r.pinned_at !== null,
+  // Fixada com prazo (24h, 7 ou 30 dias): depois do prazo, deixa de aparecer como fixada.
+  pinned: r.pinned_at !== null && (r.pin_until === null || new Date(r.pin_until).getTime() > Date.now()),
+  pinnedUntil: r.pin_until ? new Date(r.pin_until).toISOString() : null,
   media: r.media_key && !r.deleted_at ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
   editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
   sender: r.sender_name || r.sender_phone ? { name: r.sender_name, phone: r.sender_phone } : null,
@@ -208,16 +217,78 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   gif: r.gif,
   transcript: r.deleted_at ? null : r.transcript,
   queued: r.queued,
+  forwarded: r.forwarded,
+  viewOnce: r.view_once,
+  mediaPending: r.media_pending && !r.deleted_at,
 });
 
-export async function listMessages(db: Db, conversationId: string, before: string | null): Promise<ChatMessage[]> {
+export async function listMessages(db: Db, conversationId: string, before: string | null, sinceId: string | null = null): Promise<ChatMessage[]> {
+  // sinceId: tudo desde aquela mensagem (até "before"), para pular direto até um resultado da busca.
   const { rows } = await db.query<MessageRow>(
     `${MESSAGE_SELECT}
       WHERE m.conversation_id = $1 AND ($2::timestamptz IS NULL OR m.created_at < $2::timestamptz)
-      ORDER BY m.created_at DESC, m.id DESC LIMIT 50`,
-    [conversationId, before],
+        AND ($3::uuid IS NULL OR m.created_at >= (SELECT s.created_at FROM messages s WHERE s.id = $3::uuid AND s.conversation_id = $1))
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ${sinceId ? 3000 : 50}`,
+    [conversationId, before, sinceId],
   );
   return rows.map(toMessage).reverse();
+}
+
+/** Busca em todas as mensagens da conversa (não só nas que estão na tela); mais recentes primeiro. */
+export async function searchMessages(db: Db, conversationId: string, q: string): Promise<ChatSearchHit[]> {
+  const like = `%${q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const { rows } = await db.query<{ id: string; body: string; created_at: Date; direction: 'in' | 'out' }>(
+    `SELECT id, body, created_at, direction FROM messages
+      WHERE conversation_id = $1 AND deleted_at IS NULL AND (lower(body) LIKE $2 OR lower(coalesce(transcript, '')) LIKE $2)
+      ORDER BY created_at DESC LIMIT 200`,
+    [conversationId, like],
+  );
+  return rows.map((r) => ({ id: r.id, body: r.body, createdAt: new Date(r.created_at).toISOString(), direction: r.direction }));
+}
+
+/** Abas do painel do contato: fotos e vídeos, documentos ou links da conversa (mais recentes primeiro). */
+export async function listAttachments(db: Db, conversationId: string, kind: AttachmentKind, offset = 0): Promise<ChatAttachment[]> {
+  const where =
+    kind === 'midia'
+      ? `m.media_key IS NOT NULL AND m.type IN ('imagem', 'video')`
+      : kind === 'docs'
+        ? `m.media_key IS NOT NULL AND m.type = 'documento'`
+        : `m.body ~* 'https?://'`;
+  const { rows } = await db.query<{ id: string; type: MessageType; direction: 'in' | 'out'; body: string; created_at: Date; media_key: string | null; media_mime: string | null; media_name: string | null }>(
+    `SELECT m.id, m.type, m.direction, m.body, m.created_at, m.media_key, m.media_mime, m.media_name FROM messages m
+      WHERE m.conversation_id = $1 AND m.deleted_at IS NULL AND ${where}
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 200 OFFSET $2`,
+    [conversationId, offset],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    direction: r.direction,
+    body: r.body,
+    createdAt: new Date(r.created_at).toISOString(),
+    media: r.media_key ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
+  }));
+}
+
+/** Última mensagem da conversa com id no WhatsApp (o celular pede para arquivar e marcar lida/não lida). */
+export async function lastMessageRef(db: Db, conversationId: string): Promise<MessageRefRow | null> {
+  const { rows } = await db.query<MessageRefRow>(
+    `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key, provider_participant
+       FROM messages WHERE conversation_id = $1 AND provider_message_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`,
+    [conversationId],
+  );
+  return rows[0] ?? null;
+}
+
+/** Mensagens fixadas no topo da conversa (até 3, a mais recente primeiro), mesmo as que não estão na tela. */
+export async function listPinned(db: Db, conversationId: string): Promise<ChatMessage[]> {
+  const { rows } = await db.query<MessageRow>(
+    `${MESSAGE_SELECT}
+      WHERE m.conversation_id = $1 AND m.pinned_at IS NOT NULL AND m.deleted_at IS NULL AND (m.pin_until IS NULL OR m.pin_until > now())
+      ORDER BY m.pinned_at DESC LIMIT 3`,
+    [conversationId],
+  );
+  return rows.map(toMessage);
 }
 
 export async function findMessage(db: Db, id: string): Promise<ChatMessage | null> {
@@ -245,13 +316,16 @@ export async function insertMessage(
     group?: { senderName: string | null; senderPhone: string | null; participant: string | null } | null;
     linkPreview?: { url: string; title: string; description: string } | null;
     gif?: boolean;
+    forwarded?: boolean;
+    viewOnce?: boolean;
+    mediaRef?: string | null;
   },
 ): Promise<string | null> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO messages (conversation_id, direction, type, body, status, provider_message_id, sent_by, via_phone, created_at,
                            media_key, media_mime, media_name, reply_to_id, provider_chat, automation,
-                           sender_name, sender_phone, provider_participant, link_preview, gif)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20)
+                           sender_name, sender_phone, provider_participant, link_preview, gif, forwarded, view_once, media_ref)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22, $23)
      ON CONFLICT (provider_message_id) DO NOTHING RETURNING id`,
     [
       data.conversationId,
@@ -274,6 +348,9 @@ export async function insertMessage(
       data.group?.participant ?? null,
       data.linkPreview ? JSON.stringify(data.linkPreview) : null,
       data.gif ?? false,
+      data.forwarded ?? false,
+      data.viewOnce ?? false,
+      data.mediaRef ?? null,
     ],
   );
   return rows[0]?.id ?? null;
@@ -368,6 +445,15 @@ export interface MessageRefRow {
   provider_participant: string | null;
 }
 
+/** Mensagem como o provedor precisa para citar, reagir, apagar, fixar… */
+export const toRef = (m: MessageRefRow): MessageRef => ({
+  providerMessageId: m.provider_message_id!,
+  fromMe: m.direction === 'out',
+  chat: m.provider_chat,
+  body: m.body || MESSAGE_TYPE_PLACEHOLDER[m.type] || '',
+  participant: m.provider_participant,
+});
+
 export async function findMessageRef(db: Db, id: string): Promise<MessageRefRow | null> {
   const { rows } = await db.query<MessageRefRow>(
     `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key, provider_participant
@@ -405,7 +491,8 @@ export async function findConversationIdByPhone(db: Db, phone: string): Promise<
 }
 
 export async function setPinned(db: Db, id: string, pinned: boolean) {
-  await db.query('UPDATE conversations SET pinned_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = $1', [id, pinned]);
+  // Já fixada continua na mesma posição (o celular devolve a mesma mudança depois).
+  await db.query('UPDATE conversations SET pinned_at = CASE WHEN $2 THEN COALESCE(pinned_at, now()) ELSE NULL END WHERE id = $1', [id, pinned]);
 }
 
 export async function findAvatar(db: Db, id: string) {

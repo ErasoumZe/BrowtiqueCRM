@@ -98,7 +98,7 @@ test('link com prévia, enquete, GIF enviado, apagar para mim e ir para uma data
   // Link: vira clicável e ganha a prévia.
   await box.fill('Veja https://browtique.com.br/agenda');
   await box.press('Enter');
-  await expect(page.getByRole('link', { name: 'https://browtique.com.br/agenda' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'https://browtique.com.br/agenda', exact: true })).toBeVisible();
   await expect(page.getByText('Prévia simulada')).toBeVisible();
 
   // Enquete pelo menu de anexos.

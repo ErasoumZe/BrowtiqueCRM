@@ -3,6 +3,7 @@ import {
   DELETE_WINDOW_HOURS,
   EDIT_WINDOW_MINUTES,
   MESSAGE_TYPE_PLACEHOLDER,
+  PIN_OPTIONS,
   QUICK_REACTIONS,
   type ChatMessage,
   type WhatsAppStatus,
@@ -25,12 +26,14 @@ import {
   Forward,
   Info,
   Pin,
+  Plus,
   Reply,
   Smartphone,
   Star,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { EmojiPicker } from './EmojiPicker';
 import { ContactCard, LocationCard } from './ExtrasUi';
 import { RichText } from './RichText';
 
@@ -47,19 +50,16 @@ function StatusIcon({ status }: { status: ChatMessage['status'] }) {
   return <AlertCircle className={cls} aria-label="Falhou" />;
 }
 
-function MessageMedia({ m }: { m: ChatMessage }) {
+function MessageMedia({ m, onOpen }: { m: ChatMessage; onOpen?: (m: ChatMessage) => void }) {
   const media = m.media!;
   const out = m.direction === 'out';
-  if (m.type === 'imagem' || m.type === 'figurinha') {
+  if (m.type === 'figurinha') return <img src={media.url} alt="Figurinha" loading="lazy" className="-mx-1.5 -mt-0.5 mb-1 size-32 object-contain" />;
+  if (m.type === 'imagem') {
+    // Abre grande, no visualizador da conversa (passa para as outras fotos com as setas).
     return (
-      <a href={media.url} target="_blank" rel="noreferrer" className="-mx-1.5 -mt-0.5 mb-1 block">
-        <img
-          src={media.url}
-          alt={m.body || 'Foto'}
-          loading="lazy"
-          className={m.type === 'figurinha' ? 'size-32 object-contain' : 'max-h-80 w-full rounded-[14px] object-cover'}
-        />
-      </a>
+      <button type="button" onClick={() => onOpen?.(m)} aria-label="Abrir foto" className="-mx-1.5 -mt-0.5 mb-1 block cursor-zoom-in">
+        <img src={media.url} alt={m.body || 'Foto'} loading="lazy" className="max-h-80 w-full rounded-[14px] object-cover" />
+      </button>
     );
   }
   if (m.type === 'video' && m.gif) {
@@ -70,7 +70,20 @@ function MessageMedia({ m }: { m: ChatMessage }) {
       </span>
     );
   }
-  if (m.type === 'video') return <video src={media.url} controls preload="metadata" className="-mx-1.5 mb-1 max-h-80 w-full rounded-[14px]" />;
+  if (m.type === 'video')
+    return (
+      <span className="relative -mx-1.5 mb-1 block">
+        <video src={media.url} controls preload="metadata" className="max-h-80 w-full rounded-[14px]" />
+        <button
+          type="button"
+          onClick={() => onOpen?.(m)}
+          aria-label="Abrir vídeo em tela cheia"
+          className="absolute top-2 left-2 rounded-full bg-tinta/55 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-tinta/75"
+        >
+          ⤢ Abrir
+        </button>
+      </span>
+    );
   if (m.type === 'audio') return <AudioPlayer src={media.url} out={out} />;
   return (
     <a
@@ -139,7 +152,12 @@ export interface BubbleActions {
   onJump: (id: string) => void;
   onForward: (m: ChatMessage) => void;
   onInfo: (m: ChatMessage) => void;
-  onPin: (m: ChatMessage) => void;
+  /** Fixar por tantos segundos (24h, 7 ou 30 dias); sem segundos = desafixar. */
+  onPin: (m: ChatMessage, seconds?: number) => void;
+  /** Abre a foto/vídeo no visualizador. */
+  onOpenMedia?: (m: ChatMessage) => void;
+  /** Mensagem antiga (histórico): baixa o arquivo agora. */
+  onDownload?: (m: ChatMessage) => void;
   onStar: (m: ChatMessage) => void;
   /** Mensagem que não saiu: tentar de novo ou descartar. */
   onRetry: (m: ChatMessage) => void;
@@ -209,6 +227,7 @@ export function MessageBubble({
   group?: boolean;
 }) {
   const [menu, setMenu] = useState(false);
+  const [moreEmojis, setMoreEmojis] = useState(false);
   const press = useRef<number | undefined>(undefined);
   const bubble = useRef<HTMLDivElement>(null);
   const [up, setUp] = useState(false);
@@ -320,8 +339,27 @@ export function MessageBubble({
                 {m.sender.name && m.sender.phone && <span className="ml-1.5 font-normal text-tinta/40">{m.sender.phone}</span>}
               </p>
             )}
+            {m.forwarded && (
+              <p className={`mb-0.5 flex items-center gap-1 text-[12px] italic ${out ? 'text-white/65' : 'text-tinta/50'}`}>
+                <Forward className="size-3.5" /> Encaminhada
+              </p>
+            )}
+            {m.viewOnce && (
+              <p className={`mb-1 flex items-center gap-1.5 text-[12.5px] font-medium ${out ? 'text-white/80' : 'text-tinta/60'}`}>
+                <span className="flex size-4 items-center justify-center rounded-full border border-current text-[9px] font-bold">1</span> Visualização única
+              </p>
+            )}
             {m.replyTo && <Quote m={m} contactName={contactName} onJump={actions.onJump} />}
-            {m.media && <MessageMedia m={m} />}
+            {m.media && <MessageMedia m={m} onOpen={actions.onOpenMedia} />}
+            {m.mediaPending && !m.media && (
+              <button
+                type="button"
+                onClick={() => actions.onDownload?.(m)}
+                className={`-mx-1 mb-1 flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-medium ${out ? 'bg-white/10 hover:bg-white/15' : 'bg-fundo hover:bg-rosa-claro/30'}`}
+              >
+                <Download className="size-4 shrink-0" /> Baixar {MESSAGE_TYPE_PLACEHOLDER[m.type].replace(/[[\]]/g, '') || 'arquivo'} (mensagem antiga)
+              </button>
+            )}
             {m.linkPreview && (
               <a
                 href={m.linkPreview.url}
@@ -334,7 +372,7 @@ export function MessageBubble({
                 <span className={`block truncate text-[11px] ${out ? 'text-white/55' : 'text-tinta/45'}`}>{m.linkPreview.url.replace(/^https?:\/\//, '')}</span>
               </a>
             )}
-            {!m.media && m.type !== 'texto' && !m.body && (
+            {!m.media && !m.mediaPending && m.type !== 'texto' && !m.body && (
               <p className="text-[14px] italic opacity-70">{MESSAGE_TYPE_PLACEHOLDER[m.type]}</p>
             )}
             {m.type === 'audio' && m.transcript && (
@@ -430,6 +468,14 @@ export function MessageBubble({
                     {e}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  aria-label="Mais emojis para reagir"
+                  onClick={() => (setMoreEmojis(true), close())}
+                  className="flex size-8 items-center justify-center rounded-full bg-tinta/[0.06] text-tinta/60 transition hover:scale-110"
+                >
+                  <Plus className="size-4" />
+                </button>
               </div>
             )}
             <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onInfo(m), close())}>
@@ -453,10 +499,30 @@ export function MessageBubble({
             <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onSelect(m), close())}>
               <CheckSquare className="size-4 text-tinta/60" /> Selecionar
             </button>
-            {!m.deleted && (
+            {!m.deleted && m.pinned && (
               <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onPin(m), close())}>
-                <Pin className="size-4 text-tinta/60" /> {m.pinned ? 'Desafixar' : 'Fixar'}
+                <Pin className="size-4 text-tinta/60" /> Desafixar
               </button>
+            )}
+            {!m.deleted && !m.pinned && (
+              <div className="px-3 py-1.5">
+                <p className="mb-1 flex items-center gap-3 text-[14px]">
+                  <Pin className="size-4 text-tinta/60" /> Fixar por
+                </p>
+                <div className="flex gap-1 pl-7">
+                  {PIN_OPTIONS.map((o) => (
+                    <button
+                      key={o.seconds}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => (actions.onPin(m, o.seconds), close())}
+                      className="rounded-full bg-tinta/[0.06] px-2 py-1 text-[12px] hover:bg-rosa-claro/40"
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
             {!m.deleted && (
               <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onStar(m), close())}>
@@ -490,6 +556,16 @@ export function MessageBubble({
               </button>
             )}
           </Menu>
+        )}
+        {moreEmojis && (
+          <EmojiPicker
+            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+            onClose={() => setMoreEmojis(false)}
+            onPick={(e) => {
+              actions.onReact(m, m.reactions.out === e ? '' : e);
+              setMoreEmojis(false);
+            }}
+          />
         )}
       </div>
     </div>

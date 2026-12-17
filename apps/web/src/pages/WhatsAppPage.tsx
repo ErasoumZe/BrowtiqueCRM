@@ -6,6 +6,7 @@ import {
   MUTE_OPTIONS,
   previewLabel,
   type ChatMessage,
+  type ChatSearchHit,
   type Conversation,
   type Tag,
   type WhatsAppStatus,
@@ -71,7 +72,8 @@ import { ConversationAvatar, displayName } from '../components/whatsapp/Conversa
 import { ConnectionDialog, NewConversationDialog, PROVIDER_LABEL, SimulatorDialog } from '../components/whatsapp/Dialogs';
 import { useWhatsAppEvents } from '../components/whatsapp/events';
 import { MessageBubble, type BubbleActions } from '../components/whatsapp/MessageBubble';
-import { EditMessageDialog, PollDialog } from '../components/whatsapp/ChatExtraDialogs';
+import { EditMessageDialog, LocationDialog, PollDialog } from '../components/whatsapp/ChatExtraDialogs';
+import { MediaViewer } from '../components/whatsapp/MediaViewer';
 
 type Filter = 'todas' | 'nao_lidas' | 'minhas' | 'sem_atendimento' | 'robo' | 'grupos' | 'arquivadas';
 const FILTERS: { value: Filter; label: string }[] = [
@@ -249,6 +251,8 @@ function Thread({
   onChanged: () => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const loadedRef = useRef<ChatMessage[]>([]);
+  loadedRef.current = messages ?? [];
   const [hasMore, setHasMore] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -256,6 +260,14 @@ function Thread({
   const [forwarding, setForwarding] = useState<ChatMessage[] | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  // Visualizador de fotos e vídeos (id da mensagem que abriu).
+  const [viewer, setViewer] = useState<string | null>(null);
+  // Fixadas no topo (até 3, a mais recente primeiro) e qual delas a barra mostra.
+  const [pinnedList, setPinnedList] = useState<ChatMessage[]>([]);
+  const [pinIndex, setPinIndex] = useState(0);
+  // Resultados da busca na conversa (no servidor: todas as mensagens), mais recentes primeiro.
+  const [hits, setHits] = useState<ChatSearchHit[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   // Selecionar várias: ids marcados (null = fora do modo de seleção).
   const [selection, setSelection] = useState<Set<string> | null>(null);
@@ -287,9 +299,22 @@ function Thread({
     setNewBelow(0);
   };
 
+  const loadPinned = useCallback(() => {
+    void api<ChatMessage[]>(`/whatsapp/conversations/${id}/pinned`).then(
+      (list) => {
+        setPinnedList(list);
+        setPinIndex((i) => (i < list.length ? i : 0));
+      },
+      () => {},
+    );
+  }, [id]);
+
   const load = useCallback(async () => {
+    loadPinned();
     try {
-      const latest = await api<ChatMessage[]>(`/whatsapp/conversations/${id}/messages`);
+      // Já subiu para as antigas: atualiza todas as que estão na tela (estrela, reação, fixar numa antiga).
+      const oldest = loadedRef.current.length > 50 ? loadedRef.current[0] : undefined;
+      const latest = await api<ChatMessage[]>(`/whatsapp/conversations/${id}/messages${oldest ? `?since=${oldest.id}` : ''}`);
       setMessages((prev) => {
         if (prev === null) setHasMore(latest.length >= 50);
         return merge(prev ?? [], latest);
@@ -297,10 +322,14 @@ function Thread({
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [id]);
+  }, [id, loadPinned]);
 
   useEffect(() => {
     setMessages(null);
+    setPinnedList([]);
+    setPinIndex(0);
+    setViewer(null);
+    setHits([]);
     setError(null);
     setReplyTo(null);
     setSelection(null);
@@ -369,11 +398,25 @@ function Thread({
     if (el.scrollTop < 60) void loadOlder();
   }
 
-  /** Vai até a mensagem (citação ou busca) e faz ela piscar. */
+  /**
+   * Vai até a mensagem (citação, busca, fixada, mídia) e faz ela piscar.
+   * Se ela é antiga e não está na tela, carrega de uma vez tudo desde ela.
+   */
   async function jump(messageId: string) {
-    for (let i = 0; i < 6 && !document.getElementById(`msg-${messageId}`) && hasMore; i++) {
-      await loadOlder();
-      await new Promise((r) => setTimeout(r, 60));
+    const first = messages?.[0];
+    if (!document.getElementById(`msg-${messageId}`) && first) {
+      try {
+        const older = await api<ChatMessage[]>(
+          `/whatsapp/conversations/${id}/messages?since=${messageId}&before=${encodeURIComponent(first.createdAt)}`,
+        );
+        if (older.length) {
+          setAtBottom(false);
+          setMessages((prev) => [...older.filter((m) => !prev?.some((p) => p.id === m.id)), ...(prev ?? [])]);
+          await new Promise((r) => setTimeout(r, 80));
+        }
+      } catch {
+        /* segue com o que já tem */
+      }
     }
     document.getElementById(`msg-${messageId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     setFlash(messageId);
@@ -418,20 +461,30 @@ function Thread({
     return messages[0]?.id ?? null;
   }, [messages, unreadMark]);
 
-  const matches = useMemo(() => {
-    const q = term.trim().toLowerCase();
-    if (!q || !messages) return [];
-    return messages.filter((m) => !m.deleted && m.body.toLowerCase().includes(q)).map((m) => m.id);
-  }, [messages, term]);
+  // Busca no servidor (em todas as mensagens da conversa), com uma pausa curta enquanto digita.
   useEffect(() => {
+    const q = term.trim();
     setHit(0);
-    if (matches.length) void jump(matches[matches.length - 1]!);
-  }, [term]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (q.length < 2) {
+      setHits([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      void api<ChatSearchHit[]>(`/whatsapp/conversations/${id}/search?q=${encodeURIComponent(q)}`).then(
+        (r) => {
+          setHits(r);
+          if (r[0]) void jump(r[0].id);
+        },
+        () => setHits([]),
+      );
+    }, 300);
+    return () => clearTimeout(t);
+  }, [term, id]); // eslint-disable-line react-hooks/exhaustive-deps
   function nextHit(dir: -1 | 1) {
-    if (!matches.length) return;
-    const n = (hit + dir + matches.length) % matches.length;
+    if (!hits.length) return;
+    const n = (hit + dir + hits.length) % hits.length;
     setHit(n);
-    void jump(matches[matches.length - 1 - n]!);
+    void jump(hits[n]!.id);
   }
 
   const replace = (updated: ChatMessage) => setMessages((prev) => prev?.map((x) => (x.id === updated.id ? updated : x)) ?? prev);
@@ -510,17 +563,28 @@ function Thread({
         setError(errorMessage(err));
       }
     },
-    onPin: async (m) => {
+    onPin: async (m, seconds) => {
       try {
-        await api(`/whatsapp/messages/${m.id}/pin`, { method: 'POST', body: { pinned: !m.pinned } });
-        // Só uma fixada por conversa: atualiza todas.
-        setMessages((prev) => prev?.map((x) => ({ ...x, pinned: x.id === m.id ? !m.pinned : false })) ?? prev);
+        replace(await api<ChatMessage>(`/whatsapp/messages/${m.id}/pin`, { method: 'POST', body: seconds ? { pinned: true, seconds } : { pinned: false } }));
+        // Até 3 fixadas: a quarta tira a mais antiga. Recarrega para todas ficarem certas.
+        void load();
       } catch (err) {
         setError(errorMessage(err));
       }
     },
+    onOpenMedia: (m) => setViewer(m.id),
+    onDownload: async (m) => {
+      setNotice('Baixando o arquivo do WhatsApp…');
+      try {
+        replace(await api<ChatMessage>(`/whatsapp/messages/${m.id}/download`, { method: 'POST' }));
+        setNotice(null);
+      } catch (err) {
+        setNotice(null);
+        setError(errorMessage(err));
+      }
+    },
   };
-  const pinned = messages?.find((m) => m.pinned && !m.deleted) ?? null;
+  const pinned = pinnedList[pinIndex] ?? pinnedList[0] ?? null;
   const chosen = messages?.filter((m) => selection?.has(m.id)) ?? [];
 
   /** Ações de várias mensagens selecionadas. */
@@ -710,9 +774,21 @@ function Thread({
         {pinned && (
           <button
             type="button"
-            onClick={() => void jump(pinned.id)}
+            aria-label={pinnedList.length > 1 ? `Mensagem fixada ${pinIndex + 1} de ${pinnedList.length}` : 'Mensagem fixada'}
+            onClick={() => {
+              // Como no WhatsApp: vai até a fixada e a barra passa para a próxima.
+              void jump(pinned.id);
+              if (pinnedList.length > 1) setPinIndex((i) => (i + 1) % pinnedList.length);
+            }}
             className="flex shrink-0 items-center gap-2.5 border-b border-linha/70 bg-white px-4 py-2 text-left hover:bg-fundo/60"
           >
+            {pinnedList.length > 1 && (
+              <span className="flex h-7 flex-col justify-between" aria-hidden>
+                {pinnedList.map((p, i) => (
+                  <span key={p.id} className={`w-[3px] flex-1 rounded-full ${i === pinIndex ? 'bg-bordo' : 'bg-tinta/15'} ${i ? 'mt-0.5' : ''}`} />
+                ))}
+              </span>
+            )}
             <Pin className="size-4 shrink-0 rotate-45 text-bordo" />
             <span className="min-w-0 flex-1 truncate text-[13.5px] text-tinta/75">
               {pinned.body || MESSAGE_TYPE_PLACEHOLDER[pinned.type] || 'Mensagem fixada'}
@@ -737,7 +813,7 @@ function Thread({
               aria-label="Buscar nesta conversa"
               className="h-9 min-w-0 flex-1 bg-transparent text-[15px] outline-none"
             />
-            {term && <span className="text-xs text-tinta/50 tabular-nums">{matches.length ? `${hit + 1} de ${matches.length}` : 'nada'}</span>}
+            {term.trim().length >= 2 && <span className="text-xs text-tinta/50 tabular-nums">{hits.length ? `${hit + 1} de ${hits.length}` : 'nada'}</span>}
             <label className="flex items-center gap-1 rounded-full px-1.5 text-tinta/60 hover:bg-tinta/[0.06]" title="Ir para uma data">
               <CalendarSearch className="size-4" />
               <input type="date" aria-label="Ir para a data" onChange={(e) => void goToDate(e.target.value)} className="w-[8.5rem] bg-transparent text-[13px] outline-none" />
@@ -872,6 +948,7 @@ function Thread({
             onCancelReply={() => setReplyTo(null)}
             contactName={name}
             onPoll={features?.poll ? () => setPollOpen(true) : undefined}
+            onLocation={features?.location ? () => setLocationOpen(true) : undefined}
           />
         )}
       </div>
@@ -913,6 +990,17 @@ function Thread({
         />
       )}
       {info && <MessageInfoDialog message={info} contactName={name} onClose={() => setInfo(null)} />}
+      {locationOpen && (
+        <LocationDialog
+          conversationId={id}
+          onClose={() => setLocationOpen(false)}
+          onSent={(m) => {
+            setLocationOpen(false);
+            onSent(m);
+          }}
+        />
+      )}
+      {viewer && <MediaViewer conversationId={id} startId={viewer} contactName={name} onClose={() => setViewer(null)} onJump={(mid) => void jump(mid)} />}
 
       {panel && (
         <ContactPanel
@@ -921,6 +1009,12 @@ function Thread({
           avatars={features?.avatar ?? false}
           onClose={() => setPanel(false)}
           onChanged={onChanged}
+          onOpenMedia={(mid) => setViewer(mid)}
+          onJump={(mid) => {
+            // Tela estreita: o painel cobre a conversa, então fecha antes de ir até a mensagem.
+            if (!window.matchMedia('(min-width: 1536px)').matches) setPanel(false);
+            void jump(mid);
+          }}
         />
       )}
     </div>

@@ -40,6 +40,12 @@ export type InboundEvent =
       linkPreview?: { url: string; title: string; description: string };
       /** Vídeo que toca sozinho, sem som (GIF). */
       gif?: boolean;
+      /** Encaminhada (selo "Encaminhada"). */
+      forwarded?: boolean;
+      /** Foto ou vídeo de visualização única. */
+      viewOnce?: boolean;
+      /** Histórico: o arquivo não é baixado na hora; isto guarda o que precisa para baixar depois. */
+      mediaRef?: string;
     }
   | { kind: 'status'; providerMessageId: string; status: MessageStatus }
   /** Reação a uma mensagem; emoji vazio = reação removida. */
@@ -49,7 +55,36 @@ export type InboundEvent =
   /** A mensagem foi editada (texto novo). */
   | { kind: 'edit'; targetId: string; text: string }
   /** A cliente está digitando (ou parou). */
-  | { kind: 'presence'; phone: string; typing: boolean; online?: boolean; lastSeen?: Date | null };
+  | { kind: 'presence'; phone: string; typing: boolean; online?: boolean; lastSeen?: Date | null }
+  /** Mudança feita no celular do studio: fixou, arquivou, marcou como não lida ou silenciou a conversa. */
+  | { kind: 'chat'; phone: string; pinned?: boolean; archived?: boolean; unread?: boolean; mutedUntil?: Date | 'sempre' | null }
+  /** Mensagem favoritada (ou não) no celular do studio. */
+  | { kind: 'star'; targetId: string; starred: boolean }
+  /** Mensagem fixada (segundos) ou desafixada (0), por alguém da conversa. */
+  | { kind: 'pin'; targetId: string; seconds: number }
+  /** Etiqueta do WhatsApp Business criada, mudada ou apagada no celular. */
+  | { kind: 'label'; labelId: string; name: string; color: number; deleted: boolean }
+  /** Etiqueta colocada (ou tirada) numa conversa pelo celular. */
+  | { kind: 'label-chat'; phone: string; labelId: string; add: boolean };
+
+/** Mudança na conversa feita no sistema, para o celular do studio acompanhar. */
+export interface ChatChange {
+  pin?: boolean;
+  archive?: boolean;
+  /** true = marcar como não lida; false = como lida. */
+  unread?: boolean;
+  /** Silenciar até (ms desde 1970); -1 = sempre; null = tirar o silêncio. */
+  muteUntil?: number | null;
+}
+
+/** Etiqueta do WhatsApp Business (só contas Business têm). */
+export interface WaLabel {
+  id: string;
+  name: string;
+  /** Cor no WhatsApp (0 a 19). */
+  color: number;
+  deleted?: boolean;
+}
 
 /** Mensagem já enviada/recebida, como o provedor precisa para citar, reagir ou apagar. */
 export interface MessageRef {
@@ -67,6 +102,8 @@ export interface SendOptions {
   quoted?: MessageRef;
   /** Mensagens temporárias ligadas na conversa: some depois de tantos segundos. */
   ephemeral?: number | null;
+  /** Encaminhada: o celular da cliente mostra o selo "Encaminhada". */
+  forwarded?: boolean;
 }
 
 /** Resultado de um envio: id no provedor, conversa e a prévia do link (quando o WhatsApp gerou). */
@@ -136,6 +173,19 @@ export interface WhatsAppProvider {
   markRead?(phoneE164: string, targets: MessageRef[]): Promise<void>;
   /** Liga (segundos) ou desliga (0) as mensagens temporárias da conversa. */
   setEphemeral?(phoneE164: string, seconds: number): Promise<void>;
+  /** Envia uma localização (pino no mapa). */
+  sendLocation?(phoneE164: string, loc: { lat: number; lng: number; name: string; address: string }, opts?: SendOptions): Promise<SendResult>;
+  /** Leva para o celular do studio o que foi feito na conversa (fixar, arquivar, não lida, silenciar). */
+  syncChat?(phoneE164: string, change: ChatChange, last: { ref: MessageRef; at: Date } | null): Promise<void>;
+  /** Favorita (ou tira a estrela) também no celular do studio. */
+  starMessage?(phoneE164: string, target: MessageRef, starred: boolean): Promise<void>;
+  /** Fixa a mensagem para todos por tantos segundos (0 = desafixar). */
+  pinMessage?(phoneE164: string, target: MessageRef, seconds: number): Promise<void>;
+  /** Etiquetas do WhatsApp Business: criar/mudar/apagar e colocar/tirar de uma conversa. */
+  saveLabel?(label: WaLabel): Promise<void>;
+  setChatLabel?(phoneE164: string, labelId: string, add: boolean): Promise<void>;
+  /** Baixa o arquivo de uma mensagem antiga (histórico) a partir do que foi guardado nela. */
+  downloadStored?(mediaRef: string): Promise<Buffer>;
   /** Nome de um grupo (pelo identificador). */
   groupName?(groupId: string): Promise<string | null>;
   /** Foto de perfil da cliente (null se ela esconde ou não tem). */
@@ -160,6 +210,7 @@ export interface SimulatedSend {
   to: string;
   text: string;
   quoted?: string;
+  forwarded?: boolean;
   media?: { kind: MediaKind; mime: string; fileName: string; size: number; viewOnce?: boolean; round?: boolean };
 }
 
@@ -193,14 +244,14 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     },
     async sendText(to: string, text: string, opts?: SendOptions) {
       provider.check();
-      provider.sent.push({ to, text, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}) });
+      provider.sent.push({ to, text, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}), ...(opts?.forwarded ? { forwarded: true } : {}) });
       if (opts?.ephemeral) provider.ops.push({ op: 'ephemeral-send', to, value: opts.ephemeral });
       const url = /https?:\/\/\S+/.exec(text)?.[0];
       return { providerMessageId: `sim-${randomUUID()}`, ...(url ? { linkPreview: { url, title: 'Prévia simulada', description: '' } } : {}) };
     },
     async sendMedia(to: string, m: OutboundMedia, opts?: SendOptions) {
       provider.check();
-      provider.sent.push({ to, text: m.caption, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}), media: { kind: m.kind, mime: m.mime, fileName: m.fileName, size: m.data.length, ...(m.viewOnce ? { viewOnce: true } : {}), ...(m.round ? { round: true } : {}), ...(m.gif ? { gif: true } : {}) } });
+      provider.sent.push({ to, text: m.caption, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}), ...(opts?.forwarded ? { forwarded: true } : {}), media: { kind: m.kind, mime: m.mime, fileName: m.fileName, size: m.data.length, ...(m.viewOnce ? { viewOnce: true } : {}), ...(m.round ? { round: true } : {}), ...(m.gif ? { gif: true } : {}) } });
       return { providerMessageId: `sim-${randomUUID()}` };
     },
     async setTyping(to: string, typing: boolean) {
@@ -243,6 +294,30 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     async groupName(groupId: string) {
       return `Grupo ${groupId.slice(0, 4)}`;
     },
+    async sendLocation(to: string, loc: { lat: number; lng: number; name: string; address: string }) {
+      provider.check();
+      provider.sent.push({ to, text: `[localização] ${loc.lat},${loc.lng} ${loc.name}`.trim() });
+      return { providerMessageId: `sim-${randomUUID()}` };
+    },
+    async syncChat(to: string, change: ChatChange, last: { ref: MessageRef; at: Date } | null) {
+      provider.ops.push({ op: 'chat', to, value: change, ...(last ? { target: last.ref.providerMessageId } : {}) });
+    },
+    async starMessage(to: string, target: MessageRef, starred: boolean) {
+      provider.ops.push({ op: 'star', to, target: target.providerMessageId, value: starred });
+    },
+    async pinMessage(to: string, target: MessageRef, seconds: number) {
+      provider.ops.push({ op: 'pin', to, target: target.providerMessageId, value: seconds });
+    },
+    async saveLabel(label: WaLabel) {
+      provider.ops.push({ op: 'label', to: '', target: label.id, value: label });
+    },
+    async setChatLabel(to: string, labelId: string, add: boolean) {
+      provider.ops.push({ op: 'label-chat', to, target: labelId, value: add });
+    },
+    async downloadStored(mediaRef: string) {
+      // Nos testes, o "ref" do histórico já é o arquivo em base64.
+      return Buffer.from(mediaRef, 'base64');
+    },
     parseWebhook(body: unknown): InboundEvent[] {
       const list = Array.isArray(body) ? body : [body];
       return list.flatMap((e): InboundEvent[] => {
@@ -255,6 +330,28 @@ export function createSimulatorProvider(): WhatsAppProvider & {
         }
         if (ev.kind === 'revoke') return [{ kind: 'revoke', targetId: String(ev.targetId) }];
         if (ev.kind === 'edit') return [{ kind: 'edit', targetId: String(ev.targetId), text: String(ev.text ?? '') }];
+        if (ev.kind === 'star') return [{ kind: 'star', targetId: String(ev.targetId), starred: Boolean(ev.starred) }];
+        if (ev.kind === 'pin') return [{ kind: 'pin', targetId: String(ev.targetId), seconds: Number(ev.seconds ?? 0) }];
+        if (ev.kind === 'label')
+          return [{ kind: 'label', labelId: String(ev.labelId), name: String(ev.name ?? ''), color: Number(ev.color ?? 0), deleted: Boolean(ev.deleted) }];
+        if (ev.kind === 'label-chat') {
+          const p = normalizePhone(String(ev.phone ?? ''));
+          return p ? [{ kind: 'label-chat', phone: p, labelId: String(ev.labelId), add: ev.add !== false }] : [];
+        }
+        if (ev.kind === 'chat') {
+          const p = normalizePhone(String(ev.phone ?? ''));
+          if (!p) return [];
+          return [
+            {
+              kind: 'chat',
+              phone: p,
+              ...(ev.pinned !== undefined ? { pinned: Boolean(ev.pinned) } : {}),
+              ...(ev.archived !== undefined ? { archived: Boolean(ev.archived) } : {}),
+              ...(ev.unread !== undefined ? { unread: Boolean(ev.unread) } : {}),
+              ...(ev.mutedUntil !== undefined ? { mutedUntil: ev.mutedUntil === 'sempre' ? 'sempre' : ev.mutedUntil ? new Date(String(ev.mutedUntil)) : null } : {}),
+            },
+          ];
+        }
         if (ev.kind === 'presence') {
           const p = normalizePhone(String(ev.phone ?? ''));
           return p
@@ -281,7 +378,7 @@ export function createSimulatorProvider(): WhatsAppProvider & {
             phone,
             contactName: (ev.contactName as string) ?? null,
             providerMessageId: String(ev.providerMessageId ?? `sim-${randomUUID()}`),
-            type: m?.type ?? 'texto',
+            type: m?.type ?? (typeof ev.type === 'string' ? (ev.type as MessageType) : 'texto'),
             text: String(ev.text ?? ''),
             fromMe: Boolean(ev.fromMe),
             at: ev.at ? new Date(String(ev.at)) : new Date(),
@@ -290,6 +387,9 @@ export function createSimulatorProvider(): WhatsAppProvider & {
               ? { group: { senderName: (ev.contactName as string) ?? null, senderPhone: normalizePhone(String(ev.phone ?? '')), participant: null } }
               : {}),
             ...(ev.gif ? { gif: true } : {}),
+            ...(ev.forwarded ? { forwarded: true } : {}),
+            ...(ev.viewOnce ? { viewOnce: true } : {}),
+            ...(typeof ev.mediaRef === 'string' ? { mediaRef: ev.mediaRef } : {}),
             ...(ev.quotedId ? { quotedId: String(ev.quotedId) } : {}),
             ...(m
               ? { media: { mime: m.mime, fileName: m.fileName ?? null, load: async () => Buffer.from(m.base64, 'base64') } }

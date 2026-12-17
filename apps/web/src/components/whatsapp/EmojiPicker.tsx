@@ -50,12 +50,15 @@ export function EmojiPicker({
   onClose,
   stickers,
   startOnStickers = false,
+  className = 'absolute bottom-full left-3 mb-2',
 }: {
   onPick: (emoji: string) => void;
   onClose: () => void;
   /** Conteúdo da aba de figurinhas (como no WhatsApp: Emojis | Figurinhas). */
   stickers?: ReactNode;
   startOnStickers?: boolean;
+  /** Posição na tela (padrão: em cima do campo de digitar). */
+  className?: string;
 }) {
   const [stickersTab, setStickersTab] = useState(startOnStickers);
   const [all, setAll] = useState<EmojiData[] | null>(null);
@@ -109,7 +112,7 @@ export function EmojiPicker({
       ref={box}
       role="dialog"
       aria-label="Emojis"
-      className="absolute bottom-full left-3 z-20 mb-2 w-[min(25rem,calc(100vw-2rem))] rounded-2xl bg-white p-2 shadow-float ring-1 ring-linha"
+      className={`${className} z-40 w-[min(25rem,calc(100vw-2rem))] rounded-2xl bg-white p-2 shadow-float ring-1 ring-linha`}
     >
       <div className="mb-1 flex gap-0.5 overflow-x-auto border-b border-linha/70 pb-1" role="tablist">
         {recent.length > 0 && (

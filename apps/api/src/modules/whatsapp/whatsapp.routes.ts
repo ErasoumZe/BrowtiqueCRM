@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
+  pinMessageSchema,
   assignSchema,
   reactSchema,
   sendContactSchema,
@@ -54,7 +55,7 @@ const listQuery = z.object({
   tagId: z.uuid().optional(),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
-const messagesQuery = z.object({ before: z.iso.datetime().optional() });
+const messagesQuery = z.object({ before: z.iso.datetime().optional(), since: z.uuid().optional() });
 const statusBody = z.object({ status: z.enum(['aberta', 'encerrada']) });
 const WEBHOOK_LIMIT = 10 * 1024 * 1024;
 
@@ -152,6 +153,7 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
         poll: Boolean(whatsapp.sendChoice),
         ephemeral: Boolean(whatsapp.setEphemeral),
         transcribe: Boolean(ctx.ai?.transcribe),
+        location: Boolean(whatsapp.sendLocation),
       },
     };
   });
@@ -228,7 +230,8 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
     requireScreen(req, 'whatsapp');
     const { id } = idParams.parse(req.params);
     await getConversation(db, id);
-    return listMessages(db, id, messagesQuery.parse(req.query).before ?? null);
+    const q = messagesQuery.parse(req.query);
+    return listMessages(db, id, q.before ?? null, q.since ?? null);
   });
 
   app.post('/api/whatsapp/conversations/:id/messages', async (req, reply) => {
@@ -246,7 +249,9 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
     const caption = z.string().trim().max(1000).parse(fieldValue(upload.fields, 'caption') ?? '');
     const replyToId = z.uuid().optional().parse(fieldValue(upload.fields, 'replyToId'));
     const gif = fieldValue(upload.fields, 'gif') === '1';
-    return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption, replyToId, gif }));
+    const viewOnce = fieldValue(upload.fields, 'viewOnce') === '1';
+    const round = fieldValue(upload.fields, 'round') === '1';
+    return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption, replyToId, gif, viewOnce, round }));
   });
 
   // Figurinha: arquivo WebP novo (multipart) ou reenvio de uma recente ({ messageId }).
@@ -311,12 +316,12 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/whatsapp/messages/:id/star', async (req) => {
     requireScreen(req, 'whatsapp');
     const { starred } = z.object({ starred: z.boolean() }).parse(req.body);
-    return starMessage(db, events, idParams.parse(req.params).id, starred);
+    return starMessage(ctx, idParams.parse(req.params).id, starred);
   });
   app.post('/api/whatsapp/messages/:id/pin', async (req) => {
     requireScreen(req, 'whatsapp');
-    const { pinned } = z.object({ pinned: z.boolean() }).parse(req.body);
-    return pinMessage(db, events, idParams.parse(req.params).id, pinned);
+    const { pinned, seconds } = pinMessageSchema.parse(req.body);
+    return pinMessage(ctx, idParams.parse(req.params).id, pinned, seconds);
   });
   app.post('/api/whatsapp/messages/:id/forward', async (req) => {
     const user = requireScreen(req, 'whatsapp');
@@ -337,7 +342,7 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.post('/api/whatsapp/conversations/:id/pin', async (req) => {
     requireScreen(req, 'whatsapp');
-    return pinConversation(db, events, idParams.parse(req.params).id, z.object({ pinned: z.boolean() }).parse(req.body).pinned);
+    return pinConversation(ctx, idParams.parse(req.params).id, z.object({ pinned: z.boolean() }).parse(req.body).pinned);
   });
 
   // Conversa aberta na tela: passa a receber o "digitando…" da cliente.

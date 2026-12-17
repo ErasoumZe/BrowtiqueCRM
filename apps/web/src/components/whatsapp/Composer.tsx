@@ -10,7 +10,7 @@ import {
   type QuickReplyProgress,
   type QuickReplyStep,
 } from '@browtique/shared';
-import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, Sparkles, Undo2, X, Zap, BarChart3 } from 'lucide-react';
+import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, Sparkles, Undo2, X, Zap, BarChart3, MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, errorMessage, upload } from '../../api';
@@ -63,6 +63,7 @@ export function Composer({
   onCancelReply,
   contactName,
   onPoll,
+  onLocation,
 }: {
   conversationId: string;
   onSent: (m?: ChatMessage) => void;
@@ -72,11 +73,19 @@ export function Composer({
   contactName: string;
   /** Abre a criação de enquete (só quando a conexão permite). */
   onPoll?: () => void;
+  /** Abre o envio de localização (só quando a conexão permite). */
+  onLocation?: () => void;
 }) {
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   // Vídeo curto enviado como GIF (toca sozinho, sem som).
-  const [asGif, setAsGif] = useState(false);
+  const [asGif, setAsGifState] = useState(false);
+  // Foto/vídeo de visualização única e vídeo redondo (recado em vídeo). Só uma das três opções por vez.
+  const [viewOnce, setViewOnceState] = useState(false);
+  const [round, setRoundState] = useState(false);
+  const setAsGif = (v: boolean) => (setAsGifState(v), v && (setViewOnceState(false), setRoundState(false)));
+  const setViewOnce = (v: boolean) => (setViewOnceState(v), v && (setAsGifState(false), setRoundState(false)));
+  const setRound = (v: boolean) => (setRoundState(v), v && (setAsGifState(false), setViewOnceState(false)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replies, setReplies] = useState<QuickReply[] | null>(null);
@@ -303,6 +312,8 @@ export function Composer({
         form.append('caption', body); // os campos vão antes do arquivo
         if (replyTo) form.append('replyToId', replyTo.id);
         if (asGif && file.type.startsWith('video/')) form.append('gif', '1');
+        if (viewOnce && /^(image|video)\//.test(file.type)) form.append('viewOnce', '1');
+        if (round && file.type.startsWith('video/')) form.append('round', '1');
         form.append('file', file);
         sent = await upload<ChatMessage>(`/whatsapp/conversations/${conversationId}/media`, form);
       } else {
@@ -315,6 +326,8 @@ export function Composer({
       setText('');
       setFile(null);
       setAsGif(false);
+      setViewOnce(false);
+      setRound(false);
       setEditedReplyId(null);
       onCancelReply();
       if (sent.status === 'falhou') setError('A mensagem não saiu: o WhatsApp parece desconectado. Quando reconectar, toque em "Tentar de novo" na própria mensagem.');
@@ -504,6 +517,18 @@ export function Composer({
                 Enviar como GIF (toca sozinho, sem som)
               </label>
             )}
+            {/^(image|video)\//.test(file.type) && (
+              <label className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-tinta/70">
+                <input type="checkbox" checked={viewOnce} onChange={(e) => setViewOnce(e.target.checked)} className="accent-bordo" />
+                Ver uma vez (some depois que a cliente abrir)
+              </label>
+            )}
+            {file.type.startsWith('video/') && (
+              <label className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-tinta/70">
+                <input type="checkbox" checked={round} onChange={(e) => setRound(e.target.checked)} className="accent-bordo" />
+                Vídeo redondo (recado em vídeo, sem legenda)
+              </label>
+            )}
           </span>
           <button type="button" aria-label="Remover anexo" onClick={() => setFile(null)} className="rounded-full p-1 text-tinta/50 hover:bg-tinta/[0.06]">
             <X className="size-4" />
@@ -599,6 +624,19 @@ export function Composer({
               className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
             >
               <BarChart3 className="size-5 text-[#ffbc38]" strokeWidth={2} /> Enquete
+            </button>
+          )}
+          {onLocation && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAttachMenu(false);
+                onLocation();
+              }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
+            >
+              <MapPin className="size-5 text-[#1fa855]" strokeWidth={2} /> Localização
             </button>
           )}
           <button

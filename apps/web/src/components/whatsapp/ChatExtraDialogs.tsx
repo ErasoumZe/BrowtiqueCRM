@@ -1,5 +1,5 @@
-import { EDIT_WINDOW_MINUTES, type ChatMessage } from '@browtique/shared';
-import { Plus, X } from 'lucide-react';
+import { EDIT_WINDOW_MINUTES, parseCoordinates, type ChatMessage } from '@browtique/shared';
+import { LocateFixed, MapPin, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { api, errorMessage } from '../../api';
 import { Modal } from '../Modal';
@@ -95,6 +95,117 @@ export function PollDialog({ conversationId, onClose, onSent }: { conversationId
         </Button>
         <Button disabled={busy || !question.trim() || filled.length < 2} onClick={() => void send()}>
           Enviar enquete
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+const STUDIO_KEY = 'browtique:localizacao-studio';
+const STUDIO_DEFAULT = { name: 'Browtique', address: 'Rua Halfeld, 525 – loja 116, Galeria Comercial Solar – Centro, Juiz de Fora' };
+type Place = { lat: number; lng: number; name: string; address: string };
+function readStudio(): Place | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(STUDIO_KEY) ?? 'null') as Place | null;
+    return v && Number.isFinite(v.lat) && Number.isFinite(v.lng) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Enviar localização (pino no mapa): a do studio (guardada neste computador), a localização atual
+ * do aparelho ou um link do Google Maps / coordenadas coladas.
+ */
+export function LocationDialog({ conversationId, onClose, onSent }: { conversationId: string; onClose: () => void; onSent: (m: ChatMessage) => void }) {
+  const studio = readStudio();
+  const [text, setText] = useState('');
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(studio ? { lat: studio.lat, lng: studio.lng } : null);
+  const [name, setName] = useState(studio?.name ?? STUDIO_DEFAULT.name);
+  const [address, setAddress] = useState(studio?.address ?? STUDIO_DEFAULT.address);
+  const [remember, setRemember] = useState(!studio);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function paste(value: string) {
+    setText(value);
+    const c = parseCoordinates(value);
+    if (c) setCoords(c);
+  }
+  function here() {
+    setError(null);
+    if (!navigator.geolocation) return setError('Este aparelho não informa a localização.');
+    setBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setCoords({ lat: Number(p.coords.latitude.toFixed(6)), lng: Number(p.coords.longitude.toFixed(6)) });
+        setBusy(false);
+      },
+      () => {
+        setError('Não deu para pegar a localização. Permita a localização no navegador ou cole um link do Google Maps.');
+        setBusy(false);
+      },
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  }
+  async function send() {
+    if (!coords) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const place = { ...coords, name: name.trim(), address: address.trim() };
+      const m = await api<ChatMessage>(`/whatsapp/conversations/${conversationId}/location`, { method: 'POST', body: place });
+      if (remember) localStorage.setItem(STUDIO_KEY, JSON.stringify(place));
+      onSent(m);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Enviar localização" onClose={onClose}>
+      {error && <Alert>{error}</Alert>}
+      <div className="mb-3 flex flex-wrap gap-2">
+        {studio && (
+          <Button variant="ghost" onClick={() => (setCoords({ lat: studio.lat, lng: studio.lng }), setName(studio.name), setAddress(studio.address))}>
+            <MapPin className="size-4" /> Localização do studio
+          </Button>
+        )}
+        <Button variant="ghost" disabled={busy} onClick={here}>
+          <LocateFixed className="size-4" /> Usar minha localização atual
+        </Button>
+      </div>
+      <Field
+        label="Ou cole um link do Google Maps (ou as coordenadas)"
+        value={text}
+        onChange={(e) => paste(e.target.value)}
+        placeholder="https://maps.google.com/… ou -21.7615, -43.3496"
+      />
+      {text && !parseCoordinates(text) && <p className="-mt-2 mb-3 text-[12.5px] text-bordo">Não achei as coordenadas nesse texto. Abra o lugar no Google Maps e copie o link do navegador.</p>}
+      <Field label="Nome do lugar" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+      <Field label="Endereço" value={address} maxLength={200} onChange={(e) => setAddress(e.target.value)} />
+      <p className={`mb-3 text-[13px] ${coords ? 'text-tinta/70' : 'text-tinta/45'}`}>
+        {coords ? (
+          <>
+            📍 {coords.lat}, {coords.lng} ·{' '}
+            <a href={`https://www.google.com/maps?q=${coords.lat},${coords.lng}`} target="_blank" rel="noreferrer" className="text-bordo underline">
+              conferir no mapa
+            </a>
+          </>
+        ) : (
+          'Escolha a localização acima.'
+        )}
+      </p>
+      <label className="mb-4 flex items-center gap-2 text-[13.5px] text-tinta/70">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="size-4 accent-bordo" />
+        Guardar como localização do studio neste computador
+      </label>
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button disabled={busy || !coords} onClick={() => void send()}>
+          Enviar localização
         </Button>
       </div>
     </Modal>

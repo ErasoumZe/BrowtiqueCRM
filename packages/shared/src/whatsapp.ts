@@ -118,6 +118,77 @@ export interface ChatMessage {
   transcript: string | null;
   /** Esperando o WhatsApp reconectar para sair sozinha. */
   queued: boolean;
+  /** Encaminhada (o WhatsApp mostra o selo "Encaminhada"). */
+  forwarded: boolean;
+  /** Foto ou vídeo de visualização única. */
+  viewOnce: boolean;
+  /** Fixada até (ISO); null = sem prazo. Só vale com pinned. */
+  pinnedUntil: string | null;
+  /** Mensagem antiga (histórico) com arquivo que ainda não foi baixado: dá para pedir. */
+  mediaPending: boolean;
+}
+
+/** Arquivo, documento ou link de uma conversa (abas do painel do contato e visualizador de fotos). */
+export interface ChatAttachment {
+  id: string;
+  type: MessageType;
+  direction: 'in' | 'out';
+  body: string;
+  createdAt: string;
+  media: { url: string; mime: string; name: string | null } | null;
+}
+export const ATTACHMENT_KINDS = ['midia', 'docs', 'links'] as const;
+export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+/** Resultado da busca dentro da conversa (no servidor, em todas as mensagens). */
+export interface ChatSearchHit {
+  id: string;
+  body: string;
+  createdAt: string;
+  direction: 'in' | 'out';
+}
+
+/** Fixar mensagem: até 3 por conversa, por 24 horas, 7 ou 30 dias (como no WhatsApp). */
+export const MAX_PINNED = 3;
+export const PIN_OPTIONS = [
+  { seconds: 86_400, label: '24 horas' },
+  { seconds: 604_800, label: '7 dias' },
+  { seconds: 2_592_000, label: '30 dias' },
+] as const;
+export const pinMessageSchema = z.object({
+  pinned: z.boolean(),
+  seconds: z.union([z.literal(86_400), z.literal(604_800), z.literal(2_592_000)]).default(604_800),
+});
+
+/** Localização para enviar (pino no mapa). */
+export const locationSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  name: z.string().trim().max(100).default(''),
+  address: z.string().trim().max(200).default(''),
+});
+
+/**
+ * Coordenadas de um texto colado: "-21.76, -43.35" ou um link do Google Maps
+ * (".../@-21.76,-43.35,17z", "?q=-21.76,-43.35", "!3d-21.76!4d-43.35").
+ */
+export function parseCoordinates(text: string): { lat: number; lng: number } | null {
+  const t = text.trim();
+  const num = '(-?\\d{1,3}(?:\\.\\d+)?)';
+  const patterns = [
+    new RegExp(`!3d${num}!4d${num}`),
+    new RegExp(`@${num},${num}`),
+    new RegExp(`[?&](?:q|query|ll|destination)=${num}(?:,|%2C)\\s*${num}`, 'i'),
+    new RegExp(`^${num}\\s*[,;\\s]\\s*${num}$`),
+  ];
+  for (const p of patterns) {
+    const m = p.exec(t);
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+  }
+  return null;
 }
 
 /** Até quando dá para editar uma mensagem enviada (igual ao WhatsApp). */
@@ -182,8 +253,8 @@ export const sendContactSchema = z.object({
 /** Emojis do atalho de reação, como no WhatsApp. */
 export const QUICK_REACTIONS = ['❤️', '😂', '👍', '🙏', '😍', '😮'] as const;
 
-/** Até quando o studio pode apagar uma mensagem para todos (o WhatsApp permite ~2 dias). */
-export const DELETE_WINDOW_HOURS = 48;
+/** Até quando o studio pode apagar uma mensagem para todos (o WhatsApp permite 2 dias e 12 horas). */
+export const DELETE_WINDOW_HOURS = 60;
 
 export const reactSchema = z.object({ emoji: z.string().max(16) });
 
@@ -232,6 +303,8 @@ export interface WhatsAppStatus {
     ephemeral: boolean;
     /** IA configurada (transcrever áudio). */
     transcribe: boolean;
+    /** Enviar localização. */
+    location: boolean;
   };
 }
 

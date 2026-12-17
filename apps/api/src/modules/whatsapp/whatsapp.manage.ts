@@ -2,7 +2,9 @@ import {
   bulkSchema,
   editMessageSchema,
   EDIT_WINDOW_MINUTES,
+  ATTACHMENT_KINDS,
   ephemeralSchema,
+  locationSchema,
   muteSchema,
   pollSchema,
   type ChatMessage,
@@ -14,8 +16,9 @@ import type { Ctx } from '../../context';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import { requireAdmin, requireScreen } from '../auth/guards';
-import { findMessage, findMessageMedia, findMessageRef } from './whatsapp.repo';
-import { getConversation, sendChoice, toRef } from './whatsapp.service';
+import { findMessage, findMessageMedia, findMessageRef, listAttachments, listPinned, searchMessages } from './whatsapp.repo';
+import { downloadPendingMedia, getConversation, sendChoice, sendLocation, toRef } from './whatsapp.service';
+import { muteUntilFor, pushChatChange } from './whatsapp.sync';
 
 /**
  * Funções do WhatsApp Web que faltavam (comparativo de 17/12/2026):
@@ -36,6 +39,7 @@ const changed = async (ctx: SendCtx, id: string): Promise<Conversation> => {
 export async function archiveConversation(ctx: SendCtx, id: string, archived: boolean) {
   await getConversation(ctx.db, id);
   await ctx.db.query('UPDATE conversations SET archived_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = $1', [id, archived]);
+  await pushChatChange(ctx, id, { archive: archived });
   return changed(ctx, id);
 }
 
@@ -47,6 +51,7 @@ export async function muteConversation(ctx: SendCtx, id: string, hours: number) 
       WHERE id = $1`,
     [id, hours],
   );
+  await pushChatChange(ctx, id, { muteUntil: muteUntilFor(hours) });
   return changed(ctx, id);
 }
 
@@ -216,5 +221,32 @@ export function registerWhatsAppManageRoutes(app: FastifyInstance, ctx: Ctx): vo
   app.post('/api/whatsapp/messages/:id/transcribe', async (req) => {
     const user = requireScreen(req, 'whatsapp');
     return transcribeMessage(ctx, user.id, id(req));
+  });
+
+  // Parecidos do comparativo: localização, busca em toda a conversa, abas de mídia e arquivo do histórico.
+  app.post('/api/whatsapp/conversations/:id/location', async (req, reply) => {
+    const user = requireScreen(req, 'whatsapp');
+    return reply.status(201).send(await sendLocation(ctx, user.id, id(req), locationSchema.parse(req.body)));
+  });
+  app.get('/api/whatsapp/conversations/:id/search', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const { q } = z.object({ q: z.string().trim().min(2, 'Digite pelo menos 2 letras.').max(100) }).parse(req.query);
+    await getConversation(ctx.db, id(req));
+    return searchMessages(ctx.db, id(req), q);
+  });
+  app.get('/api/whatsapp/conversations/:id/attachments', async (req) => {
+    requireScreen(req, 'whatsapp');
+    const { kind, offset } = z.object({ kind: z.enum(ATTACHMENT_KINDS), offset: z.coerce.number().int().min(0).max(100_000).default(0) }).parse(req.query);
+    await getConversation(ctx.db, id(req));
+    return listAttachments(ctx.db, id(req), kind, offset);
+  });
+  app.get('/api/whatsapp/conversations/:id/pinned', async (req) => {
+    requireScreen(req, 'whatsapp');
+    await getConversation(ctx.db, id(req));
+    return listPinned(ctx.db, id(req));
+  });
+  app.post('/api/whatsapp/messages/:id/download', async (req) => {
+    requireScreen(req, 'whatsapp');
+    return downloadPendingMedia(ctx, id(req));
   });
 }

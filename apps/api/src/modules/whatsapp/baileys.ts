@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ConnectionEvent, WhatsAppConnection } from '@browtique/shared';
 import makeWASocket, {
   Browsers,
+  BufferJSON,
   DisconnectReason,
   downloadMediaMessage,
   useMultiFileAuthState,
@@ -13,13 +14,15 @@ import makeWASocket, {
 } from 'baileys';
 import QRCode from 'qrcode';
 import { createInstanceLock } from './instance-lock';
-import { isGif, linkPreviewOf, mediaInfo, obj, phoneFromJid, quotedIdOf, readMessage, specialOf, STATUS_MAP } from './baileys-format';
+import { isForwarded, isGif, isViewOnce, linkPreviewOf, mediaInfo, obj, phoneFromJid, quotedIdOf, readMessage, specialOf, STATUS_MAP } from './baileys-format';
 import {
   ProviderError,
   type InboundEvent,
   type LiveConnection,
+  type ChatChange,
   type MessageRef,
   type SendOptions,
+  type WaLabel,
   type SendResult,
   type WhatsAppProvider,
 } from './provider';
@@ -44,6 +47,9 @@ export interface SocketLike {
   updateBlockStatus?(jid: string, action: 'block' | 'unblock'): Promise<void>;
   readMessages?(keys: { remoteJid: string; id: string; fromMe: boolean; participant?: string }[]): Promise<void>;
   groupMetadata?(jid: string): Promise<{ subject?: string }>;
+  addLabel?(jid: string, label: { id: string; name?: string; color?: number; deleted?: boolean }): Promise<void>;
+  addChatLabel?(jid: string, labelId: string): Promise<void>;
+  removeChatLabel?(jid: string, labelId: string): Promise<void>;
   logout(): Promise<void>;
   end(error: Error | undefined): void;
   signalRepository?: { lidMapping?: { getPNForLID(lid: string): Promise<string | null> } };
@@ -53,8 +59,8 @@ export interface SocketLike {
 export type GetMessage = (key: { id?: string | null }) => Promise<unknown | undefined>;
 export type MakeSocket = (auth: AuthenticationState, logger: ILogger, getMessage?: GetMessage) => SocketLike;
 
-/** Conversas antigas que entram ao conectar: só as dos últimos dias. */
-export const HISTORY_DAYS = 90;
+/** Conversas antigas que entram ao conectar: até 1 ano (o celular manda o que tiver nesse período). */
+export const HISTORY_DAYS = 365;
 
 export interface BaileysOptions {
   /** Pasta onde a sessão do celular fica salva (sobrevive a reinícios do servidor). */
@@ -93,8 +99,8 @@ const defaultMakeSocket: MakeSocket = (auth, logger, getMessage) =>
     browser: Browsers.macOS('Browtique CRM'),
     // Não aparecer "online" o tempo todo: o celular continua recebendo as notificações.
     markOnlineOnConnect: false,
-    // Só o histórico recente (necessário para o Baileys mapear número ↔ LID); o sistema não importa conversas antigas.
-    syncFullHistory: false,
+    // Histórico completo ao ler o QR (só na primeira conexão do aparelho); o sistema guarda até HISTORY_DAYS dias.
+    syncFullHistory: true,
     // A mensagem enviada pelo sistema já está salva; não precisa voltar como evento.
     emitOwnEvents: false,
     generateHighQualityLinkPreview: false,
@@ -106,6 +112,8 @@ export async function toInboundMessages(
   lidToPn: (lid: string) => Promise<string | null>,
   /** Baixa o arquivo da mensagem (foto, áudio...) quando o sistema pedir. */
   downloader?: (raw: unknown) => Promise<Buffer>,
+  /** Histórico: em vez de baixar, guarda o que precisa para baixar o arquivo depois. */
+  opts: { keepMediaRef?: boolean } = {},
 ): Promise<InboundEvent[]> {
   const out: InboundEvent[] = [];
   for (const raw of messages) {
@@ -151,6 +159,9 @@ export async function toInboundMessages(
       ...(group ? { group } : {}),
       ...(preview ? { linkPreview: preview } : {}),
       ...(isGif(m.message) ? { gif: true } : {}),
+      ...(isForwarded(m.message) ? { forwarded: true } : {}),
+      ...(isViewOnce(m.message) ? { viewOnce: true } : {}),
+      ...(file && opts.keepMediaRef ? { mediaRef: JSON.stringify(raw, BufferJSON.replacer) } : {}),
       chat,
     });
   }
@@ -158,15 +169,15 @@ export async function toInboundMessages(
 }
 
 /**
- * Histórico (conversas antigas que o celular manda ao conectar): só conversas com uma pessoa
- * (sem grupos, status ou canais) e só dos últimos HISTORY_DAYS dias.
+ * Histórico (conversas antigas que o celular manda ao conectar): conversas com uma pessoa e grupos
+ * (sem status nem canais) dos últimos HISTORY_DAYS dias.
  */
 export function historyMessages(messages: unknown[], now = Date.now()): unknown[] {
   const since = now / 1000 - HISTORY_DAYS * 86400;
   return messages.filter((raw) => {
     const m = obj(raw);
     const jid = String(obj(m.key).remoteJid ?? '');
-    if (!jid.endsWith('@s.whatsapp.net') && !jid.endsWith('@lid')) return false;
+    if (!jid.endsWith('@s.whatsapp.net') && !jid.endsWith('@lid') && !jid.endsWith('@g.us')) return false;
     const ts = Number(m.messageTimestamp);
     return Number.isFinite(ts) && ts >= since;
   });
@@ -196,14 +207,41 @@ export function pollChoice(poll: unknown, pollUpdates: unknown[]): string | null
   return null;
 }
 
-/** Converte "messages.update" (confirmações de entrega e leitura). */
+/** Converte "messages.update" (confirmações de entrega e leitura, e estrela posta ou tirada no celular). */
 export function toStatusEvents(updates: unknown[]): InboundEvent[] {
   return updates.flatMap((raw): InboundEvent[] => {
     const u = obj(raw);
     const id = obj(u.key).id;
-    const status = STATUS_MAP[String(obj(u.update).status ?? '')];
-    return typeof id === 'string' && status ? [{ kind: 'status', providerMessageId: id, status }] : [];
+    if (typeof id !== 'string') return [];
+    const update = obj(u.update);
+    const out: InboundEvent[] = [];
+    const status = STATUS_MAP[String(update.status ?? '')];
+    if (status) out.push({ kind: 'status', providerMessageId: id, status });
+    if (typeof update.starred === 'boolean') out.push({ kind: 'star', targetId: id, starred: update.starred });
+    return out;
   });
+}
+
+/** Converte "chats.update" do celular (fixar, arquivar, lida/não lida, silenciar) para o sistema. */
+export function toChatEvents(updates: unknown[], phoneOf: (jid: string) => string | null): InboundEvent[] {
+  const out: InboundEvent[] = [];
+  for (const raw of updates) {
+    const u = obj(raw);
+    const phone = phoneOf(String(u.id ?? ''));
+    if (!phone) continue;
+    const e: Extract<InboundEvent, { kind: 'chat' }> = { kind: 'chat', phone };
+    if ('pinned' in u) e.pinned = Boolean(u.pinned);
+    if (typeof u.archived === 'boolean') e.archived = u.archived;
+    // -1 = marcada como não lida no celular; 0 = lida no celular. Números positivos são só o contador.
+    if (u.unreadCount === -1) e.unread = true;
+    else if (u.unreadCount === 0) e.unread = false;
+    if ('muteEndTime' in u) {
+      const end = Number(u.muteEndTime ?? 0);
+      e.mutedUntil = !end ? null : end < 0 ? 'sempre' : new Date(end);
+    }
+    if (Object.keys(e).length > 2) out.push(e);
+  }
+  return out;
 }
 
 /** Motivo da queda em português, pelo código que o WhatsApp devolve. */
@@ -418,12 +456,16 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
     });
 
     // Conversas antigas que o celular manda logo depois de conectar (aos poucos, em partes).
-    on<{ messages: unknown[]; contacts?: { id: string; name?: string; notify?: string }[] }>('messaging-history.set', async ({ messages, contacts }) => {
+    on<{ messages: unknown[]; contacts?: { id: string; name?: string; notify?: string }[]; chats?: { id: string; name?: string | null }[] }>(
+      'messaging-history.set',
+      async ({ messages, contacts, chats }) => {
       const recent = historyMessages(messages ?? []);
       if (recent.length === 0) return;
-      const names = new Map((contacts ?? []).map((c) => [c.id, c.name ?? c.notify ?? null]));
+      const names = new Map<string, string | null>((contacts ?? []).map((c) => [c.id, c.name ?? c.notify ?? null]));
+      // Grupos: o nome vem na lista de conversas.
+      for (const c of chats ?? []) if (c.name && !names.get(c.id)) names.set(c.id, c.name);
       const lidToPn = async (lid: string) => (await s.signalRepository?.lidMapping?.getPNForLID(lid)) ?? null;
-      const events = await toInboundMessages(recent, lidToPn);
+      const events = await toInboundMessages(recent, lidToPn, undefined, { keepMediaRef: true });
       for (const e of events) {
         if (e.kind !== 'message') continue;
         e.history = true;
@@ -431,7 +473,8 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       }
       log('info', `[whatsapp] histórico: ${events.length} mensagem(ns) antigas`);
       await deliver(events);
-    });
+      },
+    );
 
     // "digitando…" da cliente (só chega das conversas abertas na tela, ver watchPresence).
     on<{ id: string; presences: Record<string, { lastKnownPresence?: string }> }>('presence.update', async (p) => {
@@ -444,6 +487,33 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       const online = typing || all.some((x) => x.lastKnownPresence === 'available');
       const seen = all.map((x) => x.lastSeen).find((x) => typeof x === 'number' && x > 0);
       await deliver([{ kind: 'presence', phone, typing, online, lastSeen: seen ? new Date(seen * 1000) : null }]);
+    });
+
+    // Número (ou grupo) a partir do JID, resolvendo o LID das contas novas.
+    const phoneOfJid = async (jid: string) => {
+      if (jid.endsWith('@g.us')) return jid;
+      if (jid.endsWith('@lid')) jid = (await s.signalRepository?.lidMapping?.getPNForLID(jid)) ?? '';
+      return phoneFromJid(jid);
+    };
+
+    // O que a equipe fez no celular do studio (fixar, arquivar, não lida, silenciar) aparece no sistema.
+    on<Record<string, unknown>[]>('chats.update', async (updates) => {
+      const phones = new Map<string, string | null>();
+      for (const u of updates) {
+        const jid = String(u.id ?? '');
+        if (!phones.has(jid)) phones.set(jid, await phoneOfJid(jid));
+      }
+      await deliver(toChatEvents(updates, (jid) => phones.get(jid) ?? null));
+    });
+
+    // Etiquetas do WhatsApp Business (criadas no celular ou colocadas numa conversa).
+    on<{ id: string; name?: string; color?: number; deleted?: boolean }>('labels.edit', async (l) => {
+      await deliver([{ kind: 'label', labelId: String(l.id), name: String(l.name ?? ''), color: Number(l.color ?? 0), deleted: Boolean(l.deleted) }]);
+    });
+    on<{ association: { type: string; chatId: string; labelId: string }; type: 'add' | 'remove' }>('labels.association', async ({ association, type }) => {
+      if (association.type !== 'label_jid') return;
+      const phone = await phoneOfJid(association.chatId);
+      if (phone) await deliver([{ kind: 'label-chat', phone, labelId: String(association.labelId), add: type === 'add' }]);
     });
   }
 
@@ -477,6 +547,11 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
     if (opts?.ephemeral) o.ephemeralExpiration = opts.ephemeral;
     return Object.keys(o).length ? o : undefined;
   };
+  // Encaminhada: o celular da cliente mostra "Encaminhada" em cima da mensagem.
+  const fwd = (opts?: SendOptions) => (opts?.forwarded ? { contextInfo: { isForwarded: true, forwardingScore: 1 } } : {});
+  // Última mensagem da conversa: o WhatsApp pede para arquivar e marcar como lida/não lida.
+  const lastOf = (jid: string, last: { ref: MessageRef; at: Date } | null) =>
+    last ? [{ key: keyOf(jid, last.ref), messageTimestamp: Math.floor(last.at.getTime() / 1000) }] : [];
   const sent = (jid: string, msg: { key: { id?: string | null }; message?: unknown } | undefined): SendResult => {
     const id = msg?.key.id;
     if (!id) throw new ProviderError('O WhatsApp não confirmou o envio.');
@@ -525,7 +600,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
     async sendText(phoneE164, text, opts) {
       const s = connected();
       const jid = await jidFor(s, phoneE164);
-      return sent(jid, await s.sendMessage(jid, { text }, quotedOpt(jid, opts)));
+      return sent(jid, await s.sendMessage(jid, { text, ...fwd(opts) }, quotedOpt(jid, opts)));
     },
     async sendMedia(phoneE164, m, opts) {
       const s = connected();
@@ -545,7 +620,55 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
                 : { audio: m.data, mimetype: m.mime }
               : { document: m.data, mimetype: m.mime, fileName: m.fileName, caption };
       const jid = await jidFor(s, phoneE164);
-      return sent(jid, await s.sendMessage(jid, content, quotedOpt(jid, opts)));
+      return sent(jid, await s.sendMessage(jid, { ...content, ...fwd(opts) }, quotedOpt(jid, opts)));
+    },
+    async sendLocation(phoneE164, loc, opts) {
+      const s = connected();
+      const jid = await jidFor(s, phoneE164);
+      const location = { degreesLatitude: loc.lat, degreesLongitude: loc.lng, ...(loc.name ? { name: loc.name } : {}), ...(loc.address ? { address: loc.address } : {}) };
+      return sent(jid, await s.sendMessage(jid, { location, ...fwd(opts) }, quotedOpt(jid, opts)));
+    },
+    async syncChat(phoneE164, change: ChatChange, last) {
+      const s = connected();
+      if (!s.chatModify) return;
+      const jid = await jidFor(s, phoneE164);
+      if (change.pin !== undefined) await s.chatModify({ pin: change.pin }, jid);
+      if (change.archive !== undefined) await s.chatModify({ archive: change.archive, lastMessages: lastOf(jid, last) }, jid);
+      if (change.unread !== undefined && last) await s.chatModify({ markRead: !change.unread, lastMessages: lastOf(jid, last) }, jid);
+      if (change.muteUntil !== undefined) await s.chatModify({ mute: change.muteUntil }, jid);
+    },
+    async starMessage(phoneE164, target, starred) {
+      const s = connected();
+      if (!s.chatModify) return;
+      const jid = await jidFor(s, phoneE164);
+      await s.chatModify({ star: { messages: [{ id: target.providerMessageId, fromMe: target.fromMe }], star: starred } }, jid);
+    },
+    async pinMessage(phoneE164, target, seconds) {
+      const s = connected();
+      const jid = await jidFor(s, phoneE164);
+      // Tipo 1 = fixar para todos (pelo tempo escolhido); 2 = desafixar.
+      await s.sendMessage(jid, { pin: keyOf(jid, target), type: seconds > 0 ? 1 : 2, ...(seconds > 0 ? { time: seconds } : {}) });
+    },
+    async saveLabel(label: WaLabel) {
+      const s = connected();
+      if (!s.addLabel) throw new ProviderError('Esta conexão não tem etiquetas.');
+      const me = `${(s.user?.id ?? '').split(':')[0]?.split('@')[0]}@s.whatsapp.net`;
+      await s.addLabel(me, { id: label.id, name: label.name, color: label.color, deleted: label.deleted ?? false });
+    },
+    async setChatLabel(phoneE164, labelId, add) {
+      const s = connected();
+      const jid = await jidFor(s, phoneE164);
+      if (add) await s.addChatLabel?.(jid, labelId);
+      else await s.removeChatLabel?.(jid, labelId);
+    },
+    async downloadStored(mediaRef) {
+      const s = connected();
+      const raw = JSON.parse(mediaRef, BufferJSON.reviver) as WAMessage;
+      return downloadMediaMessage(raw, 'buffer', {}, {
+        logger,
+        // Mídia antiga some do servidor do WhatsApp: pede para o celular reenviar.
+        reuploadRequest: (msg) => (s.updateMediaMessage ? s.updateMediaMessage(msg as never) : Promise.resolve(msg)),
+      });
     },
     async sendChoice(phoneE164, question, options) {
       const s = connected();

@@ -5,6 +5,7 @@ import type { Ctx } from '../../context';
 import { requireAdmin, requireScreen } from '../auth/guards';
 import { autoCloseInactive, closeConversation, teamStats, transfer } from './desk.service';
 import { getDeskSettings, saveDeskSettings } from './desk.settings';
+import { markUnread } from '../whatsapp/whatsapp.service';
 
 const idParams = z.object({ id: z.uuid('Conversa inválida.') });
 
@@ -49,10 +50,7 @@ export function registerDeskRoutes(app: FastifyInstance, ctx: Ctx): void {
   /** Marcar como não lida: volta a aparecer com a bolinha, para lembrar de responder. */
   app.post('/api/whatsapp/conversations/:id/unread', async (req) => {
     requireScreen(req, 'whatsapp');
-    const { id } = idParams.parse(req.params);
-    await db.query('UPDATE conversations SET unread_count = GREATEST(unread_count, 1) WHERE id = $1', [id]);
-    ctx.events.emit({ type: 'conversation', conversationId: id });
-    return { ok: true };
+    return markUnread(ctx, idParams.parse(req.params).id);
   });
   app.post('/api/whatsapp/conversations/:id/close', async (req) => {
     requireScreen(req, 'whatsapp');
