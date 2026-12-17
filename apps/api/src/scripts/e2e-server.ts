@@ -19,12 +19,19 @@ await rm(uploads, { recursive: true, force: true });
 const db = await createPgliteDb(dir);
 await migrate(db);
 // Os testes entram e saem muitas vezes por minuto: sem o limite de tentativas de login.
-const config = { ...loadConfig(), loginMaxPerMinute: 10_000 };
+// Webhook com segredo de teste: os testes simulam o que chega do WhatsApp (grupo, edição, online, áudio…).
+const base = loadConfig();
+const config = { ...base, loginMaxPerMinute: 10_000, whatsapp: { ...base.whatsapp, webhookSecret: 'segredo-e2e' } };
+// IA falsa (nunca chama a de verdade nos testes): transcreve qualquer áudio com um texto fixo.
+const fakeAi = {
+  complete: async () => 'ok',
+  transcribe: async () => 'Oi, queria marcar henna no sábado',
+};
 const { user } = await createUser(db, config, null, {
   name: E2E_ADMIN.name,
   email: E2E_ADMIN.email,
   role: 'admin',
 });
 await setPassword(db, user.id, await hashPassword(E2E_ADMIN.password));
-const app = await buildApp({ db, config, storage: createLocalStorage(uploads) });
+const app = await buildApp({ db, config, storage: createLocalStorage(uploads), ai: fakeAi });
 await app.listen({ port: 3333, host: '127.0.0.1' });

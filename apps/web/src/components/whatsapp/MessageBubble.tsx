@@ -97,7 +97,8 @@ function AudioPlayer({ src, out }: { src: string; out: boolean }) {
     if (ref.current) ref.current.playbackRate = v;
   };
   return (
-    <span className="mb-1 flex items-center gap-1.5">
+    // pr-7: o botão de opções da mensagem fica no canto de cima; sem espaço, ele cobria o da velocidade.
+    <span className="mb-1 flex items-center gap-1.5 pr-7">
       <audio ref={ref} src={src} controls preload="metadata" className="h-10 w-60 max-w-full" onPlay={(e) => (e.currentTarget.playbackRate = speed)} />
       <button
         type="button"
