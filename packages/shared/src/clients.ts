@@ -27,6 +27,8 @@ export function normalizePhone(raw: string): string | null {
 }
 
 export function formatPhone(e164: string): string {
+  // Conversa de grupo guarda o identificador do grupo no lugar do telefone.
+  if (e164.endsWith('@g.us')) return 'Grupo do WhatsApp';
   const m = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(e164);
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
 }

@@ -28,7 +28,7 @@ export async function checkWaiting(ctx: Ctx, now = new Date()): Promise<void> {
        FROM conversations cv
        JOIN LATERAL (SELECT m.id, m.direction, m.created_at FROM messages m
                       WHERE m.conversation_id = cv.id ORDER BY m.created_at DESC LIMIT 1) last ON true
-      WHERE cv.status = 'aberta' AND last.direction = 'in'
+      WHERE cv.status = 'aberta' AND last.direction = 'in' AND NOT cv.is_group
         AND last.created_at < $1::timestamptz - make_interval(mins => $2)
         AND last.created_at > $1::timestamptz - interval '12 hours'`,
     [now.toISOString(), WAIT_MINUTES],

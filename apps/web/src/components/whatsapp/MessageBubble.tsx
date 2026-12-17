@@ -1,6 +1,7 @@
 import {
   deliverySeconds,
   DELETE_WINDOW_HOURS,
+  EDIT_WINDOW_MINUTES,
   MESSAGE_TYPE_PLACEHOLDER,
   QUICK_REACTIONS,
   type ChatMessage,
@@ -14,8 +15,12 @@ import {
   CheckCheck,
   ChevronDown,
   Clock,
+  CheckSquare,
   Copy,
   Download,
+  Eraser,
+  Pencil,
+  ScrollText,
   FileText,
   Forward,
   Info,
@@ -25,8 +30,9 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContactCard, LocationCard } from './ExtrasUi';
+import { RichText } from './RichText';
 
 const TZ = 'America/Sao_Paulo';
 const hourOf = (iso: string) =>
@@ -39,25 +45,6 @@ function StatusIcon({ status }: { status: ChatMessage['status'] }) {
   if (status === 'entregue') return <CheckCheck className={cls} aria-label="Entregue" />;
   if (status === 'lida') return <CheckCheck className={`${cls} text-[#8fd3ff]`} aria-label="Lida" />;
   return <AlertCircle className={cls} aria-label="Falhou" />;
-}
-
-/** Destaca o termo buscado dentro do texto. */
-function Highlighted({ text, term }: { text: string; term: string }) {
-  if (!term) return <>{text}</>;
-  const parts = text.split(new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'));
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.toLowerCase() === term.toLowerCase() ? (
-          <mark key={i} className="rounded bg-[#ffe08a] px-0.5 text-tinta">
-            {p}
-          </mark>
-        ) : (
-          <Fragment key={i}>{p}</Fragment>
-        ),
-      )}
-    </>
-  );
 }
 
 function MessageMedia({ m }: { m: ChatMessage }) {
@@ -75,8 +62,16 @@ function MessageMedia({ m }: { m: ChatMessage }) {
       </a>
     );
   }
+  if (m.type === 'video' && m.gif) {
+    return (
+      <span className="relative -mx-1.5 mb-1 block">
+        <video src={media.url} autoPlay loop muted playsInline className="max-h-80 w-full rounded-[14px]" />
+        <span className="absolute bottom-2 left-2 rounded bg-tinta/60 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">GIF</span>
+      </span>
+    );
+  }
   if (m.type === 'video') return <video src={media.url} controls preload="metadata" className="-mx-1.5 mb-1 max-h-80 w-full rounded-[14px]" />;
-  if (m.type === 'audio') return <audio src={media.url} controls preload="metadata" className="mb-1 h-10 w-64 max-w-full" />;
+  if (m.type === 'audio') return <AudioPlayer src={media.url} out={out} />;
   return (
     <a
       href={media.url}
@@ -87,6 +82,32 @@ function MessageMedia({ m }: { m: ChatMessage }) {
       <span className="min-w-0 truncate text-sm font-medium">{media.name ?? 'Documento'}</span>
       <Download className="ml-auto size-4 shrink-0 opacity-70" />
     </a>
+  );
+}
+
+const SPEEDS = [1, 1.5, 2] as const;
+
+/** Áudio com a velocidade 1x / 1,5x / 2x, como no WhatsApp. */
+function AudioPlayer({ src, out }: { src: string; out: boolean }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
+  const next = () => {
+    const v = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
+    setSpeed(v);
+    if (ref.current) ref.current.playbackRate = v;
+  };
+  return (
+    <span className="mb-1 flex items-center gap-1.5">
+      <audio ref={ref} src={src} controls preload="metadata" className="h-10 w-60 max-w-full" onPlay={(e) => (e.currentTarget.playbackRate = speed)} />
+      <button
+        type="button"
+        onClick={next}
+        aria-label={`Velocidade do áudio: ${speed}x`}
+        className={`shrink-0 rounded-full px-2 py-1 text-[12px] font-semibold tabular-nums ${out ? 'bg-white/15 text-white' : 'bg-tinta/[0.07] text-tinta/70'}`}
+      >
+        {String(speed).replace('.', ',')}x
+      </button>
+    </span>
   );
 }
 
@@ -122,6 +143,11 @@ export interface BubbleActions {
   /** Mensagem que não saiu: tentar de novo ou descartar. */
   onRetry: (m: ChatMessage) => void;
   onDiscard: (m: ChatMessage) => void;
+  onEdit: (m: ChatMessage) => void;
+  onDeleteForMe: (m: ChatMessage) => void;
+  /** Liga a seleção de várias (ou marca/desmarca esta, quando já está selecionando). */
+  onSelect: (m: ChatMessage) => void;
+  onTranscribe: (m: ChatMessage) => void;
 }
 
 /** Tipos que dá para encaminhar (o servidor confere de novo). */
@@ -162,6 +188,9 @@ export function MessageBubble({
   search,
   flash,
   actions,
+  selecting = false,
+  selected = false,
+  group = false,
 }: {
   m: ChatMessage;
   /** Primeira de uma sequência do mesmo lado: ganha o "rabinho". */
@@ -172,6 +201,11 @@ export function MessageBubble({
   /** Pisca quando a conversa pula até ela (citação/busca). */
   flash: boolean;
   actions: BubbleActions;
+  /** Modo "selecionar várias": tocar marca/desmarca. */
+  selecting?: boolean;
+  selected?: boolean;
+  /** Conversa de grupo: mostra quem mandou. */
+  group?: boolean;
 }) {
   const [menu, setMenu] = useState(false);
   const press = useRef<number | undefined>(undefined);
@@ -192,6 +226,14 @@ export function MessageBubble({
     m.status !== 'pendente' &&
     Date.now() - new Date(m.createdAt).getTime() < DELETE_WINDOW_HOURS * 3600_000;
   const canReact = features?.react && !m.deleted && m.status !== 'falhou' && m.status !== 'pendente';
+  const canEdit =
+    out &&
+    !m.deleted &&
+    features?.edit &&
+    (m.type === 'texto' || ((m.type === 'imagem' || m.type === 'video') && !!m.body)) &&
+    m.status !== 'falhou' &&
+    m.status !== 'pendente' &&
+    Date.now() - new Date(m.createdAt).getTime() < EDIT_WINDOW_MINUTES * 60_000;
   const reactions = [m.reactions.in, m.reactions.out].filter(Boolean) as string[];
   const delivery = out && m.sentBy ? deliverySeconds(m) : null;
 
@@ -203,7 +245,23 @@ export function MessageBubble({
   const timeSpace = out ? (m.sentBy ? (delivery ? 'w-[9.5rem]' : 'w-[7rem]') : 'w-[5rem]') : 'w-[3.25rem]';
 
   return (
-    <div id={`msg-${m.id}`} className={`flex ${out ? 'justify-end' : 'justify-start'} ${first ? 'mt-2' : ''} ${reactions.length ? 'mb-3.5' : ''}`}>
+    <div
+      id={`msg-${m.id}`}
+      onClick={selecting ? () => actions.onSelect(m) : undefined}
+      className={`flex items-center gap-2 ${out ? 'justify-end' : 'justify-start'} ${first ? 'mt-2' : ''} ${reactions.length ? 'mb-3.5' : ''} ${
+        selecting ? `-mx-2 cursor-pointer rounded-lg px-2 ${selected ? 'bg-bordo/10' : 'hover:bg-tinta/[0.03]'}` : ''
+      }`}
+    >
+      {selecting && (
+        <span
+          role="checkbox"
+          aria-checked={selected}
+          aria-label="Selecionar mensagem"
+          className={`order-first flex size-5 shrink-0 items-center justify-center rounded border-2 ${selected ? 'border-bordo bg-bordo text-white' : 'border-tinta/30 bg-white'}`}
+        >
+          {selected && <Check className="size-3.5" strokeWidth={3} />}
+        </span>
+      )}
       <div
         ref={bubble}
         className={`privado group relative flex max-w-[85%] flex-col rounded-[14px] px-2.5 pt-1.5 pb-1 transition sm:max-w-[65%] ${
@@ -213,10 +271,11 @@ export function MessageBubble({
         }`}
         onContextMenu={(e) => {
           e.preventDefault();
-          openMenu();
+          if (!selecting) openMenu();
         }}
         // Celular: segurar o dedo na mensagem abre o menu, como no WhatsApp.
         onTouchStart={() => {
+          if (selecting) return;
           press.current = window.setTimeout(() => {
             navigator.vibrate?.(15);
             openMenu();
@@ -240,6 +299,7 @@ export function MessageBubble({
           type="button"
           aria-label="Opções da mensagem"
           onClick={() => (menu ? setMenu(false) : openMenu())}
+          hidden={selecting}
           className={`absolute top-1 right-1 z-10 flex size-6 items-center justify-center rounded-full opacity-0 transition group-hover:opacity-100 focus:opacity-100 ${
             out ? 'bg-bordo text-white/80' : 'bg-white text-tinta/50'
           }`}
@@ -253,18 +313,49 @@ export function MessageBubble({
           </p>
         ) : (
           <>
+            {group && !out && m.sender && (
+              <p className="mb-0.5 text-[12.5px] font-semibold text-rosa">
+                {m.sender.name ?? m.sender.phone}
+                {m.sender.name && m.sender.phone && <span className="ml-1.5 font-normal text-tinta/40">{m.sender.phone}</span>}
+              </p>
+            )}
             {m.replyTo && <Quote m={m} contactName={contactName} onJump={actions.onJump} />}
             {m.media && <MessageMedia m={m} />}
+            {m.linkPreview && (
+              <a
+                href={m.linkPreview.url}
+                target="_blank"
+                rel="noreferrer noopener"
+                className={`-mx-1 mb-1 block rounded-[10px] border-l-4 px-2.5 py-1.5 ${out ? 'border-rosa-claro bg-white/10' : 'border-rosa bg-fundo'}`}
+              >
+                <span className="line-clamp-2 block text-[13px] font-semibold">{m.linkPreview.title}</span>
+                {m.linkPreview.description && <span className={`line-clamp-2 block text-[12px] ${out ? 'text-white/75' : 'text-tinta/60'}`}>{m.linkPreview.description}</span>}
+                <span className={`block truncate text-[11px] ${out ? 'text-white/55' : 'text-tinta/45'}`}>{m.linkPreview.url.replace(/^https?:\/\//, '')}</span>
+              </a>
+            )}
             {!m.media && m.type !== 'texto' && !m.body && (
               <p className="text-[14px] italic opacity-70">{MESSAGE_TYPE_PLACEHOLDER[m.type]}</p>
+            )}
+            {m.type === 'audio' && m.transcript && (
+              <p className={`mb-1 rounded-lg px-2 py-1 text-[13px] italic ${out ? 'bg-white/10 text-white/85' : 'bg-fundo text-tinta/75'}`}>“{m.transcript}”</p>
+            )}
+            {m.type === 'audio' && m.media && !m.transcript && features?.transcribe && (
+              <button
+                type="button"
+                onClick={() => actions.onTranscribe(m)}
+                className={`mb-1 flex items-center gap-1 self-start rounded-full px-2 py-0.5 text-[12px] font-medium ${out ? 'text-white/80 hover:bg-white/10' : 'text-bordo hover:bg-bordo/[0.06]'}`}
+              >
+                <ScrollText className="size-3.5" /> Transcrever
+              </button>
             )}
             {m.type === 'contato' && <ContactCard m={m} />}
             {m.type === 'localizacao' && <LocationCard m={m} />}
             {m.body && !special && (
               <p className="whitespace-pre-wrap break-words text-[14.5px] leading-[1.35]">
-                <Highlighted text={m.body} term={search} />
+                <RichText text={m.body} term={search} out={out} />
                 {/* Espaço reservado para a hora não encostar no texto. */}
                 <span className={`inline-block ${timeSpace}`} aria-hidden />
+                {m.editedAt && <span className="inline-block w-[3.25rem]" aria-hidden />}
               </p>
             )}
           </>
@@ -283,15 +374,17 @@ export function MessageBubble({
             </span>
           )}
           {out && m.sentBy && <span>{m.sentBy.name.split(' ')[0]} ·</span>}
+          {m.editedAt && !m.deleted && <span>editada ·</span>}
           {hourOf(m.createdAt)}
           {out && !m.deleted && <StatusIcon status={m.status} />}
           {delivery && <span title="Tempo até chegar no celular da cliente">· {delivery}</span>}
         </p>
         {m.status === 'falhou' && (
           <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 text-[11px] font-medium">
-            <span className="mr-auto">Não enviada</span>
+            <span className="mr-auto">{m.queued ? '⏳ Na fila: sai quando o WhatsApp reconectar' : 'Não enviada'}</span>
             <button
               type="button"
+              hidden={m.queued}
               onClick={() => actions.onRetry(m)}
               className="rounded-full bg-white px-2.5 py-1 text-[12px] font-semibold text-bordo shadow-sm hover:bg-rosa-claro/40"
             >
@@ -351,6 +444,14 @@ export function MessageBubble({
                 <Forward className="size-4 text-tinta/60" /> Encaminhar
               </button>
             )}
+            {canEdit && (
+              <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onEdit(m), close())}>
+                <Pencil className="size-4 text-tinta/60" /> Editar
+              </button>
+            )}
+            <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onSelect(m), close())}>
+              <CheckSquare className="size-4 text-tinta/60" /> Selecionar
+            </button>
             {!m.deleted && (
               <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onPin(m), close())}>
                 <Pin className="size-4 text-tinta/60" /> {m.pinned ? 'Desafixar' : 'Fixar'}
@@ -379,6 +480,9 @@ export function MessageBubble({
                 <Download className="size-4 text-tinta/60" /> Baixar arquivo
               </a>
             )}
+            <button type="button" role="menuitem" className={itemCls} onClick={() => (actions.onDeleteForMe(m), close())}>
+              <Eraser className="size-4 text-tinta/60" /> Apagar para mim
+            </button>
             {canDelete && (
               <button type="button" role="menuitem" className={`${itemCls} text-bordo`} onClick={() => (actions.onDelete(m), close())}>
                 <Trash2 className="size-4" /> Apagar para todos

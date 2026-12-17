@@ -13,8 +13,9 @@ const fullDate = (iso: string) =>
 const nameOf = (c: Conversation) => c.client?.name ?? c.contactName ?? formatPhone(c.phone);
 const resumo = (m: ChatMessage) => m.body || MESSAGE_TYPE_PLACEHOLDER[m.type] || 'Mensagem';
 
-/** Encaminhar para até 10 conversas, como no WhatsApp. */
-export function ForwardDialog({ message, onClose, onDone }: { message: ChatMessage; onClose: () => void; onDone: (sent: number) => void }) {
+/** Encaminhar uma ou várias mensagens para até 10 conversas, como no WhatsApp. */
+export function ForwardDialog({ messages, onClose, onDone }: { messages: ChatMessage[]; onClose: () => void; onDone: (sent: number) => void }) {
+  const message = messages[0]!;
   const [list, setList] = useState<Conversation[] | null>(null);
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
@@ -37,11 +38,11 @@ export function ForwardDialog({ message, onClose, onDone }: { message: ChatMessa
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ sent: number }>(`/whatsapp/messages/${message.id}/forward`, {
-        method: 'POST',
-        body: { conversationIds: chosen },
-      });
-      onDone(r.sent);
+      // Em ordem, uma de cada vez (como chegaram na conversa).
+      for (const m of messages) {
+        await api<{ sent: number }>(`/whatsapp/messages/${m.id}/forward`, { method: 'POST', body: { conversationIds: chosen } });
+      }
+      onDone(chosen.length);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -50,9 +51,11 @@ export function ForwardDialog({ message, onClose, onDone }: { message: ChatMessa
   }
 
   return (
-    <Modal title="Encaminhar mensagem" onClose={onClose}>
+    <Modal title={messages.length > 1 ? `Encaminhar ${messages.length} mensagens` : 'Encaminhar mensagem'} onClose={onClose}>
       {error && <Alert>{error}</Alert>}
-      <p className="mb-3 line-clamp-2 rounded-xl bg-fundo px-3 py-2 text-sm text-tinta/70">{resumo(message)}</p>
+      <p className="mb-3 line-clamp-2 rounded-xl bg-fundo px-3 py-2 text-sm text-tinta/70">
+        {messages.length > 1 ? messages.map(resumo).join(' · ') : resumo(message)}
+      </p>
       <SearchField placeholder="Buscar conversa" aria-label="Buscar conversa para encaminhar" value={q} onChange={(e) => setQ(e.target.value)} />
       <ul className="-mx-2 max-h-[45dvh] overflow-y-auto">
         {list?.length === 0 && <li className="px-2 py-6 text-center text-sm text-tinta/45">Nenhuma outra conversa.</li>}

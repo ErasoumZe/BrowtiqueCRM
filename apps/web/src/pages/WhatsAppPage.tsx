@@ -1,4 +1,15 @@
-import { formatPhone, MESSAGE_TYPE_PLACEHOLDER, previewLabel, type ChatMessage, type Conversation, type Tag, type WhatsAppStatus } from '@browtique/shared';
+import {
+  EPHEMERAL_OPTIONS,
+  formatPhone,
+  isMuted,
+  MESSAGE_TYPE_PLACEHOLDER,
+  MUTE_OPTIONS,
+  previewLabel,
+  type ChatMessage,
+  type Conversation,
+  type Tag,
+  type WhatsAppStatus,
+} from '@browtique/shared';
 import { STAGE_COLOR } from '../components/funnel/stageUi';
 import { TAG_STYLE } from '../components/whatsapp/tagUi';
 
@@ -29,10 +40,23 @@ import {
   X,
   Bell,
   BellOff,
+  Archive,
+  ArchiveRestore,
+  Ban,
+  CalendarSearch,
+  CheckSquare,
+  Copy,
+  Eraser,
+  Forward as ForwardIcon,
+  Star,
+  Timer,
+  Trash2,
+  UserRound,
+  Users,
 } from 'lucide-react';
 import { notifySupported, useNotifyPref } from '../components/whatsapp/notify';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, errorMessage } from '../api';
 import { useAuth } from '../auth';
 import { CHAT_PATTERN, CHAT_PATTERN_SIZE } from '../brand/chatPattern';
@@ -47,18 +71,31 @@ import { ConversationAvatar, displayName } from '../components/whatsapp/Conversa
 import { ConnectionDialog, NewConversationDialog, PROVIDER_LABEL, SimulatorDialog } from '../components/whatsapp/Dialogs';
 import { useWhatsAppEvents } from '../components/whatsapp/events';
 import { MessageBubble, type BubbleActions } from '../components/whatsapp/MessageBubble';
+import { EditMessageDialog, PollDialog } from '../components/whatsapp/ChatExtraDialogs';
 
-type Filter = 'todas' | 'nao_lidas' | 'minhas' | 'sem_atendimento' | 'robo';
+type Filter = 'todas' | 'nao_lidas' | 'minhas' | 'sem_atendimento' | 'robo' | 'grupos' | 'arquivadas';
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'todas', label: 'Todas' },
   { value: 'nao_lidas', label: 'Não lidas' },
   { value: 'minhas', label: 'Minhas' },
   { value: 'sem_atendimento', label: 'Sem atendente' },
   { value: 'robo', label: 'Robô atendendo' },
+  { value: 'grupos', label: 'Grupos' },
+  { value: 'arquivadas', label: 'Arquivadas' },
 ];
+const PAGE = 100;
+
+/** "visto por último hoje às 14:05" / "ontem às 9:10" / "12/12 às 18:00". */
+function lastSeenLabel(iso: string) {
+  const time = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  if (dayKey(iso) === dayKey(new Date().toISOString())) return `visto por último hoje às ${time}`;
+  if (dayKey(iso) === dayKey(new Date(Date.now() - 86_400_000).toISOString())) return `visto por último ontem às ${time}`;
+  return `visto por último em ${new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' }).format(new Date(iso))} às ${time}`;
+}
 type Features = WhatsAppStatus['features'] | undefined;
 
 const TZ = 'America/Sao_Paulo';
+
 const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(iso));
 
 function shortWhen(iso: string | null) {
@@ -76,6 +113,8 @@ function dayLabel(iso: string) {
   if (key === dayKey(new Date(Date.now() - 86_400_000).toISOString())) return 'Ontem';
   return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
 }
+
+type Presence = { online: boolean; lastSeen: string | null };
 
 /** "Digitando…" das clientes, por conversa; some sozinho se o aviso de parar não chegar. */
 function useTyping() {
@@ -95,12 +134,14 @@ function ConversationList({
   typing,
   avatars,
   onPin,
+  onArchive,
 }: {
   conversations: Conversation[];
   selectedId: string | undefined;
   typing: Record<string, boolean>;
   avatars: boolean;
   onPin: (c: Conversation) => void;
+  onArchive: (c: Conversation) => void;
 }) {
   if (conversations.length === 0) {
     return <p className="px-5 py-10 text-center text-sm text-tinta/45">Nenhuma conversa por aqui.</p>;
@@ -112,24 +153,31 @@ function ConversationList({
         return (
           <li key={c.id} className="group relative">
             <Link
-              to={`/whatsapp/${c.id}`}
+              to={c.searchHit ? `/whatsapp/${c.id}?msg=${c.searchHit.messageId}` : `/whatsapp/${c.id}`}
               aria-current={active ? 'true' : undefined}
               className={`flex items-center gap-3 px-3 py-2.5 transition ${active ? 'bg-rosa-claro/25' : 'hover:bg-tinta/[0.035]'}`}
             >
               <span className="privado flex shrink-0"><ConversationAvatar conversation={c} enabled={avatars} className="size-12 text-[15px]" /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className={`privado min-w-0 flex-1 truncate text-[15.5px] ${c.unreadCount ? 'font-semibold' : ''}`}>{displayName(c)}</span>
+                  <span className={`privado flex min-w-0 flex-1 items-center gap-1 truncate text-[15.5px] ${c.unreadCount ? 'font-semibold' : ''}`}>
+                    {c.isGroup && <Users className="size-3.5 shrink-0 text-tinta/45" aria-label="Grupo" />}
+                    <span className="truncate">{displayName(c)}</span>
+                  </span>
                   <span className={`shrink-0 text-xs ${c.unreadCount ? 'font-semibold text-bordo' : 'text-tinta/45'}`}>{shortWhen(c.lastMessageAt)}</span>
                 </span>
                 <span className="mt-0.5 flex items-center gap-1.5">
                   {typing[c.id] ? (
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-rosa">digitando…</span>
+                  ) : c.searchHit ? (
+                    <span className="privado min-w-0 flex-1 truncate text-sm text-tinta/70">🔎 {c.searchHit.body}</span>
                   ) : (
                     <span className={`privado min-w-0 flex-1 truncate text-sm ${c.unreadCount ? 'text-tinta/80' : 'text-tinta/50'}`}>
                       {previewLabel(c.lastMessagePreview) || 'Sem mensagens'}
                     </span>
                   )}
+                  {isMuted(c) && <BellOff className="size-3.5 shrink-0 text-tinta/40" aria-label="Silenciada" />}
+                  {c.blocked && <Ban className="size-3.5 shrink-0 text-tinta/40" aria-label="Bloqueado" />}
                   {c.attention && <AlertTriangle className="size-3.5 shrink-0 text-[#b07d12]" aria-label={c.attention.text} />}
                   {c.pinned && <Pin className="size-3.5 shrink-0 rotate-45 text-tinta/40" aria-label="Fixada" />}
                   {c.unreadCount > 0 && (
@@ -152,15 +200,26 @@ function ConversationList({
                 )}
               </span>
             </Link>
-            <button
-              type="button"
-              onClick={() => onPin(c)}
-              aria-label={c.pinned ? `Desafixar ${displayName(c)}` : `Fixar ${displayName(c)}`}
-              title={c.pinned ? 'Desafixar' : 'Fixar no topo'}
-              className="absolute top-2 right-2 hidden rounded-full bg-white p-1.5 text-tinta/50 shadow-sm ring-1 ring-linha group-hover:block hover:text-bordo"
-            >
-              <Pin className={`size-3.5 ${c.pinned ? '' : 'rotate-45'}`} />
-            </button>
+            <span className="absolute top-2 right-2 hidden gap-1 group-hover:flex">
+              <button
+                type="button"
+                onClick={() => onArchive(c)}
+                aria-label={c.archived ? `Desarquivar ${displayName(c)}` : `Arquivar ${displayName(c)}`}
+                title={c.archived ? 'Desarquivar' : 'Arquivar'}
+                className="rounded-full bg-white p-1.5 text-tinta/50 shadow-sm ring-1 ring-linha hover:text-bordo"
+              >
+                {c.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => onPin(c)}
+                aria-label={c.pinned ? `Desafixar ${displayName(c)}` : `Fixar ${displayName(c)}`}
+                title={c.pinned ? 'Desafixar' : 'Fixar no topo'}
+                className="rounded-full bg-white p-1.5 text-tinta/50 shadow-sm ring-1 ring-linha hover:text-bordo"
+              >
+                <Pin className={`size-3.5 ${c.pinned ? '' : 'rotate-45'}`} />
+              </button>
+            </span>
           </li>
         );
       })}
@@ -180,11 +239,13 @@ function Thread({
   conversation,
   features,
   typing,
+  presence,
   onChanged,
 }: {
   conversation: Conversation;
   features: Features;
   typing: boolean;
+  presence: Presence | undefined;
   onChanged: () => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
@@ -192,7 +253,16 @@ function Thread({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
-  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage[] | null>(null);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Selecionar várias: ids marcados (null = fora do modo de seleção).
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  // Divisória "não lidas": quantas estavam sem ler quando a conversa abriu.
+  const [unreadMark, setUnreadMark] = useState(conversation.unreadCount);
+  const [params, setParams] = useSearchParams();
+  const isAdminUser = useAuth().me?.role === 'admin';
   const [info, setInfo] = useState<ChatMessage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState(false);
@@ -205,6 +275,7 @@ function Thread({
   // Muda quando chega evento da conversa: recarrega as cobranças em aberto.
   const [chargesKey, setChargesKey] = useState(0);
   const { me } = useAuth();
+  const navigateTo = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
   const keepFromBottom = useRef<number | null>(null);
   const id = conversation.id;
@@ -232,6 +303,9 @@ function Thread({
     setMessages(null);
     setError(null);
     setReplyTo(null);
+    setSelection(null);
+    setMenuOpen(false);
+    setUnreadMark(conversation.unreadCount);
     setSearchOpen(false);
     setTerm('');
     setHasMore(true);
@@ -306,6 +380,44 @@ function Thread({
     setTimeout(() => setFlash(null), 1500);
   }
 
+  // Veio da busca da lista (?msg=…): abre direto na mensagem encontrada.
+  const target = params.get('msg');
+  useEffect(() => {
+    if (!target || !messages) return;
+    void jump(target);
+    params.delete('msg');
+    setParams(params, { replace: true });
+  }, [target, messages === null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Ir para uma data: carrega as mais antigas até chegar no dia e vai até a primeira mensagem dele. */
+  async function goToDate(date: string) {
+    if (!date) return;
+    let list = messages ?? [];
+    for (let i = 0; i < 40 && hasMore && (!list.length || dayKey(list[0]!.createdAt) > date); i++) {
+      const older = await api<ChatMessage[]>(`/whatsapp/conversations/${id}/messages?before=${encodeURIComponent(list[0]!.createdAt)}`);
+      setHasMore(older.length >= 50);
+      list = [...older.filter((m) => !list.some((p) => p.id === m.id)), ...list];
+      setMessages(list);
+      if (older.length < 50) break;
+    }
+    const first = list.find((m) => dayKey(m.createdAt) >= date);
+    if (first) {
+      await new Promise((r) => setTimeout(r, 80));
+      void jump(first.id);
+    } else setNotice('Nenhuma mensagem nessa data.');
+  }
+
+  // Onde fica a divisória "mensagens não lidas": antes da N-ésima recebida, contando do fim.
+  const unreadStart = useMemo(() => {
+    if (!messages || unreadMark <= 0) return null;
+    let count = 0;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i]!.direction === 'in') count++;
+      if (count === unreadMark) return messages[i]!.id;
+    }
+    return messages[0]?.id ?? null;
+  }, [messages, unreadMark]);
+
   const matches = useMemo(() => {
     const q = term.trim().toLowerCase();
     if (!q || !messages) return [];
@@ -341,7 +453,34 @@ function Thread({
         setError(errorMessage(err));
       }
     },
-    onForward: (m) => setForwarding(m),
+    onForward: (m) => setForwarding([m]),
+    onEdit: (m) => setEditing(m),
+    onDeleteForMe: async (m) => {
+      if (!window.confirm('Apagar esta mensagem para você? Ela some do sistema; a cliente continua vendo.')) return;
+      try {
+        await api('/whatsapp/messages/delete-for-me', { method: 'POST', body: { messageIds: [m.id] } });
+        setMessages((prev) => prev?.filter((x) => x.id !== m.id) ?? prev);
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
+    onSelect: (m) =>
+      setSelection((sel) => {
+        const next = new Set(sel ?? []);
+        if (next.has(m.id)) next.delete(m.id);
+        else next.add(m.id);
+        return next;
+      }),
+    onTranscribe: async (m) => {
+      setNotice('Transcrevendo o áudio…');
+      try {
+        replace(await api<ChatMessage>(`/whatsapp/messages/${m.id}/transcribe`, { method: 'POST' }));
+        setNotice(null);
+      } catch (err) {
+        setNotice(null);
+        setError(errorMessage(err));
+      }
+    },
     onRetry: async (m) => {
       setError(null);
       replace({ ...m, status: 'pendente' });
@@ -382,6 +521,40 @@ function Thread({
     },
   };
   const pinned = messages?.find((m) => m.pinned && !m.deleted) ?? null;
+  const chosen = messages?.filter((m) => selection?.has(m.id)) ?? [];
+
+  /** Ações de várias mensagens selecionadas. */
+  async function bulk(kind: 'star' | 'delete' | 'copy') {
+    if (!chosen.length) return;
+    try {
+      if (kind === 'copy') {
+        await navigator.clipboard?.writeText(chosen.filter((m) => m.body).map((m) => m.body).join('\n'));
+        setNotice(`${chosen.length} mensagem(ns) copiada(s).`);
+      } else if (kind === 'star') {
+        const starred = !chosen.every((m) => m.starred);
+        for (const m of chosen) replace(await api<ChatMessage>(`/whatsapp/messages/${m.id}/star`, { method: 'POST', body: { starred } }));
+      } else {
+        if (!window.confirm(`Apagar ${chosen.length} mensagem(ns) para você? Elas somem do sistema; a cliente continua vendo.`)) return;
+        await api('/whatsapp/messages/delete-for-me', { method: 'POST', body: { messageIds: chosen.map((m) => m.id) } });
+        setMessages((prev) => prev?.filter((x) => !selection?.has(x.id)) ?? prev);
+      }
+      setSelection(null);
+      setTimeout(() => setNotice(null), 2500);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  /** Opções da conversa (menu ⋮). */
+  async function manage(path: string, body?: unknown, method: 'POST' | 'DELETE' = 'POST') {
+    setMenuOpen(false);
+    try {
+      await api(`/whatsapp/conversations/${id}${path}`, { method, ...(body ? { body } : {}) });
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   function onSent(sent?: ChatMessage) {
     if (sent) setMessages((prev) => (prev && !prev.some((m) => m.id === sent.id) ? [...prev, sent] : prev));
@@ -392,11 +565,16 @@ function Thread({
 
   const subtitle = typing
     ? 'digitando…'
-    : [
-        formatPhone(conversation.phone),
-        conversation.client ? 'cliente' : 'ainda não é cliente',
-        conversation.assignedTo ? `com ${conversation.assignedTo.name.split(' ')[0]}` : 'ninguém assumiu',
-      ].join(' · ');
+    : conversation.isGroup
+      ? 'Grupo'
+      : presence?.online
+        ? 'online'
+        : [
+            presence?.lastSeen ? lastSeenLabel(presence.lastSeen) : formatPhone(conversation.phone),
+            conversation.client ? 'cliente' : 'ainda não é cliente',
+            conversation.assignedTo ? `com ${conversation.assignedTo.name.split(' ')[0]}` : 'ninguém assumiu',
+          ].join(' · ');
+  const menuItem = 'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] hover:bg-tinta/[0.05]';
 
   return (
     <div className="relative flex h-full min-h-0">
@@ -409,7 +587,10 @@ function Thread({
             <span className="privado flex shrink-0"><ConversationAvatar conversation={conversation} enabled={features?.avatar ?? false} className="size-10 text-[13px]" /></span>
             <span className="min-w-0">
               <span className="privado block truncate font-semibold">{name}</span>
-              <span className={`block truncate text-xs ${typing ? 'font-medium text-rosa' : 'text-tinta/50'}`}>{subtitle}</span>
+              <span className={`flex items-center gap-1 truncate text-xs ${typing || presence?.online ? 'font-medium text-rosa' : 'text-tinta/50'}`}>
+                {conversation.ephemeralSeconds ? <Timer className="size-3 shrink-0" aria-label="Mensagens temporárias ligadas" /> : null}
+                <span className="truncate">{subtitle}</span>
+              </span>
             </span>
           </button>
           <button
@@ -420,12 +601,110 @@ function Thread({
           >
             <Search className="size-5" />
           </button>
-          <button type="button" aria-label="Mais opções" onClick={() => setPanel(true)} className="rounded-full p-2 text-tinta/60 hover:bg-tinta/[0.06]">
-            <MoreVertical className="size-5" />
-          </button>
+          <span className="relative">
+            <button
+              type="button"
+              aria-label="Mais opções"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              className="rounded-full p-2 text-tinta/60 hover:bg-tinta/[0.06]"
+            >
+              <MoreVertical className="size-5" />
+            </button>
+            {menuOpen && (
+              <div role="menu" className="absolute top-11 right-0 z-30 w-64 rounded-2xl bg-white p-1.5 text-tinta shadow-float ring-1 ring-linha">
+                <button type="button" role="menuitem" className={menuItem} onClick={() => (setMenuOpen(false), setPanel(true))}>
+                  <UserRound className="size-4 text-tinta/60" /> {conversation.isGroup ? 'Dados do grupo' : 'Dados do contato'}
+                </button>
+                <button type="button" role="menuitem" className={menuItem} onClick={() => (setMenuOpen(false), setSelection(new Set()))}>
+                  <CheckSquare className="size-4 text-tinta/60" /> Selecionar mensagens
+                </button>
+                <button type="button" role="menuitem" className={menuItem} onClick={() => void manage('/archive', { archived: !conversation.archived })}>
+                  {conversation.archived ? <ArchiveRestore className="size-4 text-tinta/60" /> : <Archive className="size-4 text-tinta/60" />}
+                  {conversation.archived ? 'Desarquivar' : 'Arquivar'}
+                </button>
+                {isMuted(conversation) ? (
+                  <button type="button" role="menuitem" className={menuItem} onClick={() => void manage('/mute', { hours: 0 })}>
+                    <Bell className="size-4 text-tinta/60" /> Tirar o silêncio
+                  </button>
+                ) : (
+                  <div className="px-3 py-1.5">
+                    <p className="mb-1 flex items-center gap-3 text-[14px]">
+                      <BellOff className="size-4 text-tinta/60" /> Silenciar por
+                    </p>
+                    <div className="flex gap-1 pl-7">
+                      {MUTE_OPTIONS.map((o) => (
+                        <button key={o.hours} type="button" onClick={() => void manage('/mute', { hours: o.hours })} className="rounded-full bg-tinta/[0.06] px-2 py-1 text-[12px] hover:bg-rosa-claro/40">
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {features?.ephemeral && (
+                  <div className="px-3 py-1.5">
+                    <p className="mb-1 flex items-center gap-3 text-[14px]">
+                      <Timer className="size-4 text-tinta/60" /> Mensagens temporárias
+                    </p>
+                    <div className="flex flex-wrap gap-1 pl-7">
+                      {EPHEMERAL_OPTIONS.map((o) => (
+                        <button
+                          key={o.seconds}
+                          type="button"
+                          onClick={() => void manage('/ephemeral', { seconds: o.seconds })}
+                          className={`rounded-full px-2 py-1 text-[12px] ${(conversation.ephemeralSeconds ?? 0) === o.seconds ? 'bg-bordo text-white' : 'bg-tinta/[0.06] hover:bg-rosa-claro/40'}`}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {features?.block && !conversation.isGroup && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={menuItem}
+                    onClick={() =>
+                      (conversation.blocked || window.confirm(`Bloquear ${name}? Ela não consegue mais mandar mensagem nem ligar para o studio.`)) &&
+                      void manage('/block', { blocked: !conversation.blocked })
+                    }
+                  >
+                    <Ban className="size-4 text-tinta/60" /> {conversation.blocked ? 'Desbloquear' : 'Bloquear'}
+                  </button>
+                )}
+                {isAdminUser && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`${menuItem} text-bordo`}
+                      onClick={() =>
+                        window.confirm('Limpar a conversa? Todas as mensagens somem do sistema (o contato continua). Não dá para desfazer.') &&
+                        void manage('/clear').then(() => setMessages([]))
+                      }
+                    >
+                      <Eraser className="size-4" /> Limpar conversa
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`${menuItem} text-bordo`}
+                      onClick={() =>
+                        window.confirm(`Apagar a conversa com ${name}? Mensagens, notas e etiquetas somem do sistema (não apaga do celular). Não dá para desfazer.`) &&
+                        void manage('', undefined, 'DELETE').then(() => navigateTo('/whatsapp'))
+                      }
+                    >
+                      <Trash2 className="size-4" /> Apagar conversa
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </span>
         </header>
 
-        {me?.screens.includes('funil') && <StageBar key={conversation.id} phone={conversation.phone} name={name} />}
+        {me?.screens.includes('funil') && !conversation.isGroup && <StageBar key={conversation.id} phone={conversation.phone} name={name} />}
 
         {/* Mensagem fixada no topo, como no WhatsApp: tocar leva até ela. */}
         {pinned && (
@@ -459,6 +738,10 @@ function Thread({
               className="h-9 min-w-0 flex-1 bg-transparent text-[15px] outline-none"
             />
             {term && <span className="text-xs text-tinta/50 tabular-nums">{matches.length ? `${hit + 1} de ${matches.length}` : 'nada'}</span>}
+            <label className="flex items-center gap-1 rounded-full px-1.5 text-tinta/60 hover:bg-tinta/[0.06]" title="Ir para uma data">
+              <CalendarSearch className="size-4" />
+              <input type="date" aria-label="Ir para a data" onChange={(e) => void goToDate(e.target.value)} className="w-[8.5rem] bg-transparent text-[13px] outline-none" />
+            </label>
             <button type="button" aria-label="Resultado anterior" onClick={() => nextHit(1)} className="rounded-full p-1 text-tinta/60 hover:bg-tinta/[0.06]">
               <ChevronUp className="size-4" />
             </button>
@@ -504,6 +787,13 @@ function Thread({
               const first = newDay || prev?.direction !== m.direction;
               return (
                 <div key={m.id}>
+                  {m.id === unreadStart && (
+                    <p className="my-3 text-center" role="separator">
+                      <span className="rounded-full bg-white/95 px-3 py-1 text-[12px] font-semibold text-bordo shadow-sm">
+                        {unreadMark} {unreadMark === 1 ? 'mensagem não lida' : 'mensagens não lidas'}
+                      </span>
+                    </p>
+                  )}
                   {newDay && (
                     <p className="my-3 text-center">
                       <span className="rounded-lg bg-white/95 px-3 py-1.5 text-[12px] font-medium text-tinta/60 shadow-sm">{dayLabel(m.createdAt)}</span>
@@ -518,6 +808,9 @@ function Thread({
                       search={term.trim()}
                       flash={flash === m.id}
                       actions={actions}
+                      selecting={selection !== null}
+                      selected={selection?.has(m.id) ?? false}
+                      group={conversation.isGroup}
                     />
                   </div>
                 </div>
@@ -545,18 +838,74 @@ function Thread({
         <PendingCharges conversationId={id} compact refreshKey={chargesKey} onChanged={onChanged} />
         <ConversationBars conversation={conversation} refreshKey={chargesKey} onChanged={onChanged} />
         {error && <p className="bg-white px-4 pt-2 text-sm text-bordo">{error}</p>}
-        <Composer conversationId={id} onSent={onSent} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} contactName={name} />
+        {selection !== null ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-linha/70 bg-white px-3 py-2.5">
+            <button type="button" aria-label="Cancelar seleção" onClick={() => setSelection(null)} className="rounded-full p-1.5 text-tinta/60 hover:bg-tinta/[0.06]">
+              <X className="size-5" />
+            </button>
+            <span className="mr-auto text-sm font-medium">{chosen.length} selecionada{chosen.length === 1 ? '' : 's'}</span>
+            <Button variant="ghost" disabled={!chosen.length} onClick={() => setForwarding(chosen)}>
+              <ForwardIcon className="size-4" /> Encaminhar
+            </Button>
+            <Button variant="ghost" disabled={!chosen.length} onClick={() => void bulk('star')}>
+              <Star className="size-4" /> Favoritar
+            </Button>
+            <Button variant="ghost" disabled={!chosen.length} onClick={() => void bulk('copy')}>
+              <Copy className="size-4" /> Copiar
+            </Button>
+            <Button variant="ghost" disabled={!chosen.length} onClick={() => void bulk('delete')}>
+              <Eraser className="size-4" /> Apagar para mim
+            </Button>
+          </div>
+        ) : conversation.blocked ? (
+          <div className="flex shrink-0 items-center justify-center gap-3 border-t border-linha/70 bg-white px-3 py-3 text-sm text-tinta/70">
+            <Ban className="size-4" /> Contato bloqueado: ele não consegue mandar mensagem.
+            <Button variant="ghost" onClick={() => void manage('/block', { blocked: false })}>
+              Desbloquear
+            </Button>
+          </div>
+        ) : (
+          <Composer
+            conversationId={id}
+            onSent={onSent}
+            replyTo={replyTo}
+            onCancelReply={() => setReplyTo(null)}
+            contactName={name}
+            onPoll={features?.poll ? () => setPollOpen(true) : undefined}
+          />
+        )}
       </div>
 
       {/* Coluna das respostas rápidas (computador largo); fica vazia e some quando o painel está fechado. */}
       <div id="qr-dock" className="hidden w-[320px] shrink-0 flex-col border-l border-linha/70 xl:flex xl:empty:hidden 2xl:w-[340px]" />
 
+      {editing && (
+        <EditMessageDialog
+          message={editing}
+          onClose={() => setEditing(null)}
+          onDone={(m) => {
+            setEditing(null);
+            replace(m);
+          }}
+        />
+      )}
+      {pollOpen && (
+        <PollDialog
+          conversationId={id}
+          onClose={() => setPollOpen(false)}
+          onSent={(m) => {
+            setPollOpen(false);
+            onSent(m);
+          }}
+        />
+      )}
       {forwarding && (
         <ForwardDialog
-          message={forwarding}
+          messages={forwarding}
           onClose={() => setForwarding(null)}
           onDone={(sent) => {
             setForwarding(null);
+            setSelection(null);
             setNotice(`Encaminhada para ${sent} ${sent === 1 ? 'conversa' : 'conversas'}.`);
             setTimeout(() => setNotice(null), 3500);
             onChanged();
@@ -590,6 +939,8 @@ export function WhatsAppPage() {
   const [dialog, setDialog] = useState<'new' | 'sim' | 'connection' | null>(null);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [typing, setTyping] = useTyping();
+  const [presence, setPresence] = useState<Record<string, Presence>>({});
+  const [hasMoreConvs, setHasMoreConvs] = useState(false);
   const navigateTo = useNavigate();
 
   // Atalhos: Ctrl+K busca · Alt+↑/↓ conversa anterior/próxima · Alt+1…5 filtros.
@@ -623,7 +974,9 @@ export function WhatsAppPage() {
     try {
       const params = new URLSearchParams({ q, filter });
       if (tab) params.set(tab.kind, tab.id);
-      setConversations(await api<Conversation[]>(`/whatsapp/conversations?${params}`));
+      const first = await api<Conversation[]>(`/whatsapp/conversations?${params}`);
+      setConversations(first);
+      setHasMoreConvs(first.length >= PAGE);
       api<StageTab[]>('/whatsapp/stage-tabs').then(setStageTabs, () => {});
       api<(Tag & { count: number })[]>('/whatsapp/tags').then(setTags, () => {});
     } catch (err) {
@@ -660,11 +1013,38 @@ export function WhatsAppPage() {
 
   useWhatsAppEvents((e) => {
     if (e.type === 'connection') return loadStatus();
-    if (e.type === 'presence') return setTyping(e.conversationId, e.typing);
+    if (e.type === 'presence') {
+      if (e.online !== undefined || e.lastSeen !== undefined)
+        setPresence((p) => ({ ...p, [e.conversationId]: { online: e.online ?? false, lastSeen: e.lastSeen ?? p[e.conversationId]?.lastSeen ?? null } }));
+      return setTyping(e.conversationId, e.typing);
+    }
     // Mensagem nova da conversa encerra o "digitando…".
     if (e.type === 'message') setTyping(e.conversationId, false);
     refresh();
   });
+
+  async function toggleArchive(c: Conversation) {
+    try {
+      await api(`/whatsapp/conversations/${c.id}/archive`, { method: 'POST', body: { archived: !c.archived } });
+      refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  /** Mais de 100 conversas: busca a próxima página. */
+  async function loadMore() {
+    if (!conversations) return;
+    try {
+      const params = new URLSearchParams({ q, filter, offset: String(conversations.length) });
+      if (tab) params.set(tab.kind, tab.id);
+      const more = await api<Conversation[]>(`/whatsapp/conversations?${params}`);
+      setConversations([...conversations, ...more.filter((c) => !conversations.some((x) => x.id === c.id))]);
+      setHasMoreConvs(more.length >= PAGE);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   async function togglePin(c: Conversation) {
     try {
@@ -801,7 +1181,7 @@ export function WhatsAppPage() {
       <div className="card flex min-h-[420px] overflow-hidden lg:min-h-0 lg:flex-1">
         <aside className={`flex w-full min-w-0 flex-col border-linha/70 lg:w-[340px] lg:shrink-0 lg:border-r xl:w-[380px] ${id ? 'hidden lg:flex' : 'flex'}`}>
           <div className="space-y-2.5 border-b border-linha/70 p-3 [&>div]:mb-0">
-            <SearchField placeholder="Buscar nome ou telefone (Ctrl+K)" title="Atalhos: Ctrl+K busca · Alt+↑/↓ muda de conversa · Alt+1…5 filtros" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
+            <SearchField placeholder="Buscar nome, telefone ou mensagem (Ctrl+K)" title="Atalhos: Ctrl+K busca · Alt+↑/↓ muda de conversa · Alt+1…5 filtros" aria-label="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} />
             {/* Filtros quebram linha em vez de cortar. */}
             <div role="tablist" aria-label="Filtro" className="flex flex-wrap gap-1.5">
               {FILTERS.map((f) => (
@@ -828,7 +1208,15 @@ export function WhatsAppPage() {
                 typing={typing}
                 avatars={status?.features.avatar ?? false}
                 onPin={(c) => void togglePin(c)}
+                onArchive={(c) => void toggleArchive(c)}
               />
+            )}
+            {hasMoreConvs && (
+              <p className="p-3 text-center">
+                <Button variant="ghost" onClick={() => void loadMore()}>
+                  Carregar mais conversas
+                </Button>
+              </p>
             )}
           </div>
         </aside>
@@ -842,7 +1230,13 @@ export function WhatsAppPage() {
           }`}
         >
           {selected ? (
-            <Thread conversation={selected} features={status?.features} typing={typing[selected.id] ?? false} onChanged={refresh} />
+            <Thread
+              conversation={selected}
+              features={status?.features}
+              typing={typing[selected.id] ?? false}
+              presence={presence[selected.id]}
+              onChanged={refresh}
+            />
           ) : (
             <div className="flex h-full items-center justify-center bg-[#f3ebe1] p-8" style={{ backgroundImage: CHAT_PATTERN, backgroundSize: CHAT_PATTERN_SIZE }}>
               <Empty icon={<MessageCircle className="size-8" strokeWidth={1.5} />}>Escolha uma conversa para responder.</Empty>

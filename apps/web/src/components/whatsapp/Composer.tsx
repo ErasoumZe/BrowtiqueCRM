@@ -10,7 +10,7 @@ import {
   type QuickReplyProgress,
   type QuickReplyStep,
 } from '@browtique/shared';
-import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, Sparkles, Undo2, X, Zap } from 'lucide-react';
+import { CalendarClock, Camera, FileText, Landmark, Sticker, UserRound, Headphones, Image as ImageIcon, Paperclip, SendHorizontal, Smile, Sparkles, Undo2, X, Zap, BarChart3 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, errorMessage, upload } from '../../api';
@@ -62,6 +62,7 @@ export function Composer({
   replyTo,
   onCancelReply,
   contactName,
+  onPoll,
 }: {
   conversationId: string;
   onSent: (m?: ChatMessage) => void;
@@ -69,9 +70,13 @@ export function Composer({
   replyTo: ChatMessage | null;
   onCancelReply: () => void;
   contactName: string;
+  /** Abre a criação de enquete (só quando a conexão permite). */
+  onPoll?: () => void;
 }) {
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  // Vídeo curto enviado como GIF (toca sozinho, sem som).
+  const [asGif, setAsGif] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replies, setReplies] = useState<QuickReply[] | null>(null);
@@ -297,6 +302,7 @@ export function Composer({
         const form = new FormData();
         form.append('caption', body); // os campos vão antes do arquivo
         if (replyTo) form.append('replyToId', replyTo.id);
+        if (asGif && file.type.startsWith('video/')) form.append('gif', '1');
         form.append('file', file);
         sent = await upload<ChatMessage>(`/whatsapp/conversations/${conversationId}/media`, form);
       } else {
@@ -308,6 +314,7 @@ export function Composer({
       if (editedReplyId) void api(`/whatsapp/quick-replies/${editedReplyId}/used`, { method: 'POST' }).catch(() => {});
       setText('');
       setFile(null);
+      setAsGif(false);
       setEditedReplyId(null);
       onCancelReply();
       if (sent.status === 'falhou') setError('A mensagem não saiu: o WhatsApp parece desconectado. Quando reconectar, toque em "Tentar de novo" na própria mensagem.');
@@ -491,6 +498,12 @@ export function Composer({
           <span className="min-w-0 flex-1 text-sm">
             <span className="block truncate font-medium">{file.name}</span>
             <span className="block text-tinta/50">{sizeLabel(file.size)}</span>
+            {file.type.startsWith('video/') && (
+              <label className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-tinta/70">
+                <input type="checkbox" checked={asGif} onChange={(e) => setAsGif(e.target.checked)} className="accent-bordo" />
+                Enviar como GIF (toca sozinho, sem som)
+              </label>
+            )}
           </span>
           <button type="button" aria-label="Remover anexo" onClick={() => setFile(null)} className="rounded-full p-1 text-tinta/50 hover:bg-tinta/[0.06]">
             <X className="size-4" />
@@ -575,6 +588,19 @@ export function Composer({
           >
             <Sticker className="size-5 text-[#02a698]" strokeWidth={2} /> Figurinha
           </button>
+          {onPoll && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAttachMenu(false);
+                onPoll();
+              }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-tinta/[0.05]"
+            >
+              <BarChart3 className="size-5 text-[#ffbc38]" strokeWidth={2} /> Enquete
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

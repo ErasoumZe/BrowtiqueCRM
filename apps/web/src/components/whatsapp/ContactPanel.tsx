@@ -89,6 +89,7 @@ export function ContactPanel({
           )}
         </section>
 
+        {!conversation.isGroup && (
         <section className="mt-2 bg-white py-1">
           {conversation.client ? (
             <Link to={`/clientes/${conversation.client.id}`} className={row}>
@@ -106,6 +107,7 @@ export function ContactPanel({
             </button>
           )}
         </section>
+        )}
 
         <TagsSection conversation={conversation} onChanged={onChanged} />
 
