@@ -66,6 +66,18 @@ export interface Conversation {
   attention: { text: string; at: string } | null;
   /** Etiquetas de interesse. */
   tags: Tag[];
+  /** Arquivada: sai da lista principal (volta sozinha quando chega mensagem nova). */
+  archived: boolean;
+  /** Silenciada até (ISO); "infinity" = sempre. Sem som nem aviso de mensagem nova. */
+  mutedUntil: string | null;
+  /** Contato bloqueado no WhatsApp. */
+  blocked: boolean;
+  /** Conversa de grupo (o "telefone" guarda o identificador do grupo). */
+  isGroup: boolean;
+  /** Mensagens temporárias ligadas: somem depois de tantos segundos. */
+  ephemeralSeconds: number | null;
+  /** Busca no conteúdo: a mensagem que bateu com o termo. */
+  searchHit?: { messageId: string; body: string } | null;
 }
 
 export interface ChatMessage {
@@ -94,7 +106,51 @@ export interface ChatMessage {
   /** Favoritada (estrela) e fixada no topo da conversa: só no sistema, a cliente não vê. */
   starred: boolean;
   pinned: boolean;
+  /** Editada (texto trocado depois de enviado). */
+  editedAt: string | null;
+  /** Em grupo: quem mandou. */
+  sender: { name: string | null; phone: string | null } | null;
+  /** Prévia do link (título, descrição) quando a mensagem tem um endereço. */
+  linkPreview: { url: string; title: string; description: string } | null;
+  /** Vídeo curto que toca sozinho, sem som (GIF). */
+  gif: boolean;
+  /** Áudio transcrito pela IA. */
+  transcript: string | null;
+  /** Esperando o WhatsApp reconectar para sair sozinha. */
+  queued: boolean;
 }
+
+/** Até quando dá para editar uma mensagem enviada (igual ao WhatsApp). */
+export const EDIT_WINDOW_MINUTES = 15;
+export const editMessageSchema = z.object({ text: z.string().trim().min(1, 'Escreva a mensagem.').max(4000, 'Mensagem muito longa.') });
+
+/** Silenciar: 8 horas, 1 semana ou sempre; 0 tira o silêncio. */
+export const MUTE_OPTIONS = [
+  { hours: 8, label: '8 horas' },
+  { hours: 24 * 7, label: '1 semana' },
+  { hours: -1, label: 'Sempre' },
+] as const;
+export const muteSchema = z.object({ hours: z.number().int().min(-1).max(24 * 365) });
+export const isMuted = (c: Pick<Conversation, 'mutedUntil'>, now = Date.now()) =>
+  c.mutedUntil !== null && (c.mutedUntil === 'infinity' || new Date(c.mutedUntil).getTime() > now);
+
+/** Mensagens temporárias: desligado, 24 horas, 7 dias ou 90 dias (as opções do WhatsApp). */
+export const EPHEMERAL_OPTIONS = [
+  { seconds: 0, label: 'Desligadas' },
+  { seconds: 86_400, label: '24 horas' },
+  { seconds: 604_800, label: '7 dias' },
+  { seconds: 7_776_000, label: '90 dias' },
+] as const;
+export const ephemeralSchema = z.object({ seconds: z.union([z.literal(0), z.literal(86_400), z.literal(604_800), z.literal(7_776_000)]) });
+
+/** Enquete feita pela atendente (até 12 opções, como no WhatsApp). */
+export const pollSchema = z.object({
+  question: z.string().trim().min(1, 'Escreva a pergunta.').max(255),
+  options: z.array(z.string().trim().min(1).max(100)).min(2, 'Pelo menos 2 opções.').max(12, 'No máximo 12 opções.'),
+});
+
+/** Várias mensagens de uma vez (selecionar várias). */
+export const bulkSchema = z.object({ messageIds: z.array(z.uuid()).min(1).max(100) });
 
 /** Cartão de contato: o corpo da mensagem guarda "Nome", quebra de linha, "+55telefone". */
 export const contactBody = (name: string, phone: string) => `${name.trim()}\n${phone}`;
@@ -165,13 +221,24 @@ export interface WhatsAppStatus {
   connected: boolean;
   detail: string;
   /** O que esta conexão permite (a tela esconde o resto). */
-  features: { react: boolean; deleteForEveryone: boolean; avatar: boolean; presence: boolean };
+  features: {
+    react: boolean;
+    deleteForEveryone: boolean;
+    avatar: boolean;
+    presence: boolean;
+    edit: boolean;
+    block: boolean;
+    poll: boolean;
+    ephemeral: boolean;
+    /** IA configurada (transcrever áudio). */
+    transcribe: boolean;
+  };
 }
 
 /** Evento de tempo real para as telas abertas. */
 export type WhatsAppEvent =
   | { type: 'message' | 'conversation'; conversationId: string; /** Mensagem nova da cliente (para o aviso de mensagem). */ incoming?: { name: string; preview: string } }
-  | { type: 'presence'; conversationId: string; typing: boolean }
+  | { type: 'presence'; conversationId: string; typing: boolean; /** Online agora; visto por último (ISO), quando a cliente deixa ver. */ online?: boolean; lastSeen?: string | null }
   | { type: 'connection' }
   /** Só na tela: a conexão ao vivo voltou (ou a pessoa voltou para a aba) — buscar de novo o que pode ter chegado. */
   | { type: 'resync' };

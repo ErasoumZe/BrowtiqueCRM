@@ -28,6 +28,7 @@ import {
   deleteForEveryone,
   discardFailedMessage,
   retryMessage,
+  flushQueue,
   markRead,
   pinConversation,
   reactToMessage,
@@ -51,6 +52,7 @@ const listQuery = z.object({
   filter: z.enum(CONVERSATION_FILTERS).default('todas'),
   stageId: z.uuid().optional(),
   tagId: z.uuid().optional(),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 const messagesQuery = z.object({ before: z.iso.datetime().optional() });
 const statusBody = z.object({ status: z.enum(['aberta', 'encerrada']) });
@@ -145,6 +147,11 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
         deleteForEveryone: Boolean(whatsapp.deleteForEveryone),
         avatar: Boolean(whatsapp.profilePicture),
         presence: Boolean(whatsapp.watchPresence),
+        edit: Boolean(whatsapp.editMessage),
+        block: Boolean(whatsapp.setBlocked),
+        poll: Boolean(whatsapp.sendChoice),
+        ephemeral: Boolean(whatsapp.setEphemeral),
+        transcribe: Boolean(ctx.ai?.transcribe),
       },
     };
   });
@@ -166,7 +173,11 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
           async (inbound) => {
             await ingest(ctx, inbound);
           },
-          () => events.emit({ type: 'connection' }),
+          () => {
+            events.emit({ type: 'connection' });
+            // Reconectou: manda o que ficou na fila enquanto estava desconectado.
+            if (live.info().state === 'conectado') void flushQueue(ctx).catch((err) => app.log.error(`[whatsapp] fila: ${(err as Error).message}`));
+          },
         )
         .catch((err) => app.log.error(`[whatsapp] ${(err as Error).message}`));
     });
@@ -198,8 +209,8 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/whatsapp/conversations', async (req) => {
     const user = requireScreen(req, 'whatsapp');
-    const { q, filter, stageId, tagId } = listQuery.parse(req.query);
-    return listConversations(db, { q, filter, userId: user.id, stageId: stageId ?? null, tagId: tagId ?? null });
+    const { q, filter, stageId, tagId, offset } = listQuery.parse(req.query);
+    return listConversations(db, { q, filter, userId: user.id, stageId: stageId ?? null, tagId: tagId ?? null, offset });
   });
 
   app.post('/api/whatsapp/conversations', async (req, reply) => {
@@ -234,7 +245,8 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
     const upload = await readUpload(req);
     const caption = z.string().trim().max(1000).parse(fieldValue(upload.fields, 'caption') ?? '');
     const replyToId = z.uuid().optional().parse(fieldValue(upload.fields, 'replyToId'));
-    return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption, replyToId }));
+    const gif = fieldValue(upload.fields, 'gif') === '1';
+    return reply.status(201).send(await sendUploadedMedia(ctx, user.id, id, { ...upload, caption, replyToId, gif }));
   });
 
   // Figurinha: arquivo WebP novo (multipart) ou reenvio de uma recente ({ messageId }).
@@ -346,7 +358,7 @@ export function registerWhatsAppRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.post('/api/whatsapp/conversations/:id/read', async (req) => {
     requireScreen(req, 'whatsapp');
-    return markRead(db, events, idParams.parse(req.params).id);
+    return markRead(ctx, idParams.parse(req.params).id);
   });
 
   app.post('/api/whatsapp/conversations/:id/assign', async (req) => {

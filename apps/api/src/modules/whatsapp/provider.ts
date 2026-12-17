@@ -34,14 +34,22 @@ export type InboundEvent =
       chat?: string;
       /** Veio do histórico (conversas antigas sincronizadas ao conectar): não dispara avisos nem automações. */
       history?: boolean;
+      /** Grupo: "phone" é o identificador do grupo e aqui vem quem mandou. */
+      group?: { senderName: string | null; senderPhone: string | null; participant: string | null };
+      /** Prévia do link que veio junto com o texto. */
+      linkPreview?: { url: string; title: string; description: string };
+      /** Vídeo que toca sozinho, sem som (GIF). */
+      gif?: boolean;
     }
   | { kind: 'status'; providerMessageId: string; status: MessageStatus }
   /** Reação a uma mensagem; emoji vazio = reação removida. */
   | { kind: 'reaction'; targetId: string; emoji: string; fromMe: boolean }
   /** A mensagem foi apagada para todos. */
   | { kind: 'revoke'; targetId: string }
+  /** A mensagem foi editada (texto novo). */
+  | { kind: 'edit'; targetId: string; text: string }
   /** A cliente está digitando (ou parou). */
-  | { kind: 'presence'; phone: string; typing: boolean };
+  | { kind: 'presence'; phone: string; typing: boolean; online?: boolean; lastSeen?: Date | null };
 
 /** Mensagem já enviada/recebida, como o provedor precisa para citar, reagir ou apagar. */
 export interface MessageRef {
@@ -51,10 +59,21 @@ export interface MessageRef {
   chat: string | null;
   /** Texto, para a citação aparecer no celular da cliente. */
   body: string;
+  /** Em grupo: quem mandou a mensagem (JID do participante). */
+  participant?: string | null;
 }
 
 export interface SendOptions {
   quoted?: MessageRef;
+  /** Mensagens temporárias ligadas na conversa: some depois de tantos segundos. */
+  ephemeral?: number | null;
+}
+
+/** Resultado de um envio: id no provedor, conversa e a prévia do link (quando o WhatsApp gerou). */
+export interface SendResult {
+  providerMessageId: string;
+  chat?: string;
+  linkPreview?: { url: string; title: string; description: string };
 }
 
 /** Arquivo a enviar. */
@@ -71,6 +90,8 @@ export interface OutboundMedia {
   viewOnce?: boolean;
   /** Vídeo redondo (recado em vídeo). */
   round?: boolean;
+  /** Vídeo que toca sozinho, sem som (GIF). */
+  gif?: boolean;
 }
 
 /**
@@ -91,7 +112,7 @@ export interface LiveConnection {
 /** O que o sistema precisa de qualquer conexão com o WhatsApp. */
 export interface WhatsAppProvider {
   readonly name: WaProvider;
-  sendText(phoneE164: string, text: string, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
+  sendText(phoneE164: string, text: string, opts?: SendOptions): Promise<SendResult>;
   sendMedia(phoneE164: string, media: OutboundMedia, opts?: SendOptions): Promise<{ providerMessageId: string; chat?: string }>;
   /**
    * Pergunta com opções para a cliente tocar (ex.: "Sim, confirmo" / "Não, quero remarcar").
@@ -105,6 +126,18 @@ export interface WhatsAppProvider {
   react?(phoneE164: string, target: MessageRef, emoji: string): Promise<void>;
   /** Apaga para todos uma mensagem enviada pelo studio. */
   deleteForEveryone?(phoneE164: string, target: MessageRef): Promise<void>;
+  /** Edita o texto de uma mensagem do studio (até 15 minutos depois, como no WhatsApp). */
+  editMessage?(phoneE164: string, target: MessageRef, text: string): Promise<void>;
+  /** Apaga a mensagem só no celular do studio ("apagar para mim"). */
+  deleteForMe?(phoneE164: string, target: MessageRef, at: Date): Promise<void>;
+  /** Bloqueia ou desbloqueia o contato no WhatsApp. */
+  setBlocked?(phoneE164: string, blocked: boolean): Promise<void>;
+  /** Confirma a leitura (a cliente vê os tiques azuis). */
+  markRead?(phoneE164: string, targets: MessageRef[]): Promise<void>;
+  /** Liga (segundos) ou desliga (0) as mensagens temporárias da conversa. */
+  setEphemeral?(phoneE164: string, seconds: number): Promise<void>;
+  /** Nome de um grupo (pelo identificador). */
+  groupName?(groupId: string): Promise<string | null>;
   /** Foto de perfil da cliente (null se ela esconde ou não tem). */
   profilePicture?(phoneE164: string): Promise<Buffer | null>;
   /** Passa a receber o "digitando…" desta conversa. */
@@ -136,7 +169,11 @@ export function createSimulatorProvider(): WhatsAppProvider & {
   typing: string[];
   reactions: { to: string; target: string; emoji: string }[];
   deleted: string[];
+  /** Ações novas (editar, apagar para mim, bloquear, leitura, temporárias), para os testes conferirem. */
+  ops: { op: string; to: string; target?: string; value?: unknown }[];
   failNext: boolean;
+  /** Finge o WhatsApp desconectado (o envio falha com "WhatsApp desconectado."). */
+  offline: boolean;
 } {
   const provider = {
     name: 'simulador' as const,
@@ -144,8 +181,11 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     typing: [] as string[],
     reactions: [] as { to: string; target: string; emoji: string }[],
     deleted: [] as string[],
+    ops: [] as { op: string; to: string; target?: string; value?: unknown }[],
     failNext: false,
+    offline: false,
     check() {
+      if (provider.offline) throw new ProviderError('WhatsApp desconectado.');
       if (provider.failNext) {
         provider.failNext = false;
         throw new ProviderError('Falha simulada.');
@@ -154,11 +194,13 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     async sendText(to: string, text: string, opts?: SendOptions) {
       provider.check();
       provider.sent.push({ to, text, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}) });
-      return { providerMessageId: `sim-${randomUUID()}` };
+      if (opts?.ephemeral) provider.ops.push({ op: 'ephemeral-send', to, value: opts.ephemeral });
+      const url = /https?:\/\/\S+/.exec(text)?.[0];
+      return { providerMessageId: `sim-${randomUUID()}`, ...(url ? { linkPreview: { url, title: 'Prévia simulada', description: '' } } : {}) };
     },
     async sendMedia(to: string, m: OutboundMedia, opts?: SendOptions) {
       provider.check();
-      provider.sent.push({ to, text: m.caption, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}), media: { kind: m.kind, mime: m.mime, fileName: m.fileName, size: m.data.length, ...(m.viewOnce ? { viewOnce: true } : {}), ...(m.round ? { round: true } : {}) } });
+      provider.sent.push({ to, text: m.caption, ...(opts?.quoted ? { quoted: opts.quoted.providerMessageId } : {}), media: { kind: m.kind, mime: m.mime, fileName: m.fileName, size: m.data.length, ...(m.viewOnce ? { viewOnce: true } : {}), ...(m.round ? { round: true } : {}), ...(m.gif ? { gif: true } : {}) } });
       return { providerMessageId: `sim-${randomUUID()}` };
     },
     async setTyping(to: string, typing: boolean) {
@@ -180,6 +222,27 @@ export function createSimulatorProvider(): WhatsAppProvider & {
     async deleteForEveryone(_to: string, target: MessageRef) {
       provider.deleted.push(target.providerMessageId);
     },
+    async editMessage(to: string, target: MessageRef, text: string) {
+      provider.check();
+      provider.ops.push({ op: 'edit', to, target: target.providerMessageId, value: text });
+    },
+    async deleteForMe(to: string, target: MessageRef) {
+      provider.ops.push({ op: 'delete-for-me', to, target: target.providerMessageId });
+    },
+    async setBlocked(to: string, blocked: boolean) {
+      provider.check();
+      provider.ops.push({ op: 'block', to, value: blocked });
+    },
+    async markRead(to: string, targets: MessageRef[]) {
+      provider.ops.push({ op: 'read', to, value: targets.map((t) => t.providerMessageId) });
+    },
+    async setEphemeral(to: string, seconds: number) {
+      provider.check();
+      provider.ops.push({ op: 'ephemeral', to, value: seconds });
+    },
+    async groupName(groupId: string) {
+      return `Grupo ${groupId.slice(0, 4)}`;
+    },
     parseWebhook(body: unknown): InboundEvent[] {
       const list = Array.isArray(body) ? body : [body];
       return list.flatMap((e): InboundEvent[] => {
@@ -191,11 +254,24 @@ export function createSimulatorProvider(): WhatsAppProvider & {
           return [{ kind: 'reaction', targetId: String(ev.targetId), emoji: String(ev.emoji ?? ''), fromMe: Boolean(ev.fromMe) }];
         }
         if (ev.kind === 'revoke') return [{ kind: 'revoke', targetId: String(ev.targetId) }];
+        if (ev.kind === 'edit') return [{ kind: 'edit', targetId: String(ev.targetId), text: String(ev.text ?? '') }];
         if (ev.kind === 'presence') {
           const p = normalizePhone(String(ev.phone ?? ''));
-          return p ? [{ kind: 'presence', phone: p, typing: Boolean(ev.typing) }] : [];
+          return p
+            ? [
+                {
+                  kind: 'presence',
+                  phone: p,
+                  typing: Boolean(ev.typing),
+                  ...(ev.online !== undefined ? { online: Boolean(ev.online) } : {}),
+                  ...(ev.lastSeen ? { lastSeen: new Date(String(ev.lastSeen)) } : {}),
+                },
+              ]
+            : [];
         }
-        const phone = normalizePhone(String(ev.phone ?? ''));
+        // Grupo: "group" traz o identificador (…@g.us) e quem mandou.
+        const groupId = typeof ev.group === 'string' && ev.group.endsWith('@g.us') ? ev.group : null;
+        const phone = groupId ?? normalizePhone(String(ev.phone ?? ''));
         if (!phone) return [];
         // Nos testes, a mídia vem em base64 no próprio evento.
         const m = ev.media as { mime: string; fileName?: string; base64: string; type: MessageType } | undefined;
@@ -210,6 +286,10 @@ export function createSimulatorProvider(): WhatsAppProvider & {
             fromMe: Boolean(ev.fromMe),
             at: ev.at ? new Date(String(ev.at)) : new Date(),
             ...(ev.history ? { history: true } : {}),
+            ...(groupId
+              ? { group: { senderName: (ev.contactName as string) ?? null, senderPhone: normalizePhone(String(ev.phone ?? '')), participant: null } }
+              : {}),
+            ...(ev.gif ? { gif: true } : {}),
             ...(ev.quotedId ? { quotedId: String(ev.quotedId) } : {}),
             ...(m
               ? { media: { mime: m.mime, fileName: m.fileName ?? null, load: async () => Buffer.from(m.base64, 'base64') } }

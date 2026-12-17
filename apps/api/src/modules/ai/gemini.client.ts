@@ -13,8 +13,16 @@ export function createGeminiAi(env: NodeJS.ProcessEnv = process.env, fetchImpl: 
   const key = env.GEMINI_API_KEY;
   if (!key) return null;
   const model = env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL;
-  return {
-    async complete({ system, prompt, maxTokens = 2000, json = false }) {
+  const client: AiClient = {
+    async transcribe(audio, mime) {
+      return client.complete({
+        system: 'Você transcreve áudios de WhatsApp em português do Brasil. Escreva só o que foi falado, sem comentários. Se não houver fala, responda: (sem fala)',
+        prompt: 'Transcreva este áudio.',
+        maxTokens: 4000,
+        audio: { data: audio, mime: mime.split(';')[0]!.trim() || 'audio/ogg' },
+      });
+    },
+    async complete({ system, prompt, maxTokens = 2000, json = false, audio }) {
       let res: Response;
       try {
         res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -22,10 +30,15 @@ export function createGeminiAi(env: NodeJS.ProcessEnv = process.env, fetchImpl: 
           headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: prompt }, ...(audio ? [{ inlineData: { mimeType: audio.mime, data: audio.data.toString('base64') } }] : [])],
+              },
+            ],
             generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}) },
           }),
-          signal: AbortSignal.timeout(25_000),
+          signal: AbortSignal.timeout(audio ? 90_000 : 25_000),
         });
       } catch {
         throw new AppError(502, 'ai_offline', 'Não consegui falar com a IA. Confira a internet do servidor.');
@@ -53,4 +66,5 @@ export function createGeminiAi(env: NodeJS.ProcessEnv = process.env, fetchImpl: 
       return text;
     },
   };
+  return client;
 }

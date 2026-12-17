@@ -9,10 +9,14 @@ export interface AiRequest {
   maxTokens?: number;
   /** Pede a resposta em JSON (usado pelo robô para entender frases livres). */
   json?: boolean;
+  /** Áudio junto (transcrição; só o Gemini aceita). */
+  audio?: { data: Buffer; mime: string };
 }
 
 export interface AiClient {
   complete(req: AiRequest): Promise<string>;
+  /** Transcreve um áudio (só quem aceita áudio, como o Gemini). */
+  transcribe?(audio: Buffer, mime: string): Promise<string>;
 }
 
 export const AI_MODEL = 'claude-opus-5-5';

@@ -62,9 +62,22 @@ export function quotedIdOf(raw: unknown): string | null {
   return null;
 }
 
-/** Reação ou "apagar para todos": não viram mensagem nova, mexem numa que já existe. */
-export function specialOf(raw: unknown): { kind: 'reaction'; targetId: string; emoji: string } | { kind: 'revoke'; targetId: string } | null {
+/** Reação, "apagar para todos" ou edição: não viram mensagem nova, mexem numa que já existe. */
+export function specialOf(
+  raw: unknown,
+):
+  | { kind: 'reaction'; targetId: string; emoji: string }
+  | { kind: 'revoke'; targetId: string }
+  | { kind: 'edit'; targetId: string; text: string }
+  | null {
   const message = unwrap(obj(raw));
+  // Edição: protocolMessage do tipo MESSAGE_EDIT (14) com o conteúdo novo.
+  const edit = obj(message.protocolMessage);
+  const editId = obj(edit.key).id;
+  if ((edit.type === 14 || edit.type === 'MESSAGE_EDIT') && typeof editId === 'string') {
+    const content = readMessage(edit.editedMessage);
+    return content ? { kind: 'edit', targetId: editId, text: content.text } : null;
+  }
   const reaction = obj(message.reactionMessage);
   const reactionId = obj(reaction.key).id;
   if (typeof reactionId === 'string') return { kind: 'reaction', targetId: reactionId, emoji: String(reaction.text ?? '') };
@@ -114,3 +127,15 @@ export function phoneFromJid(jid: unknown): string | null {
   if (!value.endsWith('@s.whatsapp.net')) return null;
   return normalizePhone(`+${value.split('@')[0]!.split(':')[0]}`);
 }
+
+/** Prévia do link que veio no texto (título e descrição gerados por quem mandou). */
+export function linkPreviewOf(raw: unknown): { url: string; title: string; description: string } | null {
+  const ext = obj(unwrap(obj(raw)).extendedTextMessage);
+  const url = String(ext.canonicalUrl ?? ext.matchedText ?? '');
+  const title = String(ext.title ?? '');
+  if (!url || !title) return null;
+  return { url, title: title.slice(0, 300), description: String(ext.description ?? '').slice(0, 500) };
+}
+
+/** Vídeo marcado como GIF (toca sozinho, sem som). */
+export const isGif = (raw: unknown) => obj(unwrap(obj(raw)).videoMessage).gifPlayback === true;

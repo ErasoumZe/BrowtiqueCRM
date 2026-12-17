@@ -13,13 +13,14 @@ import makeWASocket, {
 } from 'baileys';
 import QRCode from 'qrcode';
 import { createInstanceLock } from './instance-lock';
-import { mediaInfo, obj, phoneFromJid, quotedIdOf, readMessage, specialOf, STATUS_MAP } from './baileys-format';
+import { isGif, linkPreviewOf, mediaInfo, obj, phoneFromJid, quotedIdOf, readMessage, specialOf, STATUS_MAP } from './baileys-format';
 import {
   ProviderError,
   type InboundEvent,
   type LiveConnection,
   type MessageRef,
   type SendOptions,
+  type SendResult,
   type WhatsAppProvider,
 } from './provider';
 
@@ -39,6 +40,10 @@ export interface SocketLike {
   profilePictureUrl?(jid: string, type?: 'image' | 'preview'): Promise<string | undefined>;
   updateMediaMessage?(message: never): Promise<never>;
   onWhatsApp(...numbers: string[]): Promise<{ jid: string; exists: boolean }[] | undefined>;
+  chatModify?(mod: Record<string, unknown>, jid: string): Promise<void>;
+  updateBlockStatus?(jid: string, action: 'block' | 'unblock'): Promise<void>;
+  readMessages?(keys: { remoteJid: string; id: string; fromMe: boolean; participant?: string }[]): Promise<void>;
+  groupMetadata?(jid: string): Promise<{ subject?: string }>;
   logout(): Promise<void>;
   end(error: Error | undefined): void;
   signalRepository?: { lidMapping?: { getPNForLID(lid: string): Promise<string | null> } };
@@ -117,15 +122,25 @@ export async function toInboundMessages(
     }
     let jid = chat;
     if (jid.endsWith('@lid')) jid = String(key.remoteJidAlt ?? (await lidToPn(jid)) ?? '');
-    const phone = phoneFromJid(jid);
+    // Grupo: a "conversa" é o grupo; quem mandou vem no participant.
+    const isGroup = chat.endsWith('@g.us');
+    let group: { senderName: string | null; senderPhone: string | null; participant: string | null } | undefined;
+    if (isGroup) {
+      const participant = typeof key.participant === 'string' ? key.participant : null;
+      let senderJid = String(key.participantAlt ?? participant ?? '');
+      if (senderJid.endsWith('@lid')) senderJid = String((await lidToPn(senderJid)) ?? '');
+      group = { senderName: typeof m.pushName === 'string' && m.pushName ? m.pushName : null, senderPhone: phoneFromJid(senderJid), participant };
+    }
+    const phone = isGroup ? chat : phoneFromJid(jid);
     const content = readMessage(m.message);
     if (!phone || !content) continue;
+    const preview = linkPreviewOf(m.message);
     const ts = Number(m.messageTimestamp);
     const file = mediaInfo(m.message);
     out.push({
       kind: 'message',
       phone,
-      contactName: typeof m.pushName === 'string' && m.pushName ? m.pushName : null,
+      contactName: isGroup ? null : typeof m.pushName === 'string' && m.pushName ? m.pushName : null,
       providerMessageId: id,
       type: content.type,
       text: content.text,
@@ -133,6 +148,9 @@ export async function toInboundMessages(
       at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000) : new Date(),
       ...(file && downloader ? { media: { ...file, load: () => downloader(raw) } } : {}),
       ...(quotedIdOf(m.message) ? { quotedId: quotedIdOf(m.message)! } : {}),
+      ...(group ? { group } : {}),
+      ...(preview ? { linkPreview: preview } : {}),
+      ...(isGif(m.message) ? { gif: true } : {}),
       chat,
     });
   }
@@ -351,6 +369,13 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
 
     on<unknown[]>('messages.update', async (updates) => {
       await deliver(toStatusEvents(updates));
+      // Edição feita pela cliente (o texto novo vem dentro de update.message).
+      const edits: InboundEvent[] = [];
+      for (const raw of updates) {
+        const special = specialOf(obj(obj(raw).update).message);
+        if (special?.kind === 'edit') edits.push(special);
+      }
+      await deliver(edits);
       // Voto numa enquete do studio (ex.: lembrete "Sim, confirmo"): vira uma mensagem com a opção escolhida.
       const votes: InboundEvent[] = [];
       for (const raw of updates) {
@@ -414,13 +439,17 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       if (jid.endsWith('@lid')) jid = (await s.signalRepository?.lidMapping?.getPNForLID(jid)) ?? '';
       const phone = phoneFromJid(jid);
       if (!phone) return;
-      const typing = Object.values(p.presences ?? {}).some((x) => x.lastKnownPresence === 'composing' || x.lastKnownPresence === 'recording');
-      await deliver([{ kind: 'presence', phone, typing }]);
+      const all = Object.values(p.presences ?? {}) as { lastKnownPresence?: string; lastSeen?: number }[];
+      const typing = all.some((x) => x.lastKnownPresence === 'composing' || x.lastKnownPresence === 'recording');
+      const online = typing || all.some((x) => x.lastKnownPresence === 'available');
+      const seen = all.map((x) => x.lastSeen).find((x) => typeof x === 'number' && x > 0);
+      await deliver([{ kind: 'presence', phone, typing, online, lastSeen: seen ? new Date(seen * 1000) : null }]);
     });
   }
 
   /** Acha o JID certo do número (resolve celulares antigos cadastrados sem o 9). */
   async function jidFor(s: SocketLike, phoneE164: string): Promise<string> {
+    if (phoneE164.endsWith('@g.us')) return phoneE164; // grupo: já é o identificador
     const cached = jidCache.get(phoneE164);
     if (cached) return cached;
     const digits = phoneE164.replace(/\D/g, '');
@@ -434,14 +463,25 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
     if (!sock || info.state !== 'conectado') throw new ProviderError('WhatsApp desconectado.');
     return sock;
   };
-  const keyOf = (jid: string, ref: MessageRef) => ({ remoteJid: ref.chat ?? jid, id: ref.providerMessageId, fromMe: ref.fromMe });
+  const keyOf = (jid: string, ref: MessageRef) => ({
+    remoteJid: ref.chat ?? jid,
+    id: ref.providerMessageId,
+    fromMe: ref.fromMe,
+    ...(ref.participant ? { participant: ref.participant } : {}),
+  });
   // Citação: o Baileys precisa da mensagem original; o texto basta para aparecer no celular.
-  const quotedOpt = (jid: string, opts?: SendOptions) =>
-    opts?.quoted ? { quoted: { key: keyOf(jid, opts.quoted), message: { conversation: opts.quoted.body } } } : undefined;
-  const sent = (jid: string, msg: { key: { id?: string | null } } | undefined) => {
+  // Mensagens temporárias: cada envio leva o tempo de expiração da conversa.
+  const quotedOpt = (jid: string, opts?: SendOptions) => {
+    const o: Record<string, unknown> = {};
+    if (opts?.quoted) o.quoted = { key: keyOf(jid, opts.quoted), message: { conversation: opts.quoted.body } };
+    if (opts?.ephemeral) o.ephemeralExpiration = opts.ephemeral;
+    return Object.keys(o).length ? o : undefined;
+  };
+  const sent = (jid: string, msg: { key: { id?: string | null }; message?: unknown } | undefined): SendResult => {
     const id = msg?.key.id;
     if (!id) throw new ProviderError('O WhatsApp não confirmou o envio.');
-    return { providerMessageId: id, chat: jid };
+    const preview = linkPreviewOf(msg?.message);
+    return { providerMessageId: id, chat: jid, ...(preview ? { linkPreview: preview } : {}) };
   };
 
   const live: LiveConnection = {
@@ -498,7 +538,7 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
           : m.kind === 'video'
             ? m.round
               ? { video: m.data, mimetype: m.mime, ptv: true }
-              : { video: m.data, mimetype: m.mime, caption, ...(m.viewOnce ? { viewOnce: true } : {}) }
+              : { video: m.data, mimetype: m.mime, caption, ...(m.viewOnce ? { viewOnce: true } : {}), ...(m.gif ? { gifPlayback: true } : {}) }
             : m.kind === 'audio'
               ? m.voice
                 ? { audio: m.data, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: m.seconds }
@@ -533,6 +573,42 @@ export function createBaileysProvider(o: BaileysOptions): WhatsAppProvider {
       const s = connected();
       const jid = await jidFor(s, phoneE164);
       await s.sendMessage(jid, { delete: keyOf(jid, target) });
+    },
+    async editMessage(phoneE164, target, text) {
+      const s = connected();
+      const jid = await jidFor(s, phoneE164);
+      await s.sendMessage(jid, { text, edit: keyOf(jid, target) });
+    },
+    async deleteForMe(phoneE164, target, at) {
+      const s = connected();
+      if (!s.chatModify) return;
+      const jid = await jidFor(s, phoneE164);
+      await s.chatModify({ deleteForMe: { key: keyOf(jid, target), timestamp: Math.floor(at.getTime() / 1000), deleteMedia: true } }, jid);
+    },
+    async setBlocked(phoneE164, blocked) {
+      const s = connected();
+      if (!s.updateBlockStatus) throw new ProviderError('Esta conexão não bloqueia contatos.');
+      await s.updateBlockStatus(await jidFor(s, phoneE164), blocked ? 'block' : 'unblock');
+    },
+    async markRead(phoneE164, targets) {
+      const s = sock;
+      if (!s?.readMessages || info.state !== 'conectado' || targets.length === 0) return;
+      const jid = await jidFor(s, phoneE164);
+      await s.readMessages(targets.map((t) => ({ ...keyOf(jid, t), fromMe: false }) as { remoteJid: string; id: string; fromMe: boolean; participant?: string }));
+    },
+    async setEphemeral(phoneE164, seconds) {
+      const s = connected();
+      const jid = await jidFor(s, phoneE164);
+      await s.sendMessage(jid, { disappearingMessagesInChat: seconds > 0 ? seconds : false });
+    },
+    async groupName(groupId) {
+      const s = sock;
+      if (!s?.groupMetadata || info.state !== 'conectado') return null;
+      try {
+        return (await s.groupMetadata(groupId)).subject ?? null;
+      } catch {
+        return null;
+      }
     },
     async profilePicture(phoneE164) {
       const s = sock;

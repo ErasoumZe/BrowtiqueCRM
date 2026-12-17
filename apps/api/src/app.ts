@@ -44,6 +44,7 @@ import { createGeminiAi } from './modules/ai/gemini.client';
 import { registerAiRoutes } from './modules/ai/ai.routes';
 import { registerQuickReplyRoutes } from './modules/whatsapp/quick-replies.routes';
 import { registerWhatsAppRoutes } from './modules/whatsapp/whatsapp.routes';
+import { registerWhatsAppManageRoutes } from './modules/whatsapp/whatsapp.manage';
 import type { Storage } from './storage/storage';
 
 /** A Resend (domínio próprio) vem primeiro; o Gmail é provisório. */
@@ -102,6 +103,7 @@ export async function buildApp({
   registerFinanceRoutes(app, ctx);
   registerInventoryRoutes(app, ctx);
   registerWhatsAppRoutes(app, ctx);
+  registerWhatsAppManageRoutes(app, ctx);
   registerQuickReplyRoutes(app, ctx);
   registerFunnelRoutes(app, ctx);
   registerPixRoutes(app, ctx);

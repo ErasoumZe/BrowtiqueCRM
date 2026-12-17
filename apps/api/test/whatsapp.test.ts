@@ -317,7 +317,17 @@ describe('recursos da conversa', () => {
   it('informa o que a conexão permite e responde 404 sem foto de perfil', async () => {
     const { id } = await setup();
     const status = (await call(app, 'GET', '/api/whatsapp/status', julya)).json();
-    expect(status.features).toEqual({ react: true, deleteForEveryone: true, avatar: false, presence: false });
+    expect(status.features).toEqual({
+      react: true,
+      deleteForEveryone: true,
+      avatar: false,
+      presence: false,
+      edit: true,
+      block: true,
+      poll: true,
+      ephemeral: true,
+      transcribe: false,
+    });
     expect((await call(app, 'GET', `/api/whatsapp/conversations/${id}/avatar`, julya)).statusCode).toBe(404);
   });
 });

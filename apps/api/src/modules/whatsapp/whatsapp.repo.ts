@@ -17,12 +17,20 @@ interface ConversationRow {
   attention: string | null;
   attention_at: Date | null;
   tags: { id: string; name: string; color: string }[] | null;
+  archived_at: Date | null;
+  muted_until: string | null;
+  blocked_at: Date | null;
+  is_group: boolean;
+  ephemeral_seconds: number | null;
+  hit_id?: string | null;
+  hit_body?: string | null;
 }
 
 const CONVERSATION_SELECT = `
   SELECT cv.id, cv.phone, cv.contact_name, c.id AS client_id, c.name AS client_name,
          cv.last_message_at, cv.last_message_preview, cv.unread_count,
          u.id AS assigned_id, u.name AS assigned_name, cv.status, cv.pinned_at, cv.attention, cv.attention_at,
+         cv.archived_at, cv.muted_until::text AS muted_until, cv.blocked_at, cv.is_group, cv.ephemeral_seconds,
          (SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'color', t.color) ORDER BY t.name)
             FROM conversation_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.conversation_id = cv.id) AS tags
     FROM conversations cv
@@ -42,6 +50,12 @@ const toConversation = (r: ConversationRow): Conversation => ({
   pinned: r.pinned_at !== null,
   attention: r.attention ? { text: r.attention, at: new Date(r.attention_at ?? Date.now()).toISOString() } : null,
   tags: (r.tags ?? []) as Conversation['tags'],
+  archived: r.archived_at !== null,
+  mutedUntil: r.muted_until === null ? null : r.muted_until === 'infinity' ? 'infinity' : new Date(r.muted_until).toISOString(),
+  blocked: r.blocked_at !== null,
+  isGroup: r.is_group,
+  ephemeralSeconds: r.ephemeral_seconds,
+  ...(r.hit_id ? { searchHit: { messageId: r.hit_id, body: r.hit_body ?? '' } } : {}),
 });
 
 export async function upsertConversation(db: Db, phone: string, contactName: string | null): Promise<string> {
@@ -59,15 +73,20 @@ export async function findConversation(db: Db, id: string): Promise<Conversation
   return rows[0] ? toConversation(rows[0]) : null;
 }
 
-export const CONVERSATION_FILTERS = ['todas', 'nao_lidas', 'minhas', 'sem_atendimento', 'robo'] as const;
+export const CONVERSATION_FILTERS = ['todas', 'nao_lidas', 'minhas', 'sem_atendimento', 'robo', 'arquivadas', 'grupos'] as const;
+/** Conversas por página na lista (o resto vem com "carregar mais"). */
+export const CONVERSATIONS_PAGE = 100;
 export type ConversationFilter = (typeof CONVERSATION_FILTERS)[number];
 
 export async function listConversations(
   db: Db,
-  opts: { q: string; filter: ConversationFilter; userId: string; stageId?: string | null; tagId?: string | null },
+  opts: { q: string; filter: ConversationFilter; userId: string; stageId?: string | null; tagId?: string | null; offset?: number },
 ): Promise<Conversation[]> {
   const where: string[] = [];
   const params: unknown[] = [];
+  // Arquivadas só aparecem na aba delas (como no WhatsApp).
+  where.push(opts.filter === 'arquivadas' ? 'cv.archived_at IS NOT NULL' : 'cv.archived_at IS NULL');
+  if (opts.filter === 'grupos') where.push('cv.is_group');
   if (opts.filter === 'nao_lidas') where.push('cv.unread_count > 0');
   if (opts.filter === 'sem_atendimento') where.push(`cv.assigned_user_id IS NULL AND cv.status = 'aberta'`);
   if (opts.filter === 'robo')
@@ -88,6 +107,7 @@ export async function listConversations(
     where.push(`EXISTS (SELECT 1 FROM conversation_tags ct WHERE ct.conversation_id = cv.id AND ct.tag_id = $${params.length})`);
   }
   const q = opts.q.trim();
+  let hitSelect = '';
   if (q) {
     const digits = q.replace(/\D/g, '');
     params.push(`%${q.toLowerCase()}%`);
@@ -97,11 +117,21 @@ export async function listConversations(
       params.push(`%${digits}%`);
       cond = `(${cond} OR cv.phone LIKE $${params.length})`;
     }
+    // Busca também dentro das mensagens (a mais recente que bateu aparece na lista).
+    if (q.length >= 3) {
+      const hit = `(SELECT m.id, m.body FROM messages m WHERE m.conversation_id = cv.id AND m.deleted_at IS NULL AND lower(m.body) LIKE ${nameParam}
+                     ORDER BY m.created_at DESC LIMIT 1)`;
+      cond = `(${cond} OR EXISTS ${hit})`;
+      hitSelect = `, (SELECT h.id FROM ${hit} h) AS hit_id, (SELECT h.body FROM ${hit} h) AS hit_body`;
+    }
     where.push(cond);
   }
+  params.push(CONVERSATIONS_PAGE, Math.max(0, opts.offset ?? 0));
+  const select = hitSelect ? CONVERSATION_SELECT.replace('    FROM conversations cv', `${hitSelect}\n    FROM conversations cv`) : CONVERSATION_SELECT;
   const { rows } = await db.query<ConversationRow>(
-    `${CONVERSATION_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY cv.pinned_at DESC NULLS LAST, cv.last_message_at DESC NULLS LAST, cv.created_at DESC LIMIT 100`,
+    `${select} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY cv.pinned_at DESC NULLS LAST, cv.last_message_at DESC NULLS LAST, cv.created_at DESC
+      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   );
   return rows.map(toConversation);
@@ -133,12 +163,20 @@ interface MessageRow {
   q_type: MessageType | null;
   q_body: string | null;
   q_deleted_at: Date | null;
+  edited_at: Date | null;
+  sender_name: string | null;
+  sender_phone: string | null;
+  link_preview: { url: string; title: string; description: string } | null;
+  gif: boolean;
+  transcript: string | null;
+  queued: boolean;
 }
 
 const MESSAGE_SELECT = `
   SELECT m.id, m.conversation_id, m.direction, m.type, m.body, m.status,
          u.id AS sent_by_id, u.name AS sent_by_name, m.via_phone, m.created_at, m.delivered_at,
          m.media_key, m.media_mime, m.media_name, m.reaction_in, m.reaction_out, m.deleted_at, m.automation, m.starred, m.pinned_at,
+         m.edited_at, m.sender_name, m.sender_phone, m.link_preview, m.gif, m.transcript, m.queued,
          q.id AS q_id, q.direction AS q_direction, q.type AS q_type, q.body AS q_body, q.deleted_at AS q_deleted_at
     FROM messages m
     LEFT JOIN users u ON u.id = m.sent_by
@@ -164,6 +202,12 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   starred: r.starred,
   pinned: r.pinned_at !== null,
   media: r.media_key && !r.deleted_at ? { url: `/api/whatsapp/messages/${r.id}/media`, mime: r.media_mime ?? '', name: r.media_name } : null,
+  editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
+  sender: r.sender_name || r.sender_phone ? { name: r.sender_name, phone: r.sender_phone } : null,
+  linkPreview: r.deleted_at ? null : r.link_preview,
+  gif: r.gif,
+  transcript: r.deleted_at ? null : r.transcript,
+  queued: r.queued,
 });
 
 export async function listMessages(db: Db, conversationId: string, before: string | null): Promise<ChatMessage[]> {
@@ -198,12 +242,16 @@ export async function insertMessage(
     replyToId?: string | null;
     chat?: string | null;
     automation?: boolean;
+    group?: { senderName: string | null; senderPhone: string | null; participant: string | null } | null;
+    linkPreview?: { url: string; title: string; description: string } | null;
+    gif?: boolean;
   },
 ): Promise<string | null> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO messages (conversation_id, direction, type, body, status, provider_message_id, sent_by, via_phone, created_at,
-                           media_key, media_mime, media_name, reply_to_id, provider_chat, automation)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12, $13, $14, $15)
+                           media_key, media_mime, media_name, reply_to_id, provider_chat, automation,
+                           sender_name, sender_phone, provider_participant, link_preview, gif)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20)
      ON CONFLICT (provider_message_id) DO NOTHING RETURNING id`,
     [
       data.conversationId,
@@ -221,6 +269,11 @@ export async function insertMessage(
       data.replyToId ?? null,
       data.chat ?? null,
       data.automation ?? false,
+      data.group?.senderName ?? null,
+      data.group?.senderPhone ?? null,
+      data.group?.participant ?? null,
+      data.linkPreview ? JSON.stringify(data.linkPreview) : null,
+      data.gif ?? false,
     ],
   );
   return rows[0]?.id ?? null;
@@ -232,7 +285,8 @@ export async function touchConversation(db: Db, id: string, preview: string, inc
         last_message_at = now(),
         last_message_preview = left($2, 140),
         unread_count = CASE WHEN $3 THEN unread_count + 1 ELSE unread_count END,
-        status = CASE WHEN $3 THEN 'aberta' ELSE status END
+        status = CASE WHEN $3 THEN 'aberta' ELSE status END,
+        archived_at = CASE WHEN $3 THEN NULL ELSE archived_at END
       WHERE id = $1`,
     [id, preview, incoming],
   );
@@ -311,11 +365,12 @@ export interface MessageRefRow {
   created_at: Date;
   deleted_at: Date | null;
   media_key: string | null;
+  provider_participant: string | null;
 }
 
 export async function findMessageRef(db: Db, id: string): Promise<MessageRefRow | null> {
   const { rows } = await db.query<MessageRefRow>(
-    `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
+    `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key, provider_participant
        FROM messages WHERE id = $1`,
     [id],
   );
@@ -324,7 +379,7 @@ export async function findMessageRef(db: Db, id: string): Promise<MessageRefRow 
 
 export async function findMessageByProviderId(db: Db, providerMessageId: string): Promise<MessageRefRow | null> {
   const { rows } = await db.query<MessageRefRow>(
-    `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key
+    `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key, provider_participant
        FROM messages WHERE provider_message_id = $1`,
     [providerMessageId],
   );

@@ -144,10 +144,12 @@ describe('conexão direta (Baileys)', () => {
       ],
     });
     s.emit('messages.update', [{ key: { id: 'BAE51' }, update: { status: 3 } }]);
-    await vi.waitFor(() => expect(received).toHaveLength(2));
+    // Grupos agora entram (a conversa é o grupo, com quem mandou).
+    await vi.waitFor(() => expect(received).toHaveLength(3));
     expect(received).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: 'message', phone: '+5532991181088', contactName: 'Ana', text: 'Tem horário?', fromMe: false }),
+        expect.objectContaining({ kind: 'message', phone: '1203630@g.us', text: 'grupo', group: expect.objectContaining({ senderName: null }) }),
         { kind: 'status', providerMessageId: 'BAE51', status: 'entregue' },
       ]),
     );

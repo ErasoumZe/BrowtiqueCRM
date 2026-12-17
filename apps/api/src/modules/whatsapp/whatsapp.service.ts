@@ -6,6 +6,7 @@ import {
   DELETE_WINDOW_HOURS,
   MESSAGE_TYPE_PLACEHOLDER,
   mediaKindFromMime,
+  isMuted,
   type ChatMessage,
   type Conversation,
   type MediaKind,
@@ -19,7 +20,7 @@ import { emitEvent } from '../integrations/integrations.service';
 import { AppError } from '../../http/errors';
 import { writeAudit } from '../audit/audit.repo';
 import type { EventHub } from './events';
-import type { InboundEvent, MessageRef, SendOptions } from './provider';
+import { ProviderError, type InboundEvent, type MessageRef, type SendOptions, type SendResult } from './provider';
 import { runInboundHooks } from './hooks';
 import { getDeskSettings } from '../desk/desk.settings';
 import {
@@ -86,9 +87,23 @@ export async function ingest(
       events.emit({ type: 'message', conversationId: target.conversation_id });
       continue;
     }
+    if (e.kind === 'edit') {
+      const target = await findMessageByProviderId(db, e.targetId);
+      if (!target || target.deleted_at) continue;
+      await db.query('UPDATE messages SET body = $2, edited_at = now() WHERE id = $1', [target.id, e.text]);
+      events.emit({ type: 'message', conversationId: target.conversation_id });
+      continue;
+    }
     if (e.kind === 'presence') {
       const conversationId = await findConversationIdByPhone(db, e.phone);
-      if (conversationId) events.emit({ type: 'presence', conversationId, typing: e.typing });
+      if (conversationId)
+        events.emit({
+          type: 'presence',
+          conversationId,
+          typing: e.typing,
+          ...(e.online !== undefined ? { online: e.online } : {}),
+          ...(e.lastSeen !== undefined ? { lastSeen: e.lastSeen ? e.lastSeen.toISOString() : null } : {}),
+        });
       continue;
     }
     if (e.history) {
@@ -113,10 +128,17 @@ export async function ingest(
       }
       continue;
     }
-    const isNew = !e.fromMe && !(await findConversationIdByPhone(db, e.phone));
-    const conversationId = await upsertConversation(db, e.phone, e.fromMe ? null : e.contactName);
-    // Funil: quem escreve pela primeira vez entra em "Novo contato".
-    if (isNew) await onNewConversation(db, e.phone, e.contactName).catch((err) => console.warn(`[funil] ${(err as Error).message}`));
+    const isGroup = Boolean(e.group);
+    const existed = await findConversationIdByPhone(db, e.phone);
+    const isNew = !e.fromMe && !existed;
+    const conversationId = await upsertConversation(db, e.phone, e.fromMe || isGroup ? null : e.contactName);
+    if (isGroup && !existed) {
+      // Grupo novo: guarda o nome do grupo (o "contato" da conversa).
+      const name = await ctx.whatsapp.groupName?.(e.phone).catch(() => null);
+      await db.query('UPDATE conversations SET is_group = true, contact_name = COALESCE($2, contact_name) WHERE id = $1', [conversationId, name ?? null]);
+    }
+    // Funil: quem escreve pela primeira vez entra em "Novo contato" (grupo não é contato).
+    if (isNew && !isGroup) await onNewConversation(db, e.phone, e.contactName).catch((err) => console.warn(`[funil] ${(err as Error).message}`));
     const quoted = e.quotedId ? await findMessageByProviderId(db, e.quotedId) : null;
     const id = await insertMessage(db, {
       conversationId,
@@ -130,6 +152,9 @@ export async function ingest(
       at: e.at,
       replyToId: quoted?.conversation_id === conversationId ? quoted.id : null,
       chat: e.chat ?? null,
+      group: e.group ?? null,
+      linkPreview: e.linkPreview ?? null,
+      gif: e.gif ?? false,
     });
     if (!id) continue; // evento repetido
     saved++;
@@ -143,12 +168,17 @@ export async function ingest(
         console.warn(`[whatsapp] mídia não baixada (${e.providerMessageId}): ${(err as Error).message}`);
       }
     }
-    await touchConversation(db, conversationId, preview(e.type, e.text), !e.fromMe);
+    const shown = isGroup && e.group?.senderName ? `${e.group.senderName}: ${preview(e.type, e.text)}` : preview(e.type, e.text);
+    await touchConversation(db, conversationId, shown, !e.fromMe);
+    // Conversa silenciada: atualiza a tela, mas sem som nem aviso de mensagem nova.
+    const conv = e.fromMe ? null : await findConversation(db, conversationId);
+    const muted = conv ? isMuted(conv) : false;
     events.emit({
       type: 'message',
       conversationId,
-      ...(e.fromMe ? {} : { incoming: { name: e.contactName ?? e.phone, preview: preview(e.type, e.text) } }),
+      ...(e.fromMe || muted ? {} : { incoming: { name: (isGroup ? conv?.contactName : e.contactName) ?? e.phone, preview: shown } }),
     });
+    if (isGroup) continue; // grupo: sem automações, robô ou integrações
     if (!e.fromMe) emitEvent(db, 'mensagem_recebida', { conversationId, phone: e.phone, name: e.contactName, type: e.type, text: e.text ?? '' });
     // Texto da cliente: automações podem reagir (ex.: "1" confirma o horário).
     if (!e.fromMe && e.type === 'texto' && e.text) await runInboundHooks(ctx, { conversationId, phone: e.phone, text: e.text });
@@ -176,11 +206,12 @@ async function removeMessageFile(storage: Storage, key: string | null) {
   if (key?.startsWith('whatsapp/msg/')) await storage.remove(key).catch(() => {});
 }
 
-const toRef = (m: MessageRefRow): MessageRef => ({
+export const toRef = (m: MessageRefRow): MessageRef => ({
   providerMessageId: m.provider_message_id!,
   fromMe: m.direction === 'out',
   chat: m.provider_chat,
   body: m.body || MESSAGE_TYPE_PLACEHOLDER[m.type] || '',
+  participant: m.provider_participant,
 });
 
 /** Mensagem citada: precisa ser da mesma conversa e ter id no provedor. */
@@ -200,9 +231,10 @@ async function deliverOut(
   /** null = enviada por automação (não "assume" a conversa por ninguém). */
   userId: string | null,
   conversation: Conversation,
-  message: { type: MessageType; body: string; media?: { key: string; mime: string; name: string | null }; replyTo?: MessageRefRow | null },
-  send: (opts: SendOptions) => Promise<{ providerMessageId: string; chat?: string }>,
+  message: { type: MessageType; body: string; media?: { key: string; mime: string; name: string | null }; replyTo?: MessageRefRow | null; gif?: boolean },
+  send: (opts: SendOptions) => Promise<SendResult>,
 ): Promise<ChatMessage> {
+  if (conversation.blocked) throw new AppError(400, 'validation', 'Este contato está bloqueado. Desbloqueie para mandar mensagem.');
   const id = (await insertMessage(db, {
     conversationId: conversation.id,
     direction: 'out',
@@ -215,14 +247,18 @@ async function deliverOut(
     media: message.media,
     replyToId: message.replyTo?.id ?? null,
     automation: userId === null,
+    gif: message.gif ?? false,
   }))!;
   try {
     const quoted = message.replyTo?.provider_message_id ? toRef(message.replyTo) : undefined;
-    const { providerMessageId, chat } = await send(quoted ? { quoted } : {});
-    await setMessageSent(db, id, providerMessageId, 'enviada', chat ?? null);
+    const result = await send({ ...(quoted ? { quoted } : {}), ...(conversation.ephemeralSeconds ? { ephemeral: conversation.ephemeralSeconds } : {}) });
+    await setMessageSent(db, id, result.providerMessageId, 'enviada', result.chat ?? null);
+    if (result.linkPreview) await db.query('UPDATE messages SET link_preview = $2::jsonb WHERE id = $1', [id, JSON.stringify(result.linkPreview)]);
   } catch (err) {
     console.warn(`[whatsapp] envio falhou: ${(err as Error).message}`);
     await setMessageSent(db, id, null, 'falhou');
+    // WhatsApp desconectado: a mensagem entra na fila e sai sozinha quando reconectar.
+    if (isDisconnected(err)) await db.query('UPDATE messages SET queued = true WHERE id = $1', [id]);
   }
   await touchConversation(db, conversation.id, preview(message.type, message.body), false);
   if (userId) {
@@ -237,6 +273,9 @@ async function deliverOut(
   events.emit({ type: 'message', conversationId: conversation.id });
   return (await findMessage(db, id))!;
 }
+
+/** O envio falhou porque o WhatsApp estava desconectado (e não por um erro da mensagem). */
+const isDisconnected = (err: unknown) => err instanceof ProviderError && /desconectado/i.test(err.message);
 
 /** Envia texto (opcionalmente respondendo uma mensagem). Se falhar, fica marcada como "falhou". */
 export async function sendMessage(
@@ -288,6 +327,7 @@ export async function sendStoredMedia(
     kind?: MediaKind;
     viewOnce?: boolean;
     round?: boolean;
+    gif?: boolean;
   },
   replyTo: MessageRefRow | null = null,
 ): Promise<ChatMessage> {
@@ -298,7 +338,7 @@ export async function sendStoredMedia(
     ctx,
     userId,
     conversation,
-    { type: kind, body: kind === 'audio' ? '' : file.caption, media: { key: file.key, mime: file.mime, name: file.name }, replyTo },
+    { type: kind, body: kind === 'audio' ? '' : file.caption, media: { key: file.key, mime: file.mime, name: file.name }, replyTo, gif: kind === 'video' && file.gif },
     (opts) =>
       ctx.whatsapp.sendMedia(
         conversation.phone,
@@ -312,6 +352,7 @@ export async function sendStoredMedia(
           seconds: file.seconds,
           viewOnce: file.viewOnce,
           round: file.round,
+          gif: kind === 'video' && file.gif,
         },
         opts,
       ),
@@ -323,12 +364,12 @@ export async function sendUploadedMedia(
   ctx: SendCtx,
   userId: string,
   conversationId: string,
-  upload: { data: Buffer; mime: string | undefined; name: string | undefined; caption: string; replyToId?: string | null },
+  upload: { data: Buffer; mime: string | undefined; name: string | undefined; caption: string; replyToId?: string | null; gif?: boolean },
 ): Promise<ChatMessage> {
   const conversation = await getConversation(ctx.db, conversationId);
   const replyTo = await quotedRef(ctx.db, conversationId, upload.replyToId);
   const file = await storeFile(ctx.storage, `whatsapp/msg/${conversationId}`, upload.data, upload.mime, upload.name);
-  return sendStoredMedia(ctx, userId, conversation, { ...file, caption: upload.caption }, replyTo);
+  return sendStoredMedia(ctx, userId, conversation, { ...file, caption: upload.caption, gif: upload.gif }, replyTo);
 }
 
 async function messageWithRef(db: Db, messageId: string) {
@@ -485,8 +526,19 @@ export async function startConversation(db: Db, phone: string): Promise<Conversa
   return getConversation(db, await upsertConversation(db, phone, null));
 }
 
-export async function markRead(db: Db, events: EventHub, id: string): Promise<Conversation> {
-  await getConversation(db, id);
+export async function markRead(ctx: SendCtx, id: string): Promise<Conversation> {
+  const { db, events } = ctx;
+  const conversation = await getConversation(db, id);
+  // Confirma a leitura no WhatsApp (a cliente vê os tiques azuis) das que estavam sem ler.
+  if (conversation.unreadCount > 0 && ctx.whatsapp.markRead) {
+    const { rows } = await db.query<MessageRefRow>(
+      `SELECT id, conversation_id, direction, status, reply_to_id, type, body, provider_message_id, provider_chat, created_at, deleted_at, media_key, provider_participant
+         FROM messages WHERE conversation_id = $1 AND direction = 'in' AND provider_message_id IS NOT NULL
+        ORDER BY created_at DESC LIMIT $2`,
+      [id, Math.min(conversation.unreadCount, 100)],
+    );
+    await ctx.whatsapp.markRead(conversation.phone, rows.map(toRef)).catch(() => {});
+  }
   await updateConversation(db, id, { unreadCount: 0 });
   events.emit({ type: 'conversation', conversationId: id });
   return getConversation(db, id);
@@ -546,7 +598,7 @@ async function failedMessage(db: Db, messageId: string) {
  * Tenta enviar de novo uma mensagem que falhou, na mesma bolha (volta a "pendente" e fica "enviada" ou "falhou").
  * Texto vai igual (com a assinatura que já tinha); arquivo vai do armazenamento, com a mesma legenda e citação.
  */
-export async function retryMessage(ctx: SendCtx, userId: string, messageId: string): Promise<ChatMessage> {
+export async function retryMessage(ctx: SendCtx, userId: string | null, messageId: string): Promise<ChatMessage> {
   const { db, events } = ctx;
   const ref = await failedMessage(db, messageId);
   const conversation = await getConversation(db, ref.conversation_id);
@@ -555,9 +607,13 @@ export async function retryMessage(ctx: SendCtx, userId: string, messageId: stri
   const data = media ? await ctx.storage.get(media.media_key) : null;
   if (media && !data) throw new AppError(404, 'not_found', 'O arquivo desta mensagem não está mais guardado. Mande de novo.');
   const replyTo = ref.reply_to_id ? await findMessageRef(db, ref.reply_to_id) : null;
-  const opts = replyTo?.provider_message_id ? { quoted: toRef(replyTo) } : {};
+  const opts = {
+    ...(replyTo?.provider_message_id ? { quoted: toRef(replyTo) } : {}),
+    ...(conversation.ephemeralSeconds ? { ephemeral: conversation.ephemeralSeconds } : {}),
+  };
+  if (conversation.blocked) throw new AppError(400, 'validation', 'Este contato está bloqueado. Desbloqueie para mandar mensagem.');
 
-  await db.query(`UPDATE messages SET status = 'pendente' WHERE id = $1`, [ref.id]);
+  await db.query(`UPDATE messages SET status = 'pendente', queued = false WHERE id = $1`, [ref.id]);
   events.emit({ type: 'message', conversationId: conversation.id });
   try {
     const result =
@@ -576,13 +632,40 @@ export async function retryMessage(ctx: SendCtx, userId: string, messageId: stri
           )
         : await ctx.whatsapp.sendText(conversation.phone, ref.body, opts);
     await setMessageSent(db, ref.id, result.providerMessageId, 'enviada', result.chat ?? null);
+    if ('linkPreview' in result && result.linkPreview)
+      await db.query('UPDATE messages SET link_preview = $2::jsonb WHERE id = $1', [ref.id, JSON.stringify(result.linkPreview)]);
   } catch (err) {
     console.warn(`[whatsapp] reenvio falhou: ${(err as Error).message}`);
     await setMessageSent(db, ref.id, null, 'falhou');
+    if (isDisconnected(err)) await db.query('UPDATE messages SET queued = true WHERE id = $1', [ref.id]);
   }
-  await writeAudit(db, { actorUserId: userId, action: 'whatsapp.message_retried', target: ref.id });
+  if (userId) await writeAudit(db, { actorUserId: userId, action: 'whatsapp.message_retried', target: ref.id });
   events.emit({ type: 'message', conversationId: conversation.id });
   return (await findMessage(db, ref.id))!;
+}
+
+let flushing = false;
+/**
+ * WhatsApp reconectou: manda, em ordem, as mensagens que ficaram na fila (das últimas 24 horas).
+ * As mais antigas saem da fila e continuam "não enviadas" (a equipe decide se manda).
+ */
+export async function flushQueue(ctx: SendCtx): Promise<number> {
+  if (flushing) return 0;
+  flushing = true;
+  try {
+    await ctx.db.query(`UPDATE messages SET queued = false WHERE queued AND created_at < now() - interval '24 hours'`);
+    const { rows } = await ctx.db.query<{ id: string }>('SELECT id FROM messages WHERE queued ORDER BY created_at');
+    let sent = 0;
+    for (const r of rows) {
+      const m = await retryMessage(ctx, null, r.id).catch(() => null);
+      if (m?.status === 'enviada') sent++;
+      else if (m?.queued) break; // caiu de novo: espera a próxima reconexão
+    }
+    if (rows.length) console.warn(`[whatsapp] fila: ${sent} de ${rows.length} mensagem(ns) enviadas ao reconectar`);
+    return sent;
+  } finally {
+    flushing = false;
+  }
 }
 
 /** Descarta a mensagem que não saiu (some da conversa; a cliente nunca a recebeu). */
